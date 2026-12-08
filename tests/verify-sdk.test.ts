@@ -285,8 +285,8 @@ test('requires canonical SRI of the same archive bytes and npm receipt on a publ
   } finally { rmSync(f.root, { recursive: true, force: true }) }
 })
 
-test('only schema 2 admits the literal publication workflow as a source input', () => {
-  const f = fixture({ schema: 2 })
+test.each([1, 2])('schema %i admits the publication workflow as a source input only when publishable', (schema) => {
+  const f = fixture({ schema })
   try {
     const putSource = (path: string) => {
       const inputs = [{ path, sha256: sha('source') }]
@@ -294,8 +294,9 @@ test('only schema 2 admits the literal publication workflow as a source input', 
         source: { ...f.meta.source, inputs, sha256: sha(JSON.stringify(inputs)) } }))
     }
     putSource('.github/workflows/publish.yml')
-    expect(() => cli(f.args)).not.toThrow()
-    putSource('.github/workflows/other.yml')
+    if (schema === 2) expect(() => cli(f.args)).not.toThrow()
+    else expect(() => cli(f.args)).toThrow(/invalid SDK path component/)
+    putSource('.github/workflows/publish-preview.yml')
     expect(() => cli(f.args)).toThrow(/invalid SDK path component/)
   } finally { rmSync(f.root, { recursive: true, force: true }) }
 })
@@ -617,6 +618,28 @@ test('accepts the named UTF-8 source fixture and rejects hidden or traversing ar
       writeFileSync(f.manifest, JSON.stringify({ ...f.meta, inventory: [...f.meta.inventory, { ...f.meta.inventory[0], path }] }))
       expect(() => cli(f.args)).toThrow(/invalid SDK path component/)
     }
+  } finally { rmSync(f.root, { recursive: true, force: true }) }
+})
+
+test('rejects an actual archive containing the schema 2 source-only release workflow', () => {
+  const f = fixture({ schema: 2 })
+  try {
+    const original = join(f.root, 'original.tgz')
+    writeFileSync(original, readFileSync(f.archive))
+    execFileSync('python3', ['-c', [
+      'import io, sys, tarfile',
+      'with tarfile.open(sys.argv[1], "r:gz") as original, tarfile.open(sys.argv[2], "w:gz", format=tarfile.USTAR_FORMAT) as archive:',
+      '    for item in original: archive.addfile(item, original.extractfile(item))',
+      '    member = tarfile.TarInfo("package/.github/workflows/publish.yml")',
+      '    member.size = 5',
+      '    archive.addfile(member, io.BytesIO(b"bad!!"))',
+    ].join('\n'), original, f.archive])
+    const bytes = readFileSync(f.archive)
+    writeFileSync(f.manifest, JSON.stringify({
+      ...f.meta, archive: { ...f.meta.archive, bytes: bytes.length, sha256: sha(bytes),
+        integrity: sri(bytes) },
+    }))
+    expect(() => cli(f.args)).toThrow(/unexpected tar member: package\/\.github\/workflows\/publish.yml/)
   } finally { rmSync(f.root, { recursive: true, force: true }) }
 })
 

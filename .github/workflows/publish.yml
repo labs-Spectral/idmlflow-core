@@ -1,0 +1,112 @@
+name: Publish SDK
+on:
+  push:
+    tags: ['idmlflow-v*']
+
+permissions: {}
+env:
+  GIT_DEFAULT_HASH: sha256
+defaults:
+  run:
+    shell: bash
+concurrency:
+  group: idmlflow-sdk-publication
+  cancel-in-progress: false
+
+jobs:
+  candidate:
+    if: github.repository == 'labs-Spectral/idmlflow-core' && github.event.created && !github.event.deleted && !github.event.forced
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      artifact-id: ${{ steps.transfer.outputs.artifact-id }}
+      journal-sha256: ${{ steps.qualify.outputs.journal-sha256 }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6.3.0
+        with:
+          node-version: 24.14.1
+          package-manager-cache: false
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        with:
+          python-version: '3.14.3'
+      - name: Verify the source and acquire the matching CI artifact
+        id: qualify
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(node --version)" = 'v24.14.1'
+          test "$(python3 --version)" = 'Python 3.14.3'
+          node scripts/release-sdk.mjs candidate "$RUNNER_TEMP/release-candidate"
+      - name: Retain the verified pair and transfer its source receipt
+        id: transfer
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: release-candidate-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/release-candidate/
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    needs: candidate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6.3.0
+        with:
+          node-version: 24.14.1
+          package-manager-cache: false
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        with:
+          python-version: '3.14.3'
+      - name: Install the pinned npm CLI outside the checkout
+        working-directory: ${{ runner.temp }}
+        run: |
+          test "$(node --version)" = 'v24.14.1'
+          test "$(python3 --version)" = 'Python 3.14.3'
+          tool="$RUNNER_TEMP/idmlflow-npm"
+          mkdir "$tool" "$RUNNER_TEMP/idmlflow-npm-work"
+          env -u ACTIONS_ID_TOKEN_REQUEST_URL -u ACTIONS_ID_TOKEN_REQUEST_TOKEN \
+            npm install --prefix "$tool" --ignore-scripts --no-audit --no-fund --no-package-lock \
+            --registry=https://registry.npmjs.org/ --userconfig=/dev/null --globalconfig=/dev/null npm@11.21.0
+          npm_cli="$tool/node_modules/npm/bin/npm-cli.js"
+          test "$(node "$npm_cli" --version)" = '11.21.0'
+          {
+            echo "IDMLFLOW_NPM_CLI=$npm_cli"
+            echo "IDMLFLOW_NPM_WORK=$RUNNER_TEMP/idmlflow-npm-work"
+          } >> "$GITHUB_ENV"
+      - name: Receive the exact same-run candidate
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          artifact-ids: ${{ needs.candidate.outputs.artifact-id }}
+          path: ${{ runner.temp }}/release-candidate
+      - name: Verify and publish the existing archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IDMLFLOW_CANDIDATE_SHA256: ${{ needs.candidate.outputs.journal-sha256 }}
+          IDMLFLOW_OWNER_BOOTSTRAP_VERSION: ${{ vars.IDMLFLOW_OWNER_BOOTSTRAP_VERSION }}
+        run: node scripts/release-sdk.mjs publish "$RUNNER_TEMP/release-candidate"
+      - name: Retain release evidence
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: release-evidence-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/release-candidate/candidate.json
+            ${{ runner.temp }}/release-candidate/release-journal.json
+            ${{ runner.temp }}/release-candidate/mirror/
+          if-no-files-found: ignore
+          retention-days: 14

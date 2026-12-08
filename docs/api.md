@@ -1,5 +1,30 @@
 # Using IDMLFlow
 
+Install the exact npm version with `npm install --save-exact @spectral_labs/idmlflow@0.1.4` once it is public. A verified tarball is also supported. See the [package installation instructions](../README.md#use-the-package).
+
+## Low-level IDML WASM
+
+To initialize the Rust engine directly, import the binding and the matching asset URL. A browser host can pass the bundled URL or serve the verified asset at its own URL.
+
+```ts
+import init from '@spectral_labs/idmlflow/wasm'
+import { defaultIdmlWasmUrl } from '@spectral_labs/idmlflow/wasm-url'
+
+await init({ module_or_path: defaultIdmlWasmUrl })
+```
+
+In Node, read the installed asset and pass its bytes explicitly.
+
+```js
+import { readFile } from 'node:fs/promises'
+import init from '@spectral_labs/idmlflow/wasm'
+import { defaultIdmlWasmUrl } from '@spectral_labs/idmlflow/wasm-url'
+
+await init({ module_or_path: await readFile(defaultIdmlWasmUrl) })
+```
+
+The IDML WASM provides engine operations. For DOCX, ODT and Markdown projection, the application host supplies the separately verified Pandoc 3.9 program used by its browser loader, Node port or CLI.
+
 ## Browser conversion
 
 The package exports ESM modules. Bundle browser code with support for module Workers and module-relative asset URLs. Pass the user’s selected directory entries as `{relativePath, file}` pairs to preserve the names used by linked resources. The example converts one selected IDML with an optional set of linked files.
