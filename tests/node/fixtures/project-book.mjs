@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
-import { collectAssembly, createIdmlClient, projectDocument } from '@labs-spectral/idmlflow'
-import { createNodeIdmlWorkerFactory, createNodePandocAstPort } from '@labs-spectral/idmlflow/node'
+import { collectAssembly, createIdmlClient, projectDocument } from '@spectral_labs/idmlflow'
+import { createNodeIdmlWorkerFactory, createNodePandocAstPort } from '@spectral_labs/idmlflow/node'
 
 export async function projectBook({ inputs, limits, budget, mapping, references }, pandocWasmPath, keys, consume) {
   const source = await collectAssembly(inputs.map(f => ({ relativePath: f.name, file: new Blob([Uint8Array.from(f.bytes)]) })), { limits })

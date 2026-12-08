@@ -17,7 +17,7 @@ const ast = { 'pandoc-api-version': [1, 23, 1, 1], meta: {}, blocks: [{ t: 'Para
 const hash = data => createHash('sha256').update(data).digest('hex')
 const code = expected => error => error?.diagnostic?.code === expected
 async function api() {
-  const module = await import('@labs-spectral/idmlflow/node').catch(e => e.code === 'ERR_PACKAGE_PATH_NOT_EXPORTED' ? {} : Promise.reject(e))
+  const module = await import('@spectral_labs/idmlflow/node').catch(e => e.code === 'ERR_PACKAGE_PATH_NOT_EXPORTED' ? {} : Promise.reject(e))
   assert.equal(typeof module.createNodePandocAstPort, 'function', 'Node Pandoc port must be exported by the built package')
   return module
 }
@@ -251,7 +251,7 @@ test('same_ast_and_resources_as_browser', async () => {
 
 test('node_worker_runs_the_idml_sdk', async () => {
   const { createNodeIdmlWorkerFactory } = await api()
-  const { createIdmlClient } = await import('@labs-spectral/idmlflow')
+  const { createIdmlClient } = await import('@spectral_labs/idmlflow')
   const { inputs, limits } = await book()
   const threads = [], observe = ({ worker }) => threads.push(worker)
   const spawned = channel('worker_threads')
@@ -349,7 +349,7 @@ test('installed_node_port_needs_only_explicit_verified_asset', async t => {
   await api()
   const consumer = await temporary(t)
   const archive = execFileSync('pnpm', ['pack', '--pack-destination', consumer], { encoding: 'utf8' }).trim().split('\n').at(-1)
-  await writeFile(join(consumer, 'package.json'), JSON.stringify({type:'module', private:true, dependencies:{'@labs-spectral/idmlflow':'file:'+join(consumer, archive.split('/').at(-1))}}))
+  await writeFile(join(consumer, 'package.json'), JSON.stringify({type:'module', private:true, dependencies:{'@spectral_labs/idmlflow':'file:'+join(consumer, archive.split('/').at(-1))}}))
   execFileSync('pnpm', ['install', '--ignore-scripts', '--prefer-offline'], { cwd:consumer, stdio:'pipe' })
   await cp(new URL('./fixtures/project-book.mjs',import.meta.url),join(consumer,'project-book.mjs'))
   await writeFile(join(consumer,'fixture.json'), JSON.stringify(await book()))
@@ -459,7 +459,7 @@ test('real reactor reports live RSS cadence, peak and a joined independent conve
 
 test('repeated logos and scalar metadata match browser readback in Office and EPUB', async () => {
   const { createNodeIdmlWorkerFactory, createNodePandocAstPort } = await api()
-  const { createIdmlClient, projectDocument } = await import('@labs-spectral/idmlflow')
+  const { createIdmlClient, projectDocument } = await import('@spectral_labs/idmlflow')
   const { limits } = await book()
   const data = execFileSync('python3', ['tests/fixtures/writers/repeated-logo.py', '2'])
   const expected = JSON.parse(await readFile('tests/fixtures/writers/repeated-expected.json'))
@@ -576,7 +576,7 @@ test('shared cancellation joins a Pandoc child held before conversion', async ()
 
 test('shared cancellation joins an IDML thread held at its initialization checkpoint', async () => {
   const { createNodeIdmlWorkerFactory } = await api()
-  const { createIdmlClient } = await import('@labs-spectral/idmlflow')
+  const { createIdmlClient } = await import('@spectral_labs/idmlflow')
   const { limits } = await book(), factory = createNodeIdmlWorkerFactory(), owner = sharedCancellation()
   let held, thread
   const checkpoint = new Promise(resolve => { held = resolve })
