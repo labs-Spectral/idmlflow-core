@@ -1,7 +1,7 @@
 # Contributing on behalf of an organization
 
-The [IDMLFlow contributor agreement](contributor-agreement-v1.md) includes the organization's copyright grant. Its authorized representative uses their own GitHub account, identifies the legal entity, their role, the pending pull request, covered people and accounts, work and exclusions. A maintainer verifies authority privately through a known organizational contact or documented delegation.
+The current [IDMLFlow contributor agreement](contributor-agreement-v1.1.md) includes the organization's copyright grant. Its authorized representative uses their own GitHub account to enter their first and last name and select **I agree**. In the PR or privately, tell a maintainer the legal entity, the representative's role, the pending PR, the covered contributors and accounts, the covered work and any exclusions. The maintainer verifies authority privately through a known organizational contact or documented delegation.
 
-A covered employee or contractor uses their own account and selects the capacity for a contributor relying on a corporate grant. Identify the organization and the scope that covers your work. Only the representative with authority may bind the organization. Shared ownership requires permission from each holder.
+A covered employee or contractor uses their own account and enters their first and last name if the App prompts them to sign. Identify the organization and the scope that covers your work in the PR or privately. An employee's own acceptance cannot bind their employer. Shared ownership requires permission from each holder.
 
 Follow the [electronic acceptance procedure](contributor-acceptance.md) for both roles. Contact a maintainer privately if the account, entity, covered work or authority changes.
