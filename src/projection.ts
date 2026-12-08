@@ -10,6 +10,7 @@ import type { RuntimeAccounting, RuntimeLease } from './runtime-accounting.js'
 import { fixedByteView } from './wasm/bytes.js'
 import { prepareWriterDocument, projectionFiles, sha256, verifyPackage, verifyReference, type ProjectedMedia } from './projection-files.js'
 import capabilities from './pandoc/writer-policy.json' with { type: 'json' }
+import type WriterPolicy from './pandoc/writer-policy.json'
 
 export interface ProjectionOptions {
   budget: PandocAstBudget
@@ -24,7 +25,7 @@ type Receipt = Output.ProjectionReceipt & {
   media: ProjectedMedia[]
   artifact: { sha256: string; byteLength: number }
   writerStderr: string
-  options: { budget: PandocAstBudget; writer: typeof capabilities[PandocAstFormat]; reference: { originalPath: string; filename: string; sha256: string } | null }
+  options: { budget: PandocAstBudget; writer: typeof WriterPolicy[PandocAstFormat]; reference: { originalPath: string; filename: string; sha256: string } | null }
   capabilities: Output.ProjectionCapability[]
 }
 export interface ProjectedArtifact {
