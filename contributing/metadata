@@ -1,12 +1,18 @@
 {
-  "firstNameCLA1V1": {
+  "firstNameCLA1V2": {
     "title": "First name",
     "type": "string",
     "required": true
   },
-  "lastNameCLA1V1": {
+  "lastNameCLA1V2": {
     "title": "Last name",
     "type": "string",
     "required": true
+  },
+  "companyCLA1V2": {
+    "title": "Company",
+    "description": "Legal name. Leave blank when signing personally.",
+    "type": "string",
+    "required": false
   }
 }
