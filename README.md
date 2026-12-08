@@ -2,7 +2,7 @@
 
 IDMLFlow finally lets you export your documents outside InDesign, in **DOCX, ODT and Markdown** formats. It is an engine for converting InDesign documents into structured, reusable documents. It maps their styles to editorial roles: headings, paragraphs, quotations, lists, notes and character styles.
 
-IDMLFlow draws inspiration from the capabilities of Transpect’s [idml2xml](https://github.com/transpect/idml2xml) and [idml2xml-frontend](https://github.com/transpect/idml2xml-frontend), as well as Yann Trividic’s [IDML-to-DocBook converter](https://codeberg.org/outdesign/idml2docbook). These tools serve as references for designing a new Rust engine, built for local applications and the browser.
+IDMLFlow draws inspiration from the capabilities of Transpect’s [idml2xml](https://github.com/transpect/idml2xml) and [idml2xml-frontend](https://github.com/transpect/idml2xml-frontend), as well as Yann Trividic’s [idml2docbook converter](https://codeberg.org/outdesign/idml2docbook). These tools serve as references for designing a new Rust engine, built for local applications and the browser.
 
 Its **Rust** core can be used as a native library and compiled to **WebAssembly**. The architecture combines this core with a **TypeScript SDK** to run conversions in a browser Web Worker, without a Python conversion service or a Java/XProc pipeline to deploy.
 
