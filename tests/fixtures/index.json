@@ -1,0 +1,1090 @@
+{
+  "xml-lexical-location": {
+    "generator": "synthetic/package/lexical-location.py",
+    "sha256": "61fdfa29c9a13d92076d59b92b98a11f6989ec4b1898314a288d0c21e3b0bc45",
+    "manifest": []
+  },
+  "tables-prior-reason": {
+    "generator": "synthetic/tables/generate.py",
+    "sha256": "7a943150f635ee536fff11dfb44615f81aff224d8cc1c46e93a6ec0db001d56d",
+    "manifest": []
+  },
+  "media-geometry-and-identities": {
+    "generator": "synthetic/media/generate.py",
+    "sha256": "12bbeb1dc0aa470a05f51714ef4cb1c85e439b9a05bd0a887acd29bd4b12d271",
+    "manifest": []
+  },
+  "style-role-components": {
+    "generator": "synthetic/style-exports/role-components.py",
+    "sha256": "6c519843db18f59d882807febb907cf10da3504c47455458b4653d3fb93b7abf",
+    "manifest": []
+  },
+  "modify-package": {
+    "generator": "synthetic/modify/generate.py",
+    "sha256": "dec4a4c1c6916bac386e3bfa75d82c2d82c2b91ee82d3793245428058d774c75",
+    "manifest": []
+  },
+  "editorial-review-provenance-long": {
+    "generator": "synthetic/editorial/review.py",
+    "sha256": "d6d80c0cf4c2cd178f3214aedcc41655c85b16bb2d35c9405b74760d2ac406c0",
+    "manifest": []
+  },
+  "editorial-review-provenance-short": {
+    "generator": "synthetic/editorial/review.py",
+    "sha256": "0343d1ebe287a183b4e5dcf42310c90bfe7a6cfe87a4d01476e1300509cf265a",
+    "manifest": []
+  },
+  "editorial-review-hidden-child": {
+    "generator": "synthetic/editorial/review.py",
+    "sha256": "67389862b119b3291689ca738fa51534b87ac8b6973a4e26e922fa1a764479ab",
+    "manifest": []
+  },
+  "editorial-review-meaningful-donors": {
+    "generator": "synthetic/editorial/review.py",
+    "sha256": "dca6d459823355cf08dd2a77df870bbbd728bcf757e75505758f04c9c2c7b36e",
+    "manifest": []
+  },
+  "editorial-review-math-link-bare": {
+    "generator": "synthetic/editorial/review.py",
+    "sha256": "bcf6ba9ed59f444e01e458f96e395d157a1c1f79c78df28abcc9d687206dad31",
+    "manifest": []
+  },
+  "editorial-review-math-link": {
+    "generator": "synthetic/editorial/review.py",
+    "sha256": "76e29741b9285f0c5eb52ba15ccff520b214101ed5b7bed1e04c9392f435024f",
+    "manifest": []
+  },
+  "editorial-review-variable-literal": {
+    "generator": "synthetic/editorial/review.py",
+    "sha256": "06215d64446aa97847ea4ba20c5e924dc022cd4dc56a8a40a63591fd51fa40c2",
+    "manifest": []
+  },
+  "editorial-review-pageitem": {
+    "generator": "synthetic/editorial/review.py",
+    "sha256": "7dea8ae7ea94f0583f575215d5bf39ae7599e2f7095188e802f76df858f768bf",
+    "manifest": []
+  },
+  "editorial-review-both-ends": {
+    "generator": "synthetic/editorial/review.py",
+    "sha256": "96f8b825a99d0edcdfe9126fd0a0f15d17878973d86249923d1fa906173a06b3",
+    "manifest": []
+  },
+  "editorial-review-logical-delete": {
+    "generator": "synthetic/editorial/review.py",
+    "sha256": "4d49456b5db379bd7e45256d22724cb90b43fa9a77a0eba8cb3dde849d3db6a2",
+    "manifest": []
+  },
+  "editorial-review-hidden-member": {
+    "generator": "synthetic/editorial/review.py",
+    "sha256": "c526961ccf78acca35241c8e951f74ecd1a1344ec8fe03aa2e00085cf9afd901",
+    "manifest": []
+  },
+  "editorial-review-relocated-layer": {
+    "generator": "synthetic/editorial/review.py",
+    "sha256": "33b2566dad3138c4dedbe2efbb2cf0598a7e2798bf339dfa7d3fa1e9875cf3eb",
+    "manifest": []
+  },
+  "editorial-review-relocated-unknown": {
+    "generator": "synthetic/editorial/review.py",
+    "sha256": "c0b68e1b516671e335d2c35ec9fe12ebe49b754090d172ec4815de060e452e16",
+    "manifest": []
+  },
+  "editorial-review-caption": {
+    "generator": "synthetic/editorial/review.py",
+    "sha256": "4a4836291fed877966fd09d39d3b6d1a71c0b479848416868a454e9af101e6ee",
+    "manifest": []
+  },
+  "editorial-review-bindings": {
+    "generator": "synthetic/editorial/review.py",
+    "sha256": "a09640c552b4ecc737a57514af12b69f9adc4af9c6588858370a4a4334e388b9",
+    "manifest": []
+  },
+  "editorial-review-graphics": {
+    "generator": "synthetic/editorial/review.py",
+    "sha256": "41737300a9391a59f263e5819d5824c5bbaee5d970021eeadb739d980fb1252b",
+    "manifest": []
+  },
+  "editorial-review-quota": {
+    "generator": "synthetic/editorial/review.py",
+    "sha256": "1922ec8d7e4db51822d30b038df9908058d928523e938884c6727b5c7575ac64",
+    "manifest": []
+  },
+  "editorial-relations": {
+    "generator": "synthetic/editorial/generate.py",
+    "sha256": "80eb06d53dde99afc343047d2e6a99e12f8a99a65e2f7eed82f7b391528fe0cf",
+    "manifest": [
+      {
+        "resourceId": "picture",
+        "relativePath": "Links/pic.png",
+        "byteLength": 12,
+        "sha256": null
+      }
+    ]
+  },
+  "pandoc-list-review-family": {
+    "generator": "synthetic/pandoc/review_lists.py",
+    "sha256": "d3022e3b973fd51b79d9b54b3b15f44a9c579e118a146fba957f402e3927d042",
+    "manifest": []
+  },
+  "pandoc-list-review-conflict": {
+    "generator": "synthetic/pandoc/review_lists.py",
+    "sha256": "8678c6e7c20a486d77d8e5419f02881f1e2edd468660253c9c5daf5a954caf59",
+    "manifest": []
+  },
+  "pandoc-projection-wmf": {
+    "generator": "synthetic/pandoc/projection.py",
+    "sha256": "8ddd46f54b793cf3a11b87b630907925010055e99439367da09d9ea6d76cbf51",
+    "manifest": []
+  },
+  "pandoc-projection-bad-wmf": {
+    "generator": "synthetic/pandoc/projection.py",
+    "sha256": "f63b0869d036010a1c444cae4b3ad15a364fd7fea5d0fb5799fd632de52a5ff0",
+    "manifest": []
+  },
+  "pandoc-projection-tags": {
+    "generator": "synthetic/pandoc/projection.py",
+    "sha256": "e7983bcf1cb31155fdb60b6cc2b5795f0709690e757f2577c835df7c09c6335f",
+    "manifest": []
+  },
+  "pandoc-projection-linked-runs": {
+    "generator": "synthetic/pandoc/projection.py",
+    "sha256": "75b8218b9be11d2eac58849f4c53f012637e4410d0bcdd2adafd78427457dda2",
+    "manifest": []
+  },
+  "pandoc-projection-inline-image": {
+    "generator": "synthetic/pandoc/projection.py",
+    "sha256": "6c305f60070863468f08725e190df1be7d9935b908100981928490f3af4b91a5",
+    "manifest": []
+  },
+  "pandoc-projection-relations": {
+    "generator": "synthetic/pandoc/projection.py",
+    "sha256": "8ee6a569df6c05915a1297581c89d7694ab4a20849ab7dfb3d10348db6f9579b",
+    "manifest": []
+  },
+  "pandoc-review-math": {
+    "generator": "synthetic/pandoc/review_projection.py",
+    "sha256": "e35cfccb97668bc4c84c11a6271022eee50a04ed1d1eed7e32c405bcd92cac68",
+    "manifest": []
+  },
+  "pandoc-review-table": {
+    "generator": "synthetic/pandoc/review_projection.py",
+    "sha256": "dc46893f9e6f84f2d2ad16e811005fd0324ac44450901f61bce70c304bd4a534",
+    "manifest": []
+  },
+  "pandoc-review-figure": {
+    "generator": "synthetic/pandoc/review_projection.py",
+    "sha256": "8f5abdba4e26c35133cac7cb120e6be1e51235d46bc97409f9bedbe0dd8fa017",
+    "manifest": []
+  },
+  "pandoc-review-missing-figure": {
+    "generator": "synthetic/pandoc/missing_figure.py",
+    "sha256": "45c92cd0cae26b293bdd9caf3da631ccb46ded42af12d9a56d78cc21af297c0d",
+    "manifest": []
+  },
+  "pandoc-review-missing-captioned-figure": {
+    "generator": "synthetic/pandoc/missing_figure.py",
+    "sha256": "feab767d29c0c924d7712ec6cb16098f279ee9a170961c5817eb0b628c802db3",
+    "manifest": []
+  },
+  "pandoc-review-tags": {
+    "generator": "synthetic/pandoc/review_projection.py",
+    "sha256": "aa6da0d4ee0c996329583cbd6c66eb0c29ae678b5ba949964a6ff38de1adb6c9",
+    "manifest": []
+  },
+  "pandoc-review-index": {
+    "generator": "synthetic/pandoc/review_projection.py",
+    "sha256": "576a11ba378da7e5fa27639ba9c386ec402c152635bfff990b8be3382e4254f1",
+    "manifest": []
+  },
+  "pandoc-review-labelled-drawing": {
+    "generator": "synthetic/pandoc/review_projection.py",
+    "sha256": "2e64c3beca6e70b52e3a5a9f470c4ed5533cca18dc75f6396987bd186ed87665",
+    "manifest": []
+  },
+  "pandoc-review-drawing": {
+    "generator": "synthetic/pandoc/review_projection.py",
+    "sha256": "7c456a17f00706fa67b5abc260b562f36c7d7977f519279ad8b3b356a8d61380",
+    "manifest": []
+  },
+  "pandoc-review-broken-equation": {
+    "generator": "synthetic/pandoc/review_projection.py",
+    "sha256": "101ad4b9b5520e98db3565f3f4e4b4ec5bd35ee29d335ef72fb731621a0202b3",
+    "manifest": []
+  },
+  "pandoc-review-budget": {
+    "generator": "synthetic/pandoc/review_projection.py",
+    "sha256": "baedb62b874528f1bc84fef8d529557ae28e330cdf17694abf749c8634570c1d",
+    "manifest": []
+  },
+  "pandoc-projection-families": {
+    "generator": "synthetic/pandoc/projection.py",
+    "sha256": "210bc09ac406aea80e0f65f072352ad9e3a3cf48d6795db2c0f05b92a212a787",
+    "manifest": []
+  },
+  "pandoc-projection-no-citation": {
+    "generator": "synthetic/pandoc/projection.py",
+    "sha256": "8ea1259120bb470c749e75d53ee3f383c99d9f5f1b29eb7541431b07069d9d81",
+    "manifest": []
+  },
+  "pandoc-projection-math": {
+    "generator": "synthetic/pandoc/projection.py",
+    "sha256": "951dbbb8ab339db2b95d61fb9e77fdcea8c3457366ef5dc612324e8682001d34",
+    "manifest": []
+  },
+  "pandoc-projection-media": {
+    "generator": "synthetic/pandoc/projection.py",
+    "sha256": "3a7a1bead5e09075282f081528349933d04552376e662e7e3c8d4a2d7fc8f7df",
+    "manifest": [
+      {
+        "resourceId": "valid",
+        "relativePath": "Links/external.gif",
+        "byteLength": 34,
+        "sha256": null
+      },
+      {
+        "resourceId": "a",
+        "relativePath": "A/amb.gif",
+        "byteLength": 34,
+        "sha256": null
+      },
+      {
+        "resourceId": "b",
+        "relativePath": "B/amb.gif",
+        "byteLength": 34,
+        "sha256": null
+      },
+      {
+        "resourceId": "unsupported",
+        "relativePath": "Links/layout.psd",
+        "byteLength": 32,
+        "sha256": null
+      },
+      {
+        "resourceId": "budget",
+        "relativePath": "Links/too-big.gif",
+        "byteLength": 9000,
+        "sha256": null
+      }
+    ]
+  },
+  "pandoc-projection-table": {
+    "generator": "synthetic/pandoc/projection.py",
+    "sha256": "f59861a888eb25094b6612ebf1bd67765b5c2e404e1ab1ef128846a718ab8d74",
+    "manifest": []
+  },
+  "pandoc-list-review-own-counter": {
+    "generator": "synthetic/pandoc/review_lists.py",
+    "sha256": "73149c1a7ad63c1fa5b4aede2b9f8508fd44f37af8fb1eb70e81684717b452ca",
+    "manifest": []
+  },
+  "pandoc-list-review-ancestry": {
+    "generator": "synthetic/pandoc/review_lists.py",
+    "sha256": "5b19139e025bfe6540bd9330c4ebc37aa3b9f1a625ce6345c85409ebf85aec4f",
+    "manifest": []
+  },
+  "pandoc-list-structure": {
+    "generator": "synthetic/pandoc/lists.py",
+    "sha256": "76f157b9cf01af08131a68e6d87193e3b17dd4d852cdded92ded1a954dce0f8a",
+    "manifest": []
+  },
+  "pandoc-list-restarts": {
+    "generator": "synthetic/pandoc/lists.py",
+    "sha256": "005a1e4dfad45ea76bd4f27ec87ff444e69d7742c6765d2b8e7d3b8e9e10c2af",
+    "manifest": []
+  },
+  "pandoc-list-defaults": {
+    "generator": "synthetic/pandoc/lists.py",
+    "sha256": "758ecac84bc260678688ef90f66e3347602aa8b45ef7463194e6d7ed46761ec6",
+    "manifest": []
+  },
+  "pandoc-list-constituents": {
+    "generator": "synthetic/pandoc/lists.py",
+    "sha256": "31ab0645cf765713fe9761596cb2e694beead62f960804e2f21de0ad042a1cee",
+    "manifest": []
+  },
+  "pandoc-list-uncertain-level": {
+    "generator": "synthetic/pandoc/lists.py",
+    "sha256": "3c395d68bda5252457d38a554cadab08593d5367f53c0d72d4892e013792ad90",
+    "manifest": []
+  },
+  "pandoc-list-hidden": {
+    "generator": "synthetic/pandoc/lists.py",
+    "sha256": "0f2c00679d21e47098728d48ab335e18be6cfb55fbb22eb38b65604b21de1600",
+    "manifest": []
+  },
+  "pandoc-list-containers": {
+    "generator": "synthetic/pandoc/lists.py",
+    "sha256": "5f23553ba4b905959084f60ceb336e390e7b9837f6d6851da7f51ef34289a111",
+    "manifest": []
+  },
+  "pandoc-list-labels": {
+    "generator": "synthetic/pandoc/lists.py",
+    "sha256": "f657cf4672a6d71ecefa7d00703ee43f10cefdae1b5f1a310f54762cced298bb",
+    "manifest": []
+  },
+  "pandoc-list-uncertain": {
+    "generator": "synthetic/pandoc/lists.py",
+    "sha256": "58312c1aec34dd83c34ec13bd80d18cc0f4cde5d5985fbf859626fea6c5df37b",
+    "manifest": []
+  },
+  "editorial-selection": {
+    "generator": "synthetic/editorial/generate.py",
+    "sha256": "a4e4a9d9cd13c846622299f405381f774b56cdd2240967de4d393498c0e00f48",
+    "manifest": []
+  },
+  "editorial-unknown": {
+    "generator": "synthetic/editorial/generate.py",
+    "sha256": "20fd8ae48669ab179777cc12e13ac8a89bb5838bbdb6938cca42f20adca05be9",
+    "manifest": []
+  },
+  "editorial-second-book": {
+    "generator": "synthetic/editorial/generate.py",
+    "sha256": "c3c44eec99bd94876684e4cd10fda5e1b5811379968c24d44169aae2b8284d86",
+    "manifest": []
+  },
+  "hub-field-before-link": {
+    "generator": "synthetic/hub/review.py",
+    "sha256": "409a9d548c989522efca47737c3cd2618665efcb920b5afef441e3b8cd48ef08",
+    "manifest": []
+  },
+  "hub-fields-in-link": {
+    "generator": "synthetic/hub/review.py",
+    "sha256": "fd9c1d7f3853c67b8d31e5bec353ca4e3a7df130653e4da4b77def5e0323d159",
+    "manifest": []
+  },
+  "hub-review-bindings": {
+    "generator": "synthetic/hub/review.py",
+    "sha256": "cc66647700ecdb7aa79fef4ce010ce5b82e6ccaa24ee7c6df79f4d9f65547122",
+    "manifest": []
+  },
+  "hub-review-numbering": {
+    "generator": "synthetic/hub/review.py",
+    "sha256": "63998eda237cb0dbbafba30e922b3fef7e67e4a78fcde4e97adaf264079ee8ed",
+    "manifest": []
+  },
+  "hub-review-links": {
+    "generator": "synthetic/hub/review.py",
+    "sha256": "17bef3a694486ac6c7aae03bd641effc5921d1ecaebf433c6c73fcbd6198f5a7",
+    "manifest": []
+  },
+  "hub-review-foreign": {
+    "generator": "synthetic/hub/review.py",
+    "sha256": "69926f8d9271144f032a4ca1c37c835804db3bdb13e70873c2139a8d66ccc8af",
+    "manifest": []
+  },
+  "hub-review-spaces": {
+    "generator": "synthetic/hub/review.py",
+    "sha256": "b32a1777fa20ade27e62e8209bc2cfb1c26d865d2cf5720e60856e0d59b94b40",
+    "manifest": []
+  },
+  "hub-review-notes": {
+    "generator": "synthetic/hub/review.py",
+    "sha256": "2e6b1f71caee64060fc634c8585a3225b15880a3b5f2055a0e818d04514516e3",
+    "manifest": []
+  },
+  "hub-spacing": {
+    "generator": "synthetic/hub/generate.py",
+    "sha256": "4a98d662b0d7602d4ba5aee665142297bc725299f0c3cdb288082189aba19960",
+    "manifest": []
+  },
+  "hub-annotation": {
+    "generator": "synthetic/hub/generate.py",
+    "sha256": "93add95f604ddc049c7d01292113ee9fe3fd081b6545c1d13465639527b12632",
+    "manifest": []
+  },
+  "hub-final": {
+    "generator": "synthetic/hub/generate.py",
+    "sha256": "f8b0578d8102322e9386a25529555ee1807aeae67b9bc641de779471cec85365",
+    "manifest": []
+  },
+  "basic": {
+    "generator": "synthetic/package/generate.py",
+    "sha256": "7b883c6e6722bca8422f9ccb8823c30ce0b872c5e6b2b28b4fae16e9fe4cef0e",
+    "manifest": []
+  },
+  "names": {
+    "generator": "synthetic/package/generate.py",
+    "sha256": "25519cf085570178da343c9c3970ece19f15efe09ded6742c27b900e45502295",
+    "manifest": []
+  },
+  "actual-expansion": {
+    "generator": "synthetic/package/generate.py",
+    "sha256": "412ce9b444d4148d5c080e65ee187f0a21dca865278b6e3f714c71d971d391b0",
+    "manifest": []
+  },
+  "crc": {
+    "generator": "synthetic/package/generate.py",
+    "sha256": "9aaf811513dcd7950412551bc2e052195ca99ef34ce8cb6defc2ee6eb56295dd",
+    "manifest": []
+  },
+  "size": {
+    "generator": "synthetic/package/generate.py",
+    "sha256": "412ce9b444d4148d5c080e65ee187f0a21dca865278b6e3f714c71d971d391b0",
+    "manifest": []
+  },
+  "invalid-utf8": {
+    "generator": "synthetic/package/generate.py",
+    "sha256": "fb86f1985cd94df642548c77eda3c35bc176461ade3aed77fb38521fe6798cbe",
+    "manifest": []
+  },
+  "duplicate": {
+    "generator": "synthetic/package/generate.py",
+    "sha256": "3710cbb40ae21d328ab7b54f0ccbf1ee89eb07341a25647bd46029de0fd0d8ac",
+    "manifest": []
+  },
+  "traversal": {
+    "generator": "synthetic/package/generate.py",
+    "sha256": "2cd5cb18c438444ad1af1288e82d6de42b96481a668f00ec81addac40f753890",
+    "manifest": []
+  },
+  "external": {
+    "generator": "synthetic/package/generate.py",
+    "sha256": "472a5f2b8487d68e9fa391f29e676f9e943cbd7279f774e1ea57523f99d8b73f",
+    "manifest": []
+  },
+  "missing-designmap": {
+    "generator": "synthetic/package/generate.py",
+    "sha256": "7f69e19217b75c0e5fa95e71d637f931243051a78123d60417a3c0b855fcf211",
+    "manifest": []
+  },
+  "wrong-root": {
+    "generator": "synthetic/package/generate.py",
+    "sha256": "459f8a61a58a2025242d589c41a3d8f1bfb18e9b3312426daf3c7ea3f961814f",
+    "manifest": []
+  },
+  "unflagged-utf8": {
+    "generator": "synthetic/package/generate.py",
+    "sha256": "d42c3f1d764315bb163994aa2ba5a7338a2f05008ece67a1ff7e381aeb6b7f9f",
+    "manifest": []
+  },
+  "file-directory-conflict": {
+    "generator": "synthetic/package/generate.py",
+    "sha256": "7f478c7d0f583649d632c03e26c9c243d738a6ad947dd2cc0a400e4b4ae9a159",
+    "manifest": []
+  },
+  "descriptors": {
+    "generator": "synthetic/package/generate.py",
+    "sha256": "d18973bd215cb20760fa927987bc78a99b109bb58928a8008fa89c0d1b9988b8",
+    "manifest": []
+  },
+  "local-size": {
+    "generator": "synthetic/package/generate.py",
+    "sha256": "ff97ce1de0f2477a838c2bd838c585fc96f8aee831ed853474f57f588957a334",
+    "manifest": []
+  },
+  "backslash-directory": {
+    "generator": "synthetic/package/generate.py",
+    "sha256": "20422d79a80eaa1d93a2ad87e17a62168ef27336e6a91937665533cb88ec7dbb",
+    "manifest": []
+  },
+  "directory-payload": {
+    "generator": "synthetic/package/generate.py",
+    "sha256": "f24f1faffa31efbd44340cdadf1431dccdb4e9a2dce1b67b96fea56bb82557c0",
+    "manifest": []
+  },
+  "namespace-attributes": {
+    "generator": "synthetic/package/generate.py",
+    "sha256": "e274dbb2974f0e1122a987ea749a76e2b5d876b5107f54588ca6df7d6a2a9985",
+    "manifest": []
+  },
+  "namespace-elements": {
+    "generator": "synthetic/package/generate.py",
+    "sha256": "c6137017dab8b5671e9a18d8230f69e03d569eed98b80a1f2605d5a9b8127fe1",
+    "manifest": []
+  },
+  "namespace-utf16": {
+    "generator": "synthetic/package/generate.py",
+    "sha256": "c8d9e72048f253bdfb9f7df47e646185448459b5f6b630dba6072d27da047529",
+    "manifest": []
+  },
+  "namespace-latin1": {
+    "generator": "synthetic/package/generate.py",
+    "sha256": "aa40457c95519a444aef476c90502bace4874176599ee30a29386040a52a437c",
+    "manifest": []
+  },
+  "namespace-duplicate": {
+    "generator": "synthetic/package/generate.py",
+    "sha256": "2ce6679d8e6e3aeedbf3daad4f45a63ad47a57d47494bd4c8e07ad7a6cf74e21",
+    "manifest": []
+  },
+  "source-styles": {
+    "generator": "synthetic/styles/generate.py",
+    "sha256": "2b324fca319dc981f7d04497daa7e52fbf7cbf5fb542d8745fd4d4a0887f1eec",
+    "manifest": []
+  },
+  "style-cycle": {
+    "generator": "synthetic/styles/generate.py",
+    "sha256": "76ff98c49d262c66ffc1a892fb7627836daec77ff076b0eb40241fc248d8cb67",
+    "manifest": []
+  },
+  "style-alias-cycle": {
+    "generator": "synthetic/styles/generate.py",
+    "sha256": "86894b58c60b114e782f60bef2e32950e9ca6003a2c9e9903c90fef69106949c",
+    "manifest": []
+  },
+  "style-ambiguous": {
+    "generator": "synthetic/styles/generate.py",
+    "sha256": "7293bfa498857d304a722222b53951f3bf63318a044ea469ebd0e94f89be2568",
+    "manifest": []
+  },
+  "compound-missing": {
+    "generator": "synthetic/styles/generate.py",
+    "sha256": "c0e6713551a9bb2429129afdce0e8e687f8cf19dc93d0d0a0a5325ad46a86095",
+    "manifest": []
+  },
+  "compound-escape": {
+    "generator": "synthetic/styles/generate.py",
+    "sha256": "a0c9b1cfda4dad7f59f777e75623c19df0438b83b312eb76799373e6e6521faf",
+    "manifest": []
+  },
+  "style-wide": {
+    "generator": "synthetic/styles/generate.py",
+    "sha256": "5e4c014aed24601e42a9aae43497dd8f065db3ff533bce1c8f3c95d17696fd2b",
+    "manifest": []
+  },
+  "style-inherited-wide": {
+    "generator": "synthetic/styles/generate.py",
+    "sha256": "73ab329a6be2aa28d92884eefbd075d773924408c69d73bcc4ce0fcc0b3e3f73",
+    "manifest": []
+  },
+  "style-collision-wide": {
+    "generator": "synthetic/styles/generate.py",
+    "sha256": "4cc8b7e7e083610f4879d9d27df67a0e1f1c222ba46e0d86a9f6dd86708f4bd0",
+    "manifest": []
+  },
+  "compound-wide-base": {
+    "generator": "synthetic/styles/generate.py",
+    "sha256": "f48ba843a792b279c0a7c526b19e9a498fe9b4e5746dfcf9bb67ec47c9991e6c",
+    "manifest": []
+  },
+  "compound-wide-inclusion": {
+    "generator": "synthetic/styles/generate.py",
+    "sha256": "6c480df8c2f42f2a983866414ce883a0ea5826e1a7bebe1c1fbc20df445c55ef",
+    "manifest": []
+  },
+  "compound-descendant-base": {
+    "generator": "synthetic/styles/generate.py",
+    "sha256": "227444ff6914e01ae608f796012129e3f186f95ae43effd32727528ae8b515b1",
+    "manifest": []
+  },
+  "ordered-stories": {
+    "generator": "synthetic/resolve/generate.py",
+    "sha256": "dabf038ae553ec1bba84e6e0fff2d166eafd6d6811b0704fa14acdeb61e9f8bd",
+    "manifest": []
+  },
+  "ambiguous-story-id": {
+    "generator": "synthetic/resolve/generate.py",
+    "sha256": "2e3b6730abcbd0626e000b3527715bff88a9c694750c7f54a655f1155dab6986",
+    "manifest": []
+  },
+  "split-figure-ref": {
+    "generator": "synthetic/resolve/generate.py",
+    "sha256": "31a379b2057385c10bf7c1ef2ac53974fcccd0c4c9d5156222c4203bceff8342",
+    "manifest": []
+  },
+  "relations-geometry": {
+    "generator": "synthetic/resolve/generate.py",
+    "sha256": "2574e69e893c299c8abdae806890efbf6d27cf526b36c575c94b7df72a4a0a83",
+    "manifest": []
+  },
+  "wide-figure-ref": {
+    "generator": "synthetic/resolve/generate.py",
+    "sha256": "3b6741543ce2025fc28b255f70be394c9d14b5124c996de539cf046f69ce07d7",
+    "manifest": []
+  },
+  "repeat-figure-hosts": {
+    "generator": "synthetic/resolve/generate.py",
+    "sha256": "7c143b2b58a1b3ddef2006a088b6ee093b6ca93e5468968ad5f43ec4381aa764",
+    "manifest": []
+  },
+  "cyclic-figure": {
+    "generator": "synthetic/resolve/generate.py",
+    "sha256": "9ef04b0b6d2825bb0474981b2393ec74c1b2dc9fff4aa91fe5282fb1368bc4ff",
+    "manifest": []
+  },
+  "kombiref-precedence": {
+    "generator": "synthetic/resolve/generate.py",
+    "sha256": "8273b58fbd6fec8a6b9b4acc2c05697218253158ab8d27147fa856081b732019",
+    "manifest": []
+  },
+  "self-story-ref": {
+    "generator": "synthetic/resolve/generate.py",
+    "sha256": "b33047377da004908e293ddf3063e5c9579339663b9e0c5a974eafc5fec0733a",
+    "manifest": []
+  },
+  "conventional-story-ref": {
+    "generator": "synthetic/resolve/generate.py",
+    "sha256": "cf6443afbd782cf047c2b56c3f9bbed75b65c84c16469592cd678501ac998424",
+    "manifest": []
+  },
+  "decimal-group": {
+    "generator": "synthetic/resolve/generate.py",
+    "sha256": "6b91368d16106a8ae26ac3a8ddbd2cd08cb31b8b2509e833271fe775c709d87f",
+    "manifest": []
+  },
+  "shared-geometry-work": {
+    "generator": "synthetic/resolve/generate.py",
+    "sha256": "9946696554592706b959777d8ac283af7c500c28dfd42c94b2b98a17c5711f1b",
+    "manifest": []
+  },
+  "named-nested": {
+    "generator": "synthetic/tagging/generate.py",
+    "sha256": "ba8dfc506ce56848e3df4c85613065c5b06a12af97be124ab3f15037873bed9f",
+    "manifest": []
+  },
+  "embedded-tags": {
+    "generator": "synthetic/tagging/generate.py",
+    "sha256": "1801128939588dbeb44b6b4b1f571e8bfe766d23fd202ed7316f5bd8492c8813",
+    "manifest": []
+  },
+  "tagging-boundaries": {
+    "generator": "synthetic/tagging/generate.py",
+    "sha256": "0e94884e4e82384fd7ec2f699d3e8689283d0aa1e07dce8a349629bf4875deea",
+    "manifest": []
+  },
+  "amplified-tags": {
+    "generator": "synthetic/tagging/generate.py",
+    "sha256": "6afb625e438f65760ed0810c1eed9c393dc661ff568bc2f0a93fef7312870f8c",
+    "manifest": []
+  },
+  "destination-boundaries": {
+    "generator": "synthetic/tagging/generate.py",
+    "sha256": "0d2df1167e51ae092bf7e56acb3405ef9d1bb4fd5c4b50c34bce0cf0537c3474",
+    "manifest": []
+  },
+  "review": {
+    "generator": "synthetic/tagging/generate.py",
+    "sha256": "0569c1f16b8036a75b0e018a947b1bd0736c2ce4d43de66db10cd2b46841a8b7",
+    "manifest": []
+  },
+  "mixed-nested": {
+    "generator": "synthetic/tagging/generate.py",
+    "sha256": "1ac15f3c09b1c1bfdfd18ff3ddd6a1ffb2b5d9536ca209bb03746ca817a85ea9",
+    "manifest": []
+  },
+  "selections": {
+    "generator": "synthetic/tagging/generate.py",
+    "sha256": "99c7a7e612c19e395341ff0596100dc8ccbf31505c595db64ed0675f3a022bf1",
+    "manifest": []
+  },
+  "empty-tagged": {
+    "generator": "synthetic/tagging/generate.py",
+    "sha256": "f9b12646440668e2cd4d1090e9d8c9650db820b5869a2480ac4546f17644298b",
+    "manifest": []
+  },
+  "ancestry": {
+    "generator": "synthetic/tagging/generate.py",
+    "sha256": "e071c0bfedd9c9f370c566aeeb6e96b8918052f2d93bae0a0c03c0d8ce159bc3",
+    "manifest": []
+  },
+  "hub-properties": {
+    "generator": "synthetic/properties/generate.py",
+    "sha256": "bd1ce11946398bb18dcfec1a842d50f70f64c48f354d6cb2465c38535d570847",
+    "manifest": []
+  },
+  "hub-property-edges": {
+    "generator": "synthetic/properties/generate.py",
+    "sha256": "b76b6a1b7d501131f726f1858b58caa55061de39502ffa4fb00d3ff95975f512",
+    "manifest": []
+  },
+  "hub-property-invalid": {
+    "generator": "synthetic/properties/generate.py",
+    "sha256": "476aaf038d5cd29c70f391cae3d002561c8cd4778af5e190b941a59d3c7e7c43",
+    "manifest": []
+  },
+  "hub-property-amplification": {
+    "generator": "synthetic/properties/generate.py",
+    "sha256": "c17f6054c226250389bafd46cf50eb780090edf2fb7f9db59dc7c5b44ba62151",
+    "manifest": []
+  },
+  "hub-property-review": {
+    "generator": "synthetic/properties/generate.py",
+    "sha256": "9a122613b1cbf7a051439cf72fa473f3575aec022516b099fb1f49c421dea4f3",
+    "manifest": []
+  },
+  "hub-property-list-budget": {
+    "generator": "synthetic/properties/generate.py",
+    "sha256": "422fd662d6dc18c2680245824e03bdfef4b23d688ac9fa77eec4a6a6228fc545",
+    "manifest": []
+  },
+  "hub-property-percent-domain": {
+    "generator": "synthetic/properties/generate.py",
+    "sha256": "188690518f52f7f6badf2237f0f1ec2f668972155c2b5af41bdd90326fcbd52a",
+    "manifest": []
+  },
+  "hub-property-order": {
+    "generator": "synthetic/properties/generate.py",
+    "sha256": "7a63714390cda943abcbc3dc02551fed2879b88dc0f932ff85cb4ac01092b464",
+    "manifest": []
+  },
+  "hub-property-positive-inf": {
+    "generator": "synthetic/properties/generate.py",
+    "sha256": "34c2604567a8b60c48899f527a76264cab2c83705764d145573c827770eaa251",
+    "manifest": []
+  },
+  "external-page": {
+    "generator": "synthetic/external-page/generate.py",
+    "sha256": "ad0d7f26342e654e9ef8c3ca44d1f4791bbfeceb99fce68b6617e53ef5451960",
+    "manifest": []
+  },
+  "external-page-controls": {
+    "generator": "synthetic/external-page/generate.py",
+    "sha256": "5909f318f558fbfcc5aac4f11b926af86113b60acdd5cc9bbcf88156a2b3fb2d",
+    "manifest": []
+  },
+  "external-page-errors": {
+    "generator": "synthetic/external-page/generate.py",
+    "sha256": "53af34e8588bd50b17cfb650358ca4d5920b6c260b463786607305497cbb5fe8",
+    "manifest": []
+  },
+  "external-page-invalid-index": {
+    "generator": "synthetic/external-page/generate.py",
+    "sha256": "d9366067477b6a7fb1451503dc147611712641208d478d2a407207fab8ac7f87",
+    "manifest": []
+  },
+  "references": {
+    "generator": "synthetic/references/generate.py",
+    "sha256": "2c0c6d7eae25283fea7afd877fc6ec93a3baeb5b5dadc40ea61835a154ed49f6",
+    "manifest": []
+  },
+  "reference-errors": {
+    "generator": "synthetic/references/generate.py",
+    "sha256": "6de12a85f7837f30b077428fd15c9355787e4c8c615bf0ceefdcf87534fc5ebe",
+    "manifest": []
+  },
+  "reference-duplicates": {
+    "generator": "synthetic/references/generate.py",
+    "sha256": "a9666876ba36c8182e4f9d8a324e99b019f208d7a36d818605980b63a04802b2",
+    "manifest": []
+  },
+  "reference-cycle": {
+    "generator": "synthetic/references/generate.py",
+    "sha256": "665e7ebc84f569f5981ecf01b68a6ce929fb48714af5badf593e09d0d53ffcc2",
+    "manifest": []
+  },
+  "reference-restart": {
+    "generator": "synthetic/references/generate.py",
+    "sha256": "f1c83ba61e3b6c9df02a38c34e6d49d458bd7ea7a31a53239af45b8d5d66c4be",
+    "manifest": []
+  },
+  "reference-amplification": {
+    "generator": "synthetic/references/generate.py",
+    "sha256": "faf03f800a1bc73fcaf2656b6f77d508dfcc6fd98d5c20d752fea2be571e04fb",
+    "manifest": []
+  },
+  "reference-details": {
+    "generator": "synthetic/references/generate.py",
+    "sha256": "2aaa71476926c7d719ab0b59bcab8efae1cdac3a0499725874986b0c59cc7b33",
+    "manifest": []
+  },
+  "reference-index-selection": {
+    "generator": "synthetic/references/generate.py",
+    "sha256": "55ad4a5029ea30ab00eca255750a52e6185f858d6922e47eac88208f6dcc74cd",
+    "manifest": []
+  },
+  "reference-collision": {
+    "generator": "synthetic/references/generate.py",
+    "sha256": "44e041f7617b2d999f2a8dbaee521dc9557f3c05fe026b64361fe83b2b5b3ab2",
+    "manifest": []
+  },
+  "reference-deep-index": {
+    "generator": "synthetic/references/generate.py",
+    "sha256": "51fdbc0b047d212c5b608586c288a5328a267529df932aea2e3b3eb29df34a01",
+    "manifest": []
+  },
+  "reference-index-groups": {
+    "generator": "synthetic/references/generate.py",
+    "sha256": "e288677806b7e8b0e5e74f85f1ae94355720cdb0c9eecaa1aec9d76e8c7990d6",
+    "manifest": []
+  },
+  "reference-split-link": {
+    "generator": "synthetic/references/generate.py",
+    "sha256": "82ce44a9e3a93718914e71e8ed144f16675c9049dd68a8545fbb26ed095cb79a",
+    "manifest": []
+  },
+  "reference-review": {
+    "generator": "synthetic/references/generate.py",
+    "sha256": "60ec2413d8d91aa80cbb997c220f3b31447352334d19144dc399665c874d7243",
+    "manifest": []
+  },
+  "reference-style-budget": {
+    "generator": "synthetic/references/generate.py",
+    "sha256": "9e3908c899bd476cfa0d653c9ec676dbbb13bec659ee03416cf383829b5d5b2b",
+    "manifest": []
+  },
+  "reference-pagination-groups": {
+    "generator": "synthetic/references/generate.py",
+    "sha256": "fb826ae90795f3ec4d69c3c3649ca5bbd11fc1f9a1cc4b6babed3e34f06968e2",
+    "manifest": []
+  },
+  "reference-note-receivers": {
+    "generator": "synthetic/references/generate.py",
+    "sha256": "762d9af0d38209b35ee5d831be2b129f0520a2a04458141c9b498ddd72d52ec1",
+    "manifest": []
+  },
+  "reference-embedded-range": {
+    "generator": "synthetic/references/generate.py",
+    "sha256": "fdb92486e9830f9d16e9dc4791e3957b63833341a8fc0a845009a88c60d1d642",
+    "manifest": []
+  },
+  "reference-marker-conditions": {
+    "generator": "synthetic/references/generate.py",
+    "sha256": "13ea0a02c8326fe47cfb4029e0bc25b2cd6132899641cc949cbe5ac8f56255b7",
+    "manifest": []
+  },
+  "tables": {
+    "generator": "synthetic/tables/generate.py",
+    "sha256": "b548da4978b045a578a560e0d9292ff7e5e90bc258604817ea14ec5d4c5c2059",
+    "manifest": []
+  },
+  "tables-budget": {
+    "generator": "synthetic/tables/generate.py",
+    "sha256": "aebd6bb125c533979e6a5d7bc5895c6993b12d6df2c7fc0c9f53b3dd88192b31",
+    "manifest": []
+  },
+  "tables-overlap": {
+    "generator": "synthetic/tables/generate.py",
+    "sha256": "554586cfc3db2c4c6ca500f7f679c143d0aa7ddc3102bf6d4990d762a0a524f8",
+    "manifest": []
+  },
+  "tables-invalid-alt": {
+    "generator": "synthetic/tables/generate.py",
+    "sha256": "463aa96a02c72946bcbe61f2f67ebbd26c2c225b46fa0c244348599a3859cd8b",
+    "manifest": []
+  },
+  "tables-branches": {
+    "generator": "synthetic/tables/generate.py",
+    "sha256": "9cc3e7eae6222ed00fee62788ca90f062484f35e42b7294c61d63391efcf97ca",
+    "manifest": []
+  },
+  "tables-no-counts": {
+    "generator": "synthetic/tables/generate.py",
+    "sha256": "36d8110df7c71e8c671947ca4e864a01e69292abaf86c229801563274fb7a145",
+    "manifest": []
+  },
+  "tables-oversized-span": {
+    "generator": "synthetic/tables/generate.py",
+    "sha256": "043f5fbe06fcf91134f897ee269c3587629235461bd42fb4719f12efe068a2c0",
+    "manifest": []
+  },
+  "tables-missing-span": {
+    "generator": "synthetic/tables/generate.py",
+    "sha256": "81b2c66aba5230e093a391d0b8191bd8410181704d1b745f0462c062cc534e77",
+    "manifest": []
+  },
+  "tables-styles": {
+    "generator": "synthetic/tables/generate.py",
+    "sha256": "708b39005912f813ef4891c1bfa2b79c673020a907df1a1c4655cf8e4865a099",
+    "manifest": []
+  },
+  "tables-inherited-budget": {
+    "generator": "synthetic/tables/generate.py",
+    "sha256": "6b795316d67c47ba60448e9d988c50ef58931eddbfa870939f49e7802388d10c",
+    "manifest": []
+  },
+  "tables-caption": {
+    "generator": "synthetic/tables/generate.py",
+    "sha256": "e912746f8323a31e711851d20db5c3c0a54b6c8539e96080cce9ea5e1159b0e5",
+    "manifest": []
+  },
+  "tables-style-tie": {
+    "generator": "synthetic/tables/generate.py",
+    "sha256": "bf20b062e0db41cc5f17b6d2f08ffdeb9d7589f5b09157251b577880c33af460",
+    "manifest": []
+  },
+  "tables-unapplied-budget": {
+    "generator": "synthetic/tables/generate.py",
+    "sha256": "5019b660064e39514c312d0f61c3b0520fd3763855d5463ffd329e35fdda868e",
+    "manifest": []
+  },
+  "tables-style-review": {
+    "generator": "synthetic/tables/generate.py",
+    "sha256": "61a5615088a31f78a5a1728d4f9c3f8466c96946ed94c521bbe9f16ef5797372",
+    "manifest": []
+  },
+  "tables-style-order": {
+    "generator": "synthetic/tables/generate.py",
+    "sha256": "25fa4048b7d9dc68fd4d8f2ad310b70fb36d0699454feca3366cfcfae677519d",
+    "manifest": []
+  },
+  "media": {
+    "generator": "synthetic/media/generate.py",
+    "sha256": "d50d544d24cabdc431f2db803221c2aba48ce16ab0ac11a461519edc1aeba1dd",
+    "manifest": []
+  },
+  "media-branches": {
+    "generator": "synthetic/media/generate.py",
+    "sha256": "563cbc0f712147f4d0db7052ab8042f1cc17f0d316bb7a98e2950432af214773",
+    "manifest": []
+  },
+  "media-collisions": {
+    "generator": "synthetic/media/generate.py",
+    "sha256": "2fb55e3f0850aa71c009df896d3d776471183564d47ecb6cc5cccd7cc512086a",
+    "manifest": []
+  },
+  "media-paths": {
+    "generator": "synthetic/media/generate.py",
+    "sha256": "e727edb48120eb0e8b9c8290fbbe29d15e00cdd2e4c786fd01e8edbdff0071bf",
+    "manifest": []
+  },
+  "media-unknown": {
+    "generator": "synthetic/media/generate.py",
+    "sha256": "c1524d2d09a08007af41e82243c75aaa3987cd61a17aa79700927fd4bf5da525",
+    "manifest": []
+  },
+  "media-review": {
+    "generator": "synthetic/media/generate.py",
+    "sha256": "657c279be14053a81e4403058acf6dad99cc18ebd05b893fc5471d6964a2f368",
+    "manifest": []
+  },
+  "media-formats": {
+    "generator": "synthetic/media/generate.py",
+    "sha256": "bf506bace810e2c02ac32ab55b41083ab47c831f7e5f03abef32cbc6a1d9d545",
+    "manifest": []
+  },
+  "media-format-boundaries": {
+    "generator": "synthetic/media/generate.py",
+    "sha256": "197d55f113bbb6cbe09ae00f5f0a948ebea2a5d030d901e8817b63847a623b70",
+    "manifest": []
+  },
+  "media-variants": {
+    "generator": "synthetic/media/generate.py",
+    "sha256": "8b3ebbce9d7d66918aac5103c76dece2ff1f03bfd55eb47437d4c9fff96f28fa",
+    "manifest": []
+  },
+  "media-apng-order": {
+    "generator": "synthetic/media/generate.py",
+    "sha256": "a6ccac1284803eb88bbf5bdf716f4aabcb648d3bd59b607e982df67e2ecd02e8",
+    "manifest": []
+  },
+  "docbook-mixed": {
+    "generator": "synthetic/docbook/generate.py",
+    "sha256": "d0aeb5d1ec479901faac58e6c4e2e6c5dfa43a835537cefd2e95cde06c5b6190",
+    "manifest": []
+  },
+  "docbook-options": {
+    "generator": "synthetic/docbook/generate.py",
+    "sha256": "5401d1ff54847b631c818297f174722628315a818d934291ea5275337f230ff1",
+    "manifest": []
+  },
+  "docbook-literal": {
+    "generator": "synthetic/docbook/generate.py",
+    "sha256": "96c3ba8b9db5d007f4d12179dc227c0410bf8b999e5d6b94b80bab73bcf82d5d",
+    "manifest": []
+  },
+  "docbook-bare-note": {
+    "generator": "synthetic/docbook/generate.py",
+    "sha256": "d72c12e9d3b5b06e30a00b663bf4c73ec23f1f12400710310858f412cb3321c7",
+    "manifest": []
+  },
+  "docbook-orphan-blocks": {
+    "generator": "synthetic/docbook/generate.py",
+    "sha256": "152010eec92faeacc1c53753cc36ac2eb419bea4f1388c78a2f59ee1fdbf68cd",
+    "manifest": []
+  },
+  "expert-style-multiword-legacy": {
+    "generator": "synthetic/style-exports/generate-review.py",
+    "sha256": "e655e0f3919197ca753868b40f4cc7f2cce35019d4f4ac7a4ea1eb718598efc3",
+    "manifest": []
+  },
+  "expert-style-multiword-override": {
+    "generator": "synthetic/style-exports/generate-review.py",
+    "sha256": "1a56005690b1a7359c25493295d87e5aa837ecc70560533094d0c828e9364b29",
+    "manifest": []
+  },
+  "expert-style-unicode-decimals": {
+    "generator": "synthetic/style-exports/generate-review.py",
+    "sha256": "dcaaf977be8904beb86547772bfc5e7863d6d7c1f38a78d5a5eb8710c65ad975",
+    "manifest": []
+  },
+  "expert-style-exports": {
+    "generator": "synthetic/style-exports/generate.py",
+    "sha256": "f8dd4da204877adfff8ef47a6dd9ccb51b1d1ed4894444273cdf3263b4e0027c",
+    "manifest": []
+  },
+  "docbook-overrides": {
+    "generator": "synthetic/docbook/generate.py",
+    "sha256": "1a6678433ca9d6681e21e97f1612902d51704bdd878c26aaf96551961432e00b",
+    "manifest": []
+  },
+  "docbook-lines": {
+    "generator": "synthetic/docbook/generate.py",
+    "sha256": "bef6b12dd89d76e83ea61a7e4c0cc148a77b978b7b82dcbfd34569359745a994",
+    "manifest": []
+  },
+  "docbook-unicode-notes": {
+    "generator": "synthetic/docbook/generate.py",
+    "sha256": "260c336068bfd3f42f9fd4445d4d36ce81264c97beb1178d6b16b09846ddd8aa",
+    "manifest": []
+  },
+  "docbook-inline-body": {
+    "generator": "synthetic/docbook/generate.py",
+    "sha256": "562dfbfe67be7b381054a78aa68bbc386a8d8609587f236a83dd84ef847d3487",
+    "manifest": []
+  },
+  "docbook-scope": {
+    "generator": "synthetic/docbook/generate.py",
+    "sha256": "053ea864fd007dce9e59638495d867c965272c0c0f129fff6b35efe9ffe890b3",
+    "manifest": []
+  },
+  "docbook-filtered": {
+    "generator": "synthetic/docbook/generate.py",
+    "sha256": "12c6ca41c695c4f1cb8fd67d7d4183d862275184914e22ec0377a9dd9350c984",
+    "manifest": []
+  },
+  "docbook-note-nested": {
+    "generator": "synthetic/docbook/generate.py",
+    "sha256": "83fbe5bdf24424da1c2cff362b60378036b9641120b94a75d869dae5721a3e57",
+    "manifest": []
+  },
+  "docbook-note-cycle": {
+    "generator": "synthetic/docbook/generate.py",
+    "sha256": "7aa044a34cbc755cc7ba095e8d4e6506faa2751788f0e7fd072e926352fe167b",
+    "manifest": []
+  },
+  "docbook-note-exterior": {
+    "generator": "synthetic/docbook/generate.py",
+    "sha256": "2703a13d4c7c543af77a08b7b920907c755a3fa8d674a7abe316479979bc3fac",
+    "manifest": []
+  },
+  "docbook-text-growth": {
+    "generator": "synthetic/docbook/generate.py",
+    "sha256": "4fbe58eb9e5227b6c4de81a5b4b7dd5d82ff9ca7ab5931ad182f1af200762dfb",
+    "manifest": []
+  },
+  "docbook-node-growth": {
+    "generator": "synthetic/docbook/generate.py",
+    "sha256": "d215a6b30d6aa2d2f36a1806a4c6af78664e566a351c0f2aa97c848a62f1702c",
+    "manifest": []
+  },
+  "docbook-note-many": {
+    "generator": "synthetic/docbook/generate.py",
+    "sha256": "6b09a34827e26a2e01a5e9f69c14180cda4b3b03b25da90107958832ae2511f3",
+    "manifest": []
+  },
+  "docbook-note-native-foot": {
+    "generator": "synthetic/docbook/generate.py",
+    "sha256": "8b458d2001f61f958cdfca4963d2e515adc70f5997ff5ec6bd6238d2ea608175",
+    "manifest": []
+  },
+  "docbook-note-closed-cycle": {
+    "generator": "synthetic/docbook/generate.py",
+    "sha256": "2c3a12e60595fd5f127e4e6450aa45dc36f00f51e7ab7f030d7c4fdad943efec",
+    "manifest": []
+  },
+  "docbook-legacy-catalog": {
+    "generator": "synthetic/docbook/generate.py",
+    "sha256": "62b66b5fe1207cf3b6e9c1516669683d9a7bd21bd55a015956c16ec36376a580",
+    "manifest": []
+  },
+  "docbook-implicit-bindings": {
+    "generator": "synthetic/docbook/generate.py",
+    "sha256": "eb672d8726202749ee0ae720ba4acf63f3eb2614d9db533083dabbbf14618882",
+    "manifest": []
+  },
+  "docbook-authored-anchor": {
+    "generator": "synthetic/docbook/generate.py",
+    "sha256": "9dd54a8f3a5086ca3eb7c8a9d13343905decf95385a1d291ba75ebee8c215203",
+    "manifest": []
+  }
+}

@@ -1,0 +1,14 @@
+<p:Story xmlns:p="http://ns.adobe.com/AdobeInDesign/idml/1.0/packaging"><Story Self="main">
+  <ParagraphStyleRange AppliedParagraphStyle="ParagraphStyle/Body"><CharacterStyleRange>
+    <ParagraphDestination Self="ParagraphDestination/title" DestinationUniqueKey="7"/>
+    <CrossReferenceSource Self="x"><Content>title</Content></CrossReferenceSource>
+    <HyperlinkTextSource Self="external"><Content>other work</Content></HyperlinkTextSource>
+    <Content>before</Content><Endnote Self="callA" EndnoteTextRange="body"/><Content>between</Content><Endnote Self="callB" EndnoteTextRange="body"/><Content>after</Content>
+    <Footnote Self="foot"><ParagraphStyleRange><CharacterStyleRange><Content>foot one</Content><Br/><Content>foot two</Content></CharacterStyleRange></ParagraphStyleRange></Footnote>
+    <PageReference Self="placement" ReferencedTopic="TopicnArtTopicnInkTopicn"/>
+    <Br/>
+  </CharacterStyleRange></ParagraphStyleRange>
+  <EndnoteRange Self="body" SourceEndnote="callA"><Content><?ACE 4?>first</Content><Br/><Content>second</Content></EndnoteRange>
+  <EndnoteRange Self="orphan"><Content>orphan</Content></EndnoteRange>
+  <Note Self="review" UserName="Ada" CreationDate="today" ModificationDate="later"><Content>check</Content></Note>
+</Story></p:Story>

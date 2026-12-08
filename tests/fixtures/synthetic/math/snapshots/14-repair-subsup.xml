@@ -1,0 +1,250 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<math xmlns="http://www.w3.org/1998/Math/MathML"
+      xmlns:tr="http://transpect.io"
+      display="block">
+   <mrow mathcolor="#FF0000">
+      <mrow><?mtef2mml element nudge not supported in mathml. values dx: -1 dy: -2?>
+         <mi mathsize="100%" mathvariant="normal">x</mi>
+         <mspace width="0.08em"/>
+         <mn mathsize="100%" mathvariant="normal">123</mn>
+         <mi mathsize="100%" mathvariant="normal">sin</mi>
+         <mo mathsize="100%" mathvariant="normal">(</mo>
+         <mi fontfamily="Owned Font" mathsize="100%" mathvariant="bold">Ω</mi>
+         <mover accent="true">
+            <mi mathsize="100%" mathvariant="normal">a</mi>
+            <mo>^</mo>
+         </mover>
+         <mfrac>
+            <mrow>
+               <mi mathsize="100%" mathvariant="normal">x</mi>
+            </mrow>
+            <mrow>
+               <mn mathsize="100%" mathvariant="normal">2</mn>
+            </mrow>
+         </mfrac>
+         <mroot>
+            <mrow>
+               <mi mathsize="100%" mathvariant="normal">x</mi>
+            </mrow>
+            <mrow>
+               <mn mathvariant="normal">2</mn>
+            </mrow>
+         </mroot>
+         <mmultiscripts>
+            <mi mathsize="100%" mathvariant="normal">A</mi>
+            <mrow/>
+            <mn mathvariant="normal">2</mn>
+            <mprescripts/>
+            <mrow>
+               <mi mathvariant="normal">y</mi>
+            </mrow>
+            <mrow/>
+         </mmultiscripts>
+         <mstyle displaystyle="true">
+            <mrow>
+               <msubsup>
+                  <mo mathvariant="normal">∫</mo>
+                  <mrow>
+                     <mi mathvariant="normal">y</mi>
+                  </mrow>
+                  <mrow>
+                     <mi mathvariant="normal">z</mi>
+                  </mrow>
+               </msubsup>
+               <mrow>
+                  <mi mathsize="100%" mathvariant="normal">x</mi>
+               </mrow>
+            </mrow>
+         </mstyle>
+         <munderover>
+            <mrow>
+               <mi mathvariant="normal">x</mi>
+            </mrow>
+            <mrow>
+               <mi mathvariant="normal">y</mi>
+            </mrow>
+            <mrow/>
+         </munderover>
+         <mstyle displaystyle="true">
+            <munderover>
+               <mo mathvariant="normal">∑</mo>
+               <mrow>
+                  <mi mathvariant="normal">y</mi>
+               </mrow>
+               <mrow>
+                  <mi mathvariant="normal">z</mi>
+               </mrow>
+            </munderover>
+            <mrow>
+               <mi mathsize="100%" mathvariant="normal">x</mi>
+            </mrow>
+         </mstyle>
+         <mstyle displaystyle="true">
+            <munderover>
+               <mo>∏</mo>
+               <mrow>
+                  <mi mathvariant="normal">y</mi>
+               </mrow>
+               <mrow>
+                  <mi mathvariant="normal">z</mi>
+               </mrow>
+            </munderover>
+            <mrow>
+               <mi mathsize="100%" mathvariant="normal">x</mi>
+            </mrow>
+         </mstyle>
+         <mstyle displaystyle="true">
+            <munderover>
+               <mo>∐</mo>
+               <mrow>
+                  <mi mathvariant="normal">y</mi>
+               </mrow>
+               <mrow>
+                  <mi mathvariant="normal">z</mi>
+               </mrow>
+            </munderover>
+            <mrow>
+               <mi mathsize="100%" mathvariant="normal">x</mi>
+            </mrow>
+         </mstyle>
+         <mstyle displaystyle="true">
+            <munderover>
+               <mo>⋃</mo>
+               <mrow>
+                  <mi mathvariant="normal">y</mi>
+               </mrow>
+               <mrow>
+                  <mi mathvariant="normal">z</mi>
+               </mrow>
+            </munderover>
+            <mrow>
+               <mi mathsize="100%" mathvariant="normal">x</mi>
+            </mrow>
+         </mstyle>
+         <mstyle displaystyle="true">
+            <munderover>
+               <mo>⋂</mo>
+               <mrow>
+                  <mi mathvariant="normal">y</mi>
+               </mrow>
+               <mrow>
+                  <mi mathvariant="normal">z</mi>
+               </mrow>
+            </munderover>
+            <mrow>
+               <mi mathsize="100%" mathvariant="normal">x</mi>
+            </mrow>
+         </mstyle>
+         <msubsup>
+            <mstyle displaystyle="true" mathsize="140%">
+               <mo mathvariant="normal">∫</mo>
+            </mstyle>
+            <mrow>
+               <mi mathvariant="normal">y</mi>
+            </mrow>
+            <mrow>
+               <mi mathvariant="normal">z</mi>
+            </mrow>
+         </msubsup>
+         <mrow>
+            <mi mathsize="100%" mathvariant="normal">x</mi>
+         </mrow>
+         <munderover>
+            <mstyle displaystyle="true" mathsize="140%">
+               <mo mathvariant="normal">∑</mo>
+            </mstyle>
+            <mrow>
+               <mi mathvariant="normal">y</mi>
+            </mrow>
+            <mrow>
+               <mi mathvariant="normal">z</mi>
+            </mrow>
+         </munderover>
+         <menclose notation="box">
+            <mrow>
+               <mi mathsize="100%" mathvariant="normal">x</mi>
+            </mrow>
+         </menclose>
+         <mfenced close=")" open="(" separators="">
+            <mrow>
+               <mi mathsize="100%" mathvariant="normal">x</mi>
+            </mrow>
+         </mfenced>
+         <mover>
+            <mo>→</mo>
+            <mrow>
+               <mi mathvariant="normal">x</mi>
+            </mrow>
+         </mover>
+         <mover accent="true">
+            <mrow>
+               <mi mathsize="100%" mathvariant="normal">x</mi>
+            </mrow>
+            <mo stretchy="true">→</mo>
+         </mover>
+         <mtable>
+            <mtr>
+               <mtd columnalign="right">
+                  <mrow>
+                     <mi mathsize="100%" mathvariant="normal">y</mi>
+                  </mrow>
+               </mtd>
+            </mtr>
+            <mtr>
+               <mtd columnalign="right">
+                  <menclose notation="longdiv">
+                     <mrow>
+                        <mi mathsize="100%" mathvariant="normal">x</mi>
+                     </mrow>
+                  </menclose>
+               </mtd>
+            </mtr>
+         </mtable>
+         <mtable columnalign="left">
+            <mtr>
+               <mtd>
+                  <mrow>
+                     <mi mathsize="100%" mathvariant="normal">x</mi>
+                  </mrow>
+               </mtd>
+            </mtr>
+            <mtr>
+               <mtd>
+                  <mrow>
+                     <mi mathsize="100%" mathvariant="normal">y</mi>
+                  </mrow>
+               </mtd>
+            </mtr>
+         </mtable>
+         <mtable columnalign="right"
+                 columnlines="solid"
+                 frame="solid"
+                 rowlines="solid">
+            <mtr>
+               <mtd>
+                  <mrow>
+                     <mi mathsize="100%" mathvariant="normal">x</mi>
+                  </mrow>
+               </mtd>
+               <mtd>
+                  <mrow>
+                     <mi mathsize="100%" mathvariant="normal">y</mi>
+                  </mrow>
+               </mtd>
+            </mtr>
+            <mtr>
+               <mtd>
+                  <mrow>
+                     <mi mathsize="100%" mathvariant="normal">z</mi>
+                  </mrow>
+               </mtd>
+               <mtd>
+                  <mrow>
+                     <mn mathsize="100%" mathvariant="normal">2</mn>
+                  </mrow>
+               </mtd>
+            </mtr>
+         </mtable>
+      </mrow>
+   </mrow>
+</math>

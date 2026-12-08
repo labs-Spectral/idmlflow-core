@@ -1,0 +1,81 @@
+// Copied to each unrelated consumer cwd. Bare imports resolve only from that consumer.
+import assert from 'node:assert/strict'
+import { readFile, writeFile } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { createIdmlClient, projectDocument } from '@labs-spectral/idmlflow'
+import { createNodeIdmlWorkerFactory, createNodePandocAstPort } from '@labs-spectral/idmlflow/node'
+
+const [asset, out] = process.argv.slice(2)
+const { engine: limits, pandoc: budget, timeoutMs } = JSON.parse(await readFile('profile.json'))
+const bytes = new Uint8Array(await readFile('Book.idml')),
+  reference = new Uint8Array(await readFile('house.docx'))
+const mapping = JSON.parse(await readFile('mapping.json'))
+const client = createIdmlClient({ limits, workerFactory: createNodeIdmlWorkerFactory() })
+const port = createNodePandocAstPort({ budget, timeoutMs, pandocWasmPath: asset })
+const hash = (bytes) => createHash('sha256').update(bytes).digest('hex')
+const rows = []
+const startRss = process.memoryUsage.rss()
+try {
+  for (const kind of ['cold', 'warm', 'warm']) {
+    const start = performance.now(),
+      rss = [process.memoryUsage.rss()]
+    const interval = setInterval(() => rss.push(process.memoryUsage.rss()), 20)
+    try {
+      const doc = (await client.open({ bytes, manifest: [] })).value
+      const inspected = (await client.inspect(doc, {})).value
+      const ed = (await client.buildEditorial(doc, {})).value
+      const mapped = (await client.applyMapping(ed, mapping)).value
+      const artifact = await projectDocument(
+        client,
+        mapped,
+        { format: 'docx' },
+        port,
+        {
+          read() {
+            throw Error('unexpected external resource')
+          },
+        },
+        { budget, referenceDoc: { filename: 'house.docx', bytes: reference } },
+      )
+      assert.equal(artifact.receipt.media.length, 2)
+      assert.ok(artifact.receipt.media.every((m) => m.disposition === 'embedded'))
+      await writeFile('node-output.docx', artifact.bytes)
+      await client.release(doc)
+      rows.push({
+        kind,
+        idmlWorker: kind === 'cold' ? 'new' : 'reused',
+        pandocPort: kind === 'cold' ? 'new' : 'reused',
+        pandocReactor: 'fresh supervised process for each conversion',
+        ms: performance.now() - start,
+        hostRssBytes: Math.max(...rss),
+        samples: rss.length,
+        sourceIds: inspected.sourceIds,
+        bytes: artifact.bytes.length,
+        output: hash(artifact.bytes),
+        receiptBytes: Buffer.byteLength(JSON.stringify(artifact.receipt)),
+      })
+    } finally {
+      clearInterval(interval)
+    }
+  }
+} finally {
+  await port.dispose()
+  await client.dispose()
+}
+await writeFile(
+  out,
+  JSON.stringify(
+    {
+      rows,
+      startRss,
+      hostRssAfterDispose: process.memoryUsage.rss(),
+      node: process.version,
+      platform: process.platform,
+      input: hash(bytes),
+      reference: hash(reference),
+      mapping: hash(JSON.stringify(mapping)),
+    },
+    null,
+    2,
+  ) + '\n',
+)

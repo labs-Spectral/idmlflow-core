@@ -1,0 +1,96 @@
+"""Authored native sources for the Pandoc 3.9 editorial projection."""
+import base64
+from io import BytesIO
+import sys
+from pathlib import Path
+from xml.sax.saxutils import escape
+from zipfile import ZipFile, ZipInfo
+
+case = sys.argv[1]
+ns = "http://ns.adobe.com/AdobeInDesign/idml/1.0/packaging"
+mml = "http://www.w3.org/1998/Math/MathML"
+paragraphs = []
+characters = []
+additional = {}
+relations = ""
+
+
+def para(style, contents, attributes=""):
+    if style:
+        paragraphs.append(style)
+    return (f'<ParagraphStyleRange AppliedParagraphStyle="p{style}" {attributes}>'
+            f'{contents}<Br/></ParagraphStyleRange>')
+
+
+def run(style, text, attributes=""):
+    if style:
+        characters.append(style)
+    return (f'<CharacterStyleRange AppliedCharacterStyle="c{style}" {attributes}>'
+            f'<Content>{escape(text)}</Content></CharacterStyleRange>')
+
+
+def plain(text):
+    return f'<ParagraphStyleRange><CharacterStyleRange><Content>{text}</Content><Br/></CharacterStyleRange></ParagraphStyleRange>'
+
+
+frames = '<TextFrame Self="f" ParentStory="main" PreviousTextFrame="n" NextTextFrame="n"/>'
+if case in ("pandoc-projection-families", "pandoc-projection-no-citation"):
+    story = ""
+    for level in range(1, 7):
+        story += para(f"Heading{level}", f'<CharacterStyleRange><Content>Heading {level}</Content></CharacterStyleRange>', f'id="section-{level}"')
+    for block, text in (("Plain","literal"),("Quote","Epigraph"),("Lines","one\u2028two"),("Code","  x\u2009y"),("Rule",""),("Role","role"),("Raw","&lt;raw/&gt;"),("Term","Tree"),("Meaning","wood"),("Meaning","hierarchy")):
+        story += para(block, f'<CharacterStyleRange><Content>{text}</Content></CharacterStyleRange>')
+    inline = "".join(run(name, name) for name in ("Emph","Strong","Underline","Strikeout","Superscript","Subscript","SmallCaps","Quote","Code","Role","Raw"))
+    inline += run("Citation","Reference",'CitationKey="Cité-42"' if case.endswith("families") else "")
+    inline += run("White"," ") + run("Soft","\n") + run("Hard","\u2028")
+    story += para("Body",inline)
+elif case == "pandoc-projection-math":
+    frames += '<TextFrame Self="g" ParentStory="main" PreviousTextFrame="n" NextTextFrame="n"/>'
+    inline=f'<MathToolsML><math xmlns="{mml}"><mi>x</mi></math></MathToolsML>'
+    display=f'&lt;math xmlns=&quot;{mml}&quot; display=&quot;block&quot;&gt;&lt;mi&gt;y&lt;/mi&gt;&lt;/math&gt;'
+    story=f'<ParagraphStyleRange><CharacterStyleRange><Content>before</Content>{inline}<Content>after</Content></CharacterStyleRange><Br/></ParagraphStyleRange><ParagraphStyleRange><CharacterStyleRange MathToolsML="{display}"/><Br/></ParagraphStyleRange>'
+elif case == "pandoc-projection-media":
+    gif=base64.b64decode("R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==")
+    uris=["../Links/local.gif","../Links/external.gif","amb.gif","../Links/unknown.png","../Links/layout.psd","../Links/too-big.gif"]
+    additional["Links/local.gif"]=gif
+    story=""
+    for i,uri in enumerate(uris):
+        story+=f'<ParagraphStyleRange><CharacterStyleRange><Rectangle Self="shape-{i}"><ObjectExportOption CustomAltText="alt-{i}"/><Caption><Content>caption-{i}</Content></Caption><Image Self="graphic-{i}"><Link LinkResourceURI="{uri}"/></Image></Rectangle><Br/></CharacterStyleRange></ParagraphStyleRange>'
+elif case == "pandoc-projection-relations":
+    story = f"""<ParagraphStyleRange><CharacterStyleRange>
+    <Content>calls</Content><Endnote Self="call" EndnoteTextRange="endbody"/><Footnote Self="foot">{plain("foot text")}</Footnote>
+    <HyperlinkTextSource Self="math-link"><MathToolsML><math xmlns="{mml}"><mi>x</mi></math></MathToolsML></HyperlinkTextSource>
+    <Rectangle Self="pic"><Image Self="g"><Link LinkResourceURI="lost.png"/></Image></Rectangle><Br/></CharacterStyleRange></ParagraphStyleRange>
+    <EndnoteRange Self="endbody" SourceEndnote="call">{plain("end text")}</EndnoteRange>"""
+    relations = """<HyperlinkPageItemSource Self="page-source" SourcePageItem="pic"/>
+    <HyperlinkURLDestination Self="HyperlinkURLDestination/site" DestinationUniqueKey="8" DestinationURL="https://example.test/étude"/>
+    <Hyperlink Self="formula-link" Source="math-link" DestinationUniqueKey="8"><Properties><Destination type="object">HyperlinkURLDestination/site</Destination></Properties></Hyperlink>
+    <Hyperlink Self="picture-link" Source="page-source" DestinationUniqueKey="8"><Properties><Destination type="object">HyperlinkURLDestination/site</Destination></Properties></Hyperlink>"""
+elif case in ("pandoc-projection-wmf", "pandoc-projection-bad-wmf"):
+    wmf=(Path(__file__).parent.parent / "math" / "called.wmf").read_bytes()
+    content=base64.b64encode(wmf).decode("ascii") if case == "pandoc-projection-wmf" else "invalid!"
+    story=f'<ParagraphStyleRange><CharacterStyleRange><Content>WMF</Content><Rectangle Self="equation"><WMF Self="metafile"><Properties><Contents>{content}</Contents></Properties></WMF></Rectangle><Br/></CharacterStyleRange></ParagraphStyleRange>'
+elif case == "pandoc-projection-tags":
+    inner='<XMLElement MarkupTag="XMLTag/word"><XMLAttribute Name="class" Value="author"/><XMLAttribute Name="lang" Value="fr"/><Content>nom</Content></XMLElement>'
+    story='<XMLElement MarkupTag="XMLTag/section"><XMLAttribute Name="id" Value="partie-É"/>'+plain("first")+f'<ParagraphStyleRange><CharacterStyleRange>{inner}<Br/></CharacterStyleRange></ParagraphStyleRange></XMLElement>'
+elif case == "pandoc-projection-linked-runs":
+    story='<ParagraphStyleRange><CharacterStyleRange><HyperlinkTextSource Self="one"><Content>first</Content><Content>second</Content></HyperlinkTextSource><HyperlinkTextSource Self="two"><Content>third</Content></HyperlinkTextSource><Br/></CharacterStyleRange></ParagraphStyleRange>'
+    relations='<HyperlinkURLDestination Self="HyperlinkURLDestination/site" DestinationUniqueKey="9" DestinationURL="https://example.test/path"/>'
+    for source in ("one","two"):
+        relations+=f'<Hyperlink Self="link-{source}" Source="{source}" DestinationUniqueKey="9"><Properties><Destination type="object">HyperlinkURLDestination/site</Destination></Properties></Hyperlink>'
+elif case == "pandoc-projection-inline-image":
+    additional["Links/small.gif"]=base64.b64decode("R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==")
+    story='<ParagraphStyleRange><CharacterStyleRange><Content>left</Content><Rectangle Self="glyph"><AnchoredObjectSetting AnchoredPosition="InlinePosition"/><Image Self="g" CustomAltText="glyph"><Link LinkResourceURI="../Links/small.gif"/></Image></Rectangle><Content>right</Content><Br/></CharacterStyleRange></ParagraphStyleRange>'
+elif case == "pandoc-projection-table":
+    cells="".join(f'<Cell Name="{col}:{row}" ColumnSpan="{span}" RowSpan="{height}">{plain(text)}</Cell>' for col,row,span,height,text in [(0,0,2,1,"head"),(0,1,1,2,"left"),(1,1,1,1,"right"),(1,2,1,1,"below"),(0,3,2,1,"foot")])
+    story=f'<ParagraphStyleRange><CharacterStyleRange><Table Self="grid" ColumnCount="2" HeaderRowCount="1" BodyRowCount="2" FooterRowCount="1"><Caption><Content>grid caption</Content></Caption>{cells}</Table><Br/></CharacterStyleRange></ParagraphStyleRange>'
+else:
+    raise ValueError(case)
+styles=f'<p:Styles xmlns:p="{ns}"><RootParagraphStyleGroup>'+''.join(f'<ParagraphStyle Self="p{s}" Name="{s}"/>' for s in sorted(set(paragraphs)))+'</RootParagraphStyleGroup><RootCharacterStyleGroup>'+''.join(f'<CharacterStyle Self="c{s}" Name="{s}"/>' for s in sorted(set(characters)))+'</RootCharacterStyleGroup></p:Styles>'
+design=f'<Document xmlns:p="{ns}"><p:Styles src="Resources/Styles.xml"/><p:Spread><Spread ItemTransform="0 1 -1 0 0 0">{frames}</Spread></p:Spread>{relations}<p:Story src="Stories/Main.xml"/></Document>'
+package={"designmap.xml":design,"Resources/Styles.xml":styles,"Stories/Main.xml":f'<p:Story xmlns:p="{ns}"><Story Self="main">{story}</Story></p:Story>',**additional}
+out=BytesIO()
+with ZipFile(out,"w") as archive:
+    for path, content in package.items():
+        archive.writestr(ZipInfo(path),content)
+sys.stdout.buffer.write(out.getvalue())

@@ -1,0 +1,14 @@
+<p:Story xmlns:p="http://ns.adobe.com/AdobeInDesign/idml/1.0/packaging">
+ <Story Self="main">
+  <ParagraphStyleRange AppliedParagraphStyle="pBody"><CharacterStyleRange AppliedCharacterStyle="cs1"><HyperlinkTextSource Self="jump"><Content>jump</Content></HyperlinkTextSource><HyperlinkTextSource Self="url"><Content>link&#x2009;label</Content></HyperlinkTextSource></CharacterStyleRange><Br/></ParagraphStyleRange>
+  <ParagraphStyleRange AppliedParagraphStyle="pDrop"><CharacterStyleRange><ParagraphDestination Self="ParagraphDestination/target" DestinationUniqueKey="7"/><Content>target</Content></CharacterStyleRange><Br/></ParagraphStyleRange>
+  <ParagraphStyleRange><CharacterStyleRange><Content>before</Content><Footnote Self="note"><ParagraphStyleRange><CharacterStyleRange><Content>foot&#x2009;one</Content></CharacterStyleRange></ParagraphStyleRange></Footnote>
+   <Table Self="t" ColumnCount="2" HeaderRowCount="0" BodyRowCount="1" FooterRowCount="0"><Cell Name="0:0" ColumnSpan="2"><ParagraphStyleRange><CharacterStyleRange><Content>cell&#x2009;one</Content></CharacterStyleRange></ParagraphStyleRange></Cell></Table>
+   <Rectangle Self="figure"><Caption><Content>caption&#x2009;one</Content></Caption><Image Self="im"><Link LinkResourceURI="../Links/pic.png"/></Image></Rectangle>
+   <MathToolsML><math xmlns="http://www.w3.org/1998/Math/MathML"><mi>x&#x2009;y</mi></math></MathToolsML>
+   <Content>after&#x2028;line&#x202f;&#xa0; &#xad;</Content><Br/>
+  </CharacterStyleRange></ParagraphStyleRange>
+  <ParagraphStyleRange><CharacterStyleRange AppliedCharacterStyle="csCode"><Content>raw&#x2009;x</Content></CharacterStyleRange></ParagraphStyleRange>
+  <ParagraphStyleRange><CharacterStyleRange AppliedCharacterStyle="csCode" MathToolsML="&lt;math&gt;&lt;mi&gt;q&lt;/mi&gt;&lt;/math&gt;"/></ParagraphStyleRange>
+ </Story>
+</p:Story>

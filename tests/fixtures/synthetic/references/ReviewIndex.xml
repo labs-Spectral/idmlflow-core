@@ -1,0 +1,6 @@
+<Index>
+  <Topic Self="TopicnInk" Name="Ink"><CrossReference Self="to-target" CrossReferenceType="SeeAlso" ReferencedTopic="TopicnTarget"/><CrossReference Self="to-absent" CrossReferenceType="SeeAlso" ReferencedTopic="TopicnAbsentTopicnBlueTopicn"/></Topic>
+  <Topic Self="TopicnTwin" Name="Ink"/>
+  <Topic Self="TopicnTarget" Name="Target"/>
+  <Topic Self="TopicnHidden" Name="Hidden reference"/>
+</Index>

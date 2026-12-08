@@ -1,0 +1,13 @@
+.DS_Store
+node_modules/
+/.pnpm-store/
+/dist/
+/rust/target/
+/wasm/
+assets/pandoc/*.wasm
+assets/pandoc/*.js
+*.tgz
+test-results/
+playwright-report/
+/delivery/
+__pycache__/

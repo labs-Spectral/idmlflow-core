@@ -1,0 +1,14 @@
+<p:Story xmlns:p="http://ns.adobe.com/AdobeInDesign/idml/1.0/packaging">
+  <Story Self="unused"><Content>Unreached</Content></Story>
+  <Story Self="end" IsEndnoteStory="true"><EndnoteRange Self="range" SourceEndnote="call"><Content>End body</Content></EndnoteRange></Story>
+  <Story Self="lower"/><Story Self="upper"/><Story Self="marginal"/>
+  <Story Self="main"><Content> Opening </Content>
+    <HiddenText><CharacterStyleRange AppliedConditions="Condition/StoryRef"><Content>key</Content></CharacterStyleRange>
+      <CharacterStyleRange AppliedConditions="Condition/FigureRef"><Content>plate.png</Content></CharacterStyleRange>
+      <Note Self="pagination"><Content>CellPage_iii</Content></Note>
+    </HiddenText>
+    <Note Self="review"><Content>Ordinary</Content></Note><Footnote Self="foot"><Content>Foot body</Content></Footnote>
+    <Endnote Self="call" EndnoteTextRange="range"/>
+  </Story>
+  <Story Self="anchored"><HiddenText><CharacterStyleRange AppliedConditions="Condition/StoryID"><Content>key</Content></CharacterStyleRange></HiddenText><Content> Anchored </Content></Story>
+</p:Story>

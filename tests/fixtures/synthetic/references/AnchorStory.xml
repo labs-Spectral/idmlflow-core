@@ -1,0 +1,4 @@
+<p:Story xmlns:p="http://ns.adobe.com/AdobeInDesign/idml/1.0/packaging"><Story Self="ue7">
+<ParagraphStyleRange AppliedParagraphStyle="ParagraphStyle/$ID/NormalParagraphStyle"><CharacterStyleRange AppliedCharacterStyle="CharacterStyle/$ID/[No character style]"><Content>front</Content><Br/><ParagraphDestination Self="ParagraphDestination/c07" Name="c07" DestinationUniqueKey="77"/></CharacterStyleRange></ParagraphStyleRange>
+<HyperlinkTextSource Self="source77"><ParagraphStyleRange AppliedParagraphStyle="ParagraphStyle/$ID/NormalParagraphStyle"><CharacterStyleRange AppliedCharacterStyle="CharacterStyle/$ID/[No character style]"><Content>receiver</Content></CharacterStyleRange></ParagraphStyleRange></HyperlinkTextSource>
+</Story></p:Story>

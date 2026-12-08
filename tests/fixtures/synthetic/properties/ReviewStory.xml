@@ -1,0 +1,5 @@
+<p:Story xmlns:p="http://ns.adobe.com/AdobeInDesign/idml/1.0/packaging"><Story Self="ue7">
+  <ParagraphStyleRange AppliedParagraphStyle="ParagraphStyle/Body%20Copy"><CharacterStyleRange AppliedCharacterStyle="CharacterStyle/ParentReview"><Content>Visible markers and parent property grouping.</Content></CharacterStyleRange><CharacterStyleRange AppliedCharacterStyle="CharacterStyle/ChildReview"><Content>Child overrides.</Content></CharacterStyleRange><CharacterStyleRange AppliedCharacterStyle="CharacterStyle/InvalidPercent"><Content>Skip value.</Content></CharacterStyleRange><CharacterStyleRange AppliedCharacterStyle="CharacterStyle/ValidPercent"><Content>Scale value.</Content><Br/></CharacterStyleRange></ParagraphStyleRange>
+  <ParagraphStyleRange AppliedParagraphStyle="ParagraphStyle/ReviewList"><CharacterStyleRange><Content>List.</Content><Br/></CharacterStyleRange></ParagraphStyleRange>
+  <ParagraphStyleRange AppliedParagraphStyle="ParagraphStyle/ReviewSentinel"><CharacterStyleRange><Content>Sentinel.</Content></CharacterStyleRange></ParagraphStyleRange>
+</Story></p:Story>

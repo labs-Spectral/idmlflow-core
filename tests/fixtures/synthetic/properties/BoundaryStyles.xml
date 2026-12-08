@@ -1,0 +1,6 @@
+<ObjectStyle Self="ObjectStyle/C06Box" Name="C06Box" FillColor="Gradient/C06" LeftInset="-1.079" HorizontalScale="80" VerticalScale="50" Underline="true" StrikeThru="true"/>
+<ObjectStyle Self="ObjectStyle/$ID/[None]" Name="$ID/[None]"/>
+<CharacterStyle Self="CharacterStyle/C06Unicode" Name="C06Unicode" FontStyle="Book—Bold Italic Regular" Tracking="-1" AppliedLanguage="French: Canadian" FillColor="Color/C06U"/>
+<ParagraphStyle Self="ParagraphStyle/C06Legacy" Name="C06Legacy" BulletsAndNumberingListType="NumberedList" NumberingExpression="^#." NumberingLevel="1" NumberingFormat="I, II" NumberingStartAt="1" Visible="false" Position="Normal">
+  <Properties><Leading type="unit">12.129</Leading><TabList type="list"><ListItem><Position>10.129</Position><Alignment>CenterAlign</Alignment></ListItem></TabList></Properties>
+</ParagraphStyle>

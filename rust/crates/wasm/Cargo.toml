@@ -1,0 +1,23 @@
+[package]
+name = "idmlflow-wasm"
+version = "0.1.4"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+contract-schema = ["idmlflow-core/contract-schema", "dep:schemars"]
+
+[dependencies]
+idmlflow-core = { path = "../core" }
+serde = { version = "=1.0.229", features = ["derive"] }
+serde_json = "=1.0.154"
+js-sys = "=0.3.85"
+wasm-bindgen = "=0.2.108"
+schemars = { version = "=1.2.1", optional = true }
+
+[[example]]
+name = "contracts"
+required-features = ["contract-schema"]

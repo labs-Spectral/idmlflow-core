@@ -1,0 +1,9 @@
+<RootCharacterStyleGroup Self="ordered-probes">
+  <CharacterStyle Self="CharacterStyle/ControlFirst" Name="ControlFirst" CornerOption="None" EnableStrokeAndCornerOptions="false" TopLeftCornerRadius="2" StrokeWeight="3"/>
+  <CharacterStyle Self="CharacterStyle/ControlLast" Name="ControlLast" TopLeftCornerRadius="4" StrokeWeight="5" CornerOption="None" EnableStrokeAndCornerOptions="false"/>
+  <CharacterStyle Self="CharacterStyle/InheritedControl" Name="InheritedControl" TopLeftCornerRadius="6" StrokeWeight="7"><Properties><BasedOn type="object">CharacterStyle/ControlLast</BasedOn></Properties></CharacterStyle>
+  <CharacterStyle Self="CharacterStyle/InheritedStroke" Name="InheritedStroke" CornerOption="None" EnableStrokeAndCornerOptions="false"><Properties><BasedOn type="object">CharacterStyle/ControlFirst</BasedOn></Properties></CharacterStyle>
+  <CharacterStyle Self="CharacterStyle/RepeatedRadius" Name="RepeatedRadius" TopLeftCornerRadius="2" TopLeftCornerOption="None"><Properties><TopLeftCornerRadius>4</TopLeftCornerRadius></Properties></CharacterStyle>
+  <CharacterStyle Self="CharacterStyle/GroupedControl" Name="GroupedControl" TopLeftCornerRadius="4" TopLeftCornerOption="None"><Properties><TopLeftCornerOption>RoundedCorner</TopLeftCornerOption></Properties></CharacterStyle>
+  <CharacterStyle Self="CharacterStyle/RemoveColor" Name="RemoveColor" StrokeColor="Swatch/None"><Properties><StrokeColor>Color/C06RGB</StrokeColor></Properties></CharacterStyle>
+</RootCharacterStyleGroup>

@@ -1,0 +1,11 @@
+<Document xmlns:p="http://ns.adobe.com/AdobeInDesign/idml/1.0/packaging">
+ <p:Styles src="Resources/Styles.xml"/>
+ <Layer Self="vis" Visible="true"/><Layer Self="hid" Visible="false"/>
+ <Condition Self="Condition/For press" Visible="true"/><Condition Self="Condition/Draft" Visible="false"/>
+ <p:Spread><Spread ItemTransform="0 1 -1 0 0 0">
+  <TextFrame Self="first" ParentStory="main" PreviousTextFrame="n" NextTextFrame="n" ItemLayer="vis"/>
+  <TextFrame Self="a" ParentStory="chain" PreviousTextFrame="n" NextTextFrame="b" ItemLayer="vis"/>
+  <TextFrame Self="b" ParentStory="chain" PreviousTextFrame="a" NextTextFrame="n" ItemLayer="hid"/>
+ </Spread></p:Spread>
+ <p:Story src="Stories/Book.xml"/>
+</Document>

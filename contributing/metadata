@@ -1,0 +1,30 @@
+{
+  "termsVersion": {
+    "title": "Agreement version",
+    "description": "Enter the exact version printed in the agreement above.",
+    "type": "string",
+    "required": true
+  },
+  "legalName": {
+    "title": "Your full legal name",
+    "type": "string",
+    "required": true
+  },
+  "capacity": {
+    "title": "Capacity in which you accept",
+    "type": {"enum": ["Individual rights holder", "Authorized representative binding an organization", "Contributor relying on a separately verified corporate grant"]},
+    "required": true
+  },
+  "organization": {
+    "title": "Organization and role",
+    "description": "Give the legal entity and your role for organizational work. Enter 'individual' for personal rights.",
+    "type": "string",
+    "required": true
+  },
+  "scope": {
+    "title": "Covered submissions and accounts",
+    "description": "Identify the pending IDMLFlow PR by repository and number, covered contributors and accounts, future work and exclusions. For corporate coverage, identify the representative's account. Keep contact details and supporting documents out of this form.",
+    "type": "textarea",
+    "required": true
+  }
+}

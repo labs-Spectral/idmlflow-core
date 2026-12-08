@@ -1,0 +1,12 @@
+<?xml version="1.0"?>
+<pkg:Story xmlns:pkg="http://ns.adobe.com/AdobeInDesign/idml/1.0/packaging" xmlns:s="urn:story">
+  <Story Self="s1">
+    <ParagraphStyleRange AppliedParagraphStyle="ParagraphStyle/second">
+      <CharacterStyleRange AppliedCharacterStyle="CharacterStyle/child"><Content> A B </Content></CharacterStyleRange>
+      <CharacterStyleRange AppliedCharacterStyle="CharacterStyle/missing" s:AppliedCharacterStyle="ignored"/>
+      <CharacterStyleRange AppliedCharacterStyle="shared"/>
+    </ParagraphStyleRange>
+    <Rectangle Self="frame" AppliedObjectStyle="ObjectStyle/child"><Link Self="link" LinkResourceURI="file:Links/pic.tif"/></Rectangle>
+    <Table Self="table" AppliedTableStyle="TableStyle/child"><Cell Self="cell" AppliedCellStyle="CellStyle/child"/></Table>
+  </Story>
+</pkg:Story>

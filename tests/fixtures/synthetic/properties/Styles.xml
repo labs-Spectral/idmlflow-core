@@ -1,0 +1,6 @@
+<RootCharacterStyleGroup Self="c06">
+  <CharacterStyle Self="CharacterStyle/C06Base" Name="C06Base" PointSize="11.129" FontStyle="Regular Italic" AppliedLanguage="$ID/French: Canadian" AutoLeading="120"><Properties><AppliedFont type="string">Étude Serif</AppliedFont></Properties></CharacterStyle>
+  <CharacterStyle Self="CharacterStyle/C06Ink" Name="C06Ink" FillColor="Color/C06RGB" FillTint="50"><Properties><BasedOn type="object">CharacterStyle/C06Base</BasedOn></Properties></CharacterStyle>
+  <CharacterStyle Self="CharacterStyle/C06Spot" Name="C06Spot" FillColor="Color/C06Spot" FontStyle="Italique"/>
+  <CharacterStyle Self="CharacterStyle/C06Tint" Name="C06Tint" FillColor="Tint/C06Tint" Position="OTNumerator"/>
+</RootCharacterStyleGroup>

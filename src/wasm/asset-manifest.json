@@ -1,0 +1,23 @@
+{
+  "compilerInputsSha256": "b9e23aeff00373f761c73cdb9c237d933d9c119ba7a10a981ac912b6e689d0f6",
+  "wasmBindgenVersion": "0.2.108",
+  "target": "web",
+  "files": {
+    "idmlflow.js": {
+      "bytes": 10345,
+      "sha256": "2b5c30ee0ebd6e4d9a0c62459210814fec661e2af94582c088d7769780654c96"
+    },
+    "idmlflow_bg.wasm": {
+      "bytes": 5917924,
+      "sha256": "b7be903a1d18330496a453c38b841c79fbe9ff97846281450fd31eb3ce1fffd1"
+    },
+    "idmlflow.d.ts": {
+      "bytes": 2054,
+      "sha256": "a031f0ed3237c6b8fab16b0a8f4c96c2ae53100b5a48caef5adbb21893939a21"
+    },
+    "idmlflow_bg.wasm.d.ts": {
+      "bytes": 846,
+      "sha256": "b193902f55351e6760e96a4f42bf25b26d22407213243ec76b05d73f8dcbaa34"
+    }
+  }
+}

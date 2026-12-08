@@ -1,0 +1,28 @@
+{
+  "runtimeVersion": "3.9",
+  "apiVersion": [1, 23, 1, 1],
+  "repository": "https://github.com/jgm/pandoc",
+  "commit": "19c1f6552b12c70741674f509f8064ae506f29db",
+  "glue": {
+    "path": "wasm/pandoc.js",
+    "sha256": "8b9d7fdeb64dd31e44f53c2d2b86dd3cb9e99a456d30c428ef68d4515c610fa6",
+    "bytes": 6218,
+    "license": "MIT",
+    "licensePath": "wasm/LICENSE",
+    "licenseSha256": "17fe0a85f4cbe8ceceaa069f1a89f376cdea385b7f4d4ff3c42a797005429ebd"
+  },
+  "archive": {
+    "url": "https://github.com/jgm/pandoc/releases/download/3.9/pandoc-3.9.wasm.zip",
+    "releaseAssetId": 350473241,
+    "sha256": "db4e31bc0c665cee724a0be507f47a7cbce99eceee15b2165babbb3bcb1fb1a7",
+    "bytes": 16155662
+  },
+  "wasm": {
+    "filename": "pandoc.wasm",
+    "sha256": "28b8957656c10114bc34e63978503b06be7404c92129fef9299782fd1829eef8",
+    "bytes": 58379729,
+    "license": "GPL-2.0-or-later",
+    "licenseSha256": "9d56cac92294e206af026a5502bee0fed77200b08b51ec28aa63c9efda4dcfdd",
+    "licenseUrl": "https://github.com/jgm/pandoc/blob/19c1f6552b12c70741674f509f8064ae506f29db/COPYING.md"
+  }
+}

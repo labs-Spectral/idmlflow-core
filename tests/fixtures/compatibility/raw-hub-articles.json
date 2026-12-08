@@ -1,0 +1,22 @@
+{
+  "articles": [
+    {
+      "article": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<article xmlns=\"http://docbook.org/ns/docbook\" version=\"5.0\"><para role=\"initial-cdata\">...</para><para role=\"initial-text\">...</para><para role=\"consecutive-cdata\">...</para><para role=\"cdata-url\">http://abcd.org</para><para role=\"cdata-barrier\">http://ab<!--stop-->cd .org</para></article>",
+      "key": "doc-000"
+    },
+    {
+      "article": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<article xmlns=\"http://docbook.org/ns/docbook\" version=\"5.0\"><para role=\"initial-cdata\">...</para><para role=\"initial-text\">...</para><para role=\"consecutive-cdata\">...</para><para role=\"cdata-url\">http://abcd.org</para><para role=\"cdata-barrier\">http://ab<!--stop-->cd<simpara><?asciidoc-br?></simpara>.org</para></article>",
+      "key": "doc-001"
+    },
+    {
+      "article": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<article xmlns=\"http://docbook.org/ns/docbook\" version=\"5.0\"><para role=\"initial-cdata\">...</para><para role=\"initial-text\">…</para><para role=\"consecutive-cdata\">...</para><para role=\"cdata-url\">http://abcd.org</para><para role=\"cdata-barrier\">http://ab<!--stop-->cd .org</para></article>",
+      "key": "doc-100"
+    },
+    {
+      "article": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<article xmlns=\"http://docbook.org/ns/docbook\" version=\"5.0\"><para role=\"initial-cdata\">...</para><para role=\"initial-text\">…</para><para role=\"consecutive-cdata\">...</para><para role=\"cdata-url\">http://abcd.org</para><para role=\"cdata-barrier\">http://ab<!--stop-->cd<simpara><?asciidoc-br?></simpara>.org</para></article>",
+      "key": "doc-101"
+    }
+  ],
+  "hubSha256": "dc3959b0b6acedb4ebb6941de9012b5d8dd2f5d9736df86a6b2a6ec316d19fa1",
+  "inputSha256": "e0fc7e02df5d7666f01e344c311b6d6a232e2b367fe289eedf3e42c4da51c3a7"
+}

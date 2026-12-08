@@ -1,0 +1,11 @@
+<p:Styles xmlns:p="http://ns.adobe.com/AdobeInDesign/idml/1.0/packaging">
+  <RootParagraphStyleGroup>
+    <ParagraphStyle Self="ParagraphStyle/Base" Name="Base" DropCapCharacters="1" DropCapLines="3"><Properties><AllNestedStyles type="list">
+      <ListItem type="record"><AppliedCharacterStyle type="object">CharacterStyle/Initial</AppliedCharacterStyle><Delimiter type="enumeration">Dropcap</Delimiter><Inclusive>true</Inclusive><Repetition>1</Repetition></ListItem>
+      <ListItem type="record"><AppliedCharacterStyle type="object">CharacterStyle/Lead</AppliedCharacterStyle><Delimiter type="enumeration">AnyWord</Delimiter><Inclusive>true</Inclusive><Repetition>1</Repetition></ListItem>
+    </AllNestedStyles></Properties></ParagraphStyle>
+    <ParagraphStyle Self="ParagraphStyle/Child" Name="Child"><Properties><BasedOn type="object">ParagraphStyle/Base</BasedOn></Properties></ParagraphStyle>
+    <ParagraphStyle Self="ParagraphStyle/Body" Name="Body"/>
+  </RootParagraphStyleGroup>
+  <RootCharacterStyleGroup><CharacterStyle Self="CharacterStyle/Initial" Name="Initial"/><CharacterStyle Self="CharacterStyle/Lead" Name="Lead"/><CharacterStyle Self="CharacterStyle/Original" Name="Original"/></RootCharacterStyleGroup>
+</p:Styles>

@@ -1,0 +1,16 @@
+<p:Styles xmlns:p="http://ns.adobe.com/AdobeInDesign/idml/1.0/packaging">
+ <RootParagraphStyleGroup>
+  <ParagraphStyle Self="pBody" Name="Body"><Properties><NumberingCharacterStyle type="object">csMarker</NumberingCharacterStyle></Properties></ParagraphStyle>
+  <ParagraphStyle Self="pDrop" Name="Opening" DropCapLines="3" DropCapCharacters="1"><Properties><AllNestedStyles type="list">
+   <ListItem type="record"><AppliedCharacterStyle>csCap</AppliedCharacterStyle><Delimiter type="enumeration">Dropcap</Delimiter><Inclusive>true</Inclusive></ListItem>
+   <ListItem type="record"><AppliedCharacterStyle>csLead</AppliedCharacterStyle><Delimiter type="enumeration">AnyWord</Delimiter><Inclusive>true</Inclusive></ListItem>
+  </AllNestedStyles></Properties></ParagraphStyle>
+  <ParagraphStyle Self="pCap" Name="Native cap" DropCapCharacters="2" DropCapLines="3"><Properties><DropCapStyle type="object">csNativeCap</DropCapStyle></Properties></ParagraphStyle>
+ </RootParagraphStyleGroup>
+ <RootCharacterStyleGroup>
+  <CharacterStyleGroup Name="Works"><CharacterStyle Self="cs1" Name="Accent"/></CharacterStyleGroup>
+  <CharacterStyleGroup Name="Terms"><CharacterStyle Self="cs2" Name="Accent"/></CharacterStyleGroup>
+  <CharacterStyle Self="csNativeCap" Name="Native initial"/><CharacterStyle Self="csCap" Name="Initial"/><CharacterStyle Self="csLead" Name="Lead"/>
+  <CharacterStyle Self="csCode" Name="Code"/><CharacterStyle Self="csMarker" Name="Marker"/><CharacterStyle Self="csExcluded" Name="Other"/>
+ </RootCharacterStyleGroup>
+</p:Styles>

@@ -1,0 +1,11 @@
+<Document xmlns:p="http://ns.adobe.com/AdobeInDesign/idml/1.0/packaging">
+  <EndnoteOption StartEndnoteNumberAt="9"><Properties><RestartEndnoteNumbering>Continuous</RestartEndnoteNumbering></Properties></EndnoteOption>
+  <Index><Topic Self="TopicnArt" Name="Art"><Topic Self="TopicnArtTopicnInk" Name="Ink" SortOrder="ink"/></Topic><Topic Self="TopicnColor" Name="Color">
+    <CrossReference Self="see" CrossReferenceType="See" ReferencedTopic="TopicnArtTopicnInkTopicn"/>
+    <CrossReference Self="also" CrossReferenceType="CustomCrossReferenceBefore" CustomTypeString="siehe auch" ReferencedTopic="TopicnArt"/>
+  </Topic></Index>
+  <p:Spread><Spread><Page Self="pg1" Name="12"/><Page Self="pg2" Name="13"/><TextFrame Self="frame" ParentStory="main" PreviousTextFrame="n" NextTextFrame="n"/></Spread></p:Spread>
+  <Hyperlink Self="h1" Source="x" DestinationUniqueKey="7"><Properties><Destination type="object">ParagraphDestination/title</Destination></Properties></Hyperlink>
+  <Hyperlink Self="h2" Source="external" DestinationUniqueKey="22"><Properties><Destination type="list"><ListItem>C:\A B\autre.indd</ListItem></Destination></Properties></Hyperlink>
+  <p:Story src="Stories/Story.xml"/>
+</Document>

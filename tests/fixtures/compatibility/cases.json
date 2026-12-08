@@ -1,0 +1,350 @@
+{
+  "version": 1,
+  "manifest": [],
+  "limits": {
+    "maxPackageBytes": 2000000,
+    "maxPartBytes": 2000000,
+    "maxExpandedBytes": 8000000,
+    "maxEntries": 500,
+    "maxXmlDepth": 128,
+    "maxXmlNodes": 150000,
+    "maxXmlTextBytes": 8000000,
+    "maxMediaCacheBytes": 2000000,
+    "maxArtifactBytes": 60000000
+  },
+  "compatibility": {
+    "entrypoint": "P001",
+    "overrides": {
+      "output-items-not-on-workspace": true,
+      "discard-tagging": false,
+      "hub-version": "1.2"
+    }
+  },
+  "inputs": {
+    "mixed": {
+      "urls": {
+        "host-break": "多😀 prefixhttps://ab|cd|.ef/path",
+        "embedded": "xhttp://a|.b",
+        "allowed-hosts": "http://x-|.a http://x@|.a http://x:|.a http://x%|.a http://x.|.a http://x+|.a http://x~|.a http://x#|.a http://x=|.a http://x[|.a http://x\\|.a http://x]|.a http://x^|.a http://x_|.a http://x`|.a http://x×|.a http://x÷|.a http://xÀ|.a http://xÿ|.a http://x0|.a",
+        "denied-hosts": "http://x;|.a http://x?|.a http://xĀ|.a http://x¿|.a http://x١|.a http://x́|.a http://x‍|.a",
+        "suffixes": "http://x.é|/end http://x.0|/end http://x.(|/end http://x.)|/end http://x.abcde|/end http://x.abcdef|/end http://x.abcdefg|/end http://x.×|/end http://x.ñ|/end http://x.Ā|/end http://x.¿|/end",
+        "bad-schemes": "ht|tp://a.b HTTP://x|.b ftp://a|.b http:/x|.b http://|x.b http://x.|ab",
+        "greedy-dots": "http://x.b.abcdefg/p|z http://x.b..c|/z http://a.b|c.d|/e",
+        "tails": "http://x.b/path|z http://x.b;|z http://x.b?|z http://x.b&|z http://x.b(|z http://x.b)|z http://x.b-|z http://x.b+|z http://x.b@|z http://x.b#|z http://x.b%|z http://x.b=|z http://x.b:|z http://x.b~|z http://x.b'|z http://x.b’|z http://x.bé|z http://x.b́|z http://x.b‍|z http://x.b‿|z http://x.bǅ|z http://x.b١|z http://x.b😀|z",
+        "after-break": "http://x.b|/next| http://x.b|?q| http://x.b|alpha| http://x.b|́| http://x.b|‍| http://x.b|‿| http://x.b|ǅ| http://x.b|١| http://x.b|😀|",
+        "multiple": "|http://x.b||z http://ab|cd|ef.org/path|other||end|",
+        "private-use": "http://abcd.org|/x http://ab|cd.org literal http://abcd.org|/x http://ab|cd.org literal http://abcd.org|/x http://ab|cd.org literal http://ab󰀀cd.org|/x http://ab|󰀀cd.org literal󰀀 http://ab􏿽cd.org|/x http://ab|􏿽cd.org literal􏿽",
+        "fallback-white": "|lead a |b c |d e |f|",
+        "private-tail": "http://x.b|q http://ab|.cd http://x.b|q http://ab|.cd http://x.b󰀀|q http://a󰀀b|.cd http://x.b󿿽|q http://a󿿽b|.cd http://x.b􀀀|q http://a􀀀b|.cd http://x.b􏿽|q http://a􏿽b|.cd http://x.b􏿿|q http://a􏿿b|.cd"
+      },
+      "typography": {
+        "cleanup": "a¬b a­b a®b ab a b a¡b aᙿb a b aᚁb a᠍b a᠎b a᠏b a῿b a b a b a b a b a b a b a b a b a b a b a b a​b a‌b a‮b a b a‰b a⁞b a b a⁠b a⿿b a　b a、b a﻿b",
+        "punctuation": "a ! a? a ; a\t€ a $ a  % a : a!: no : x﻿! a‌: literal \\s+  words",
+        "numbers": "1 234 567 • 1 2345 6789 • ١ ２३٤ • ² 456 • 1 ²34 • x3 ١٢٣z • 1 23",
+        "quotes": "«» «   » « x » « ? » ««x»»",
+        "degree": "°initial 1° x°  ٣° Z ⁴°   Z x°°y °° z",
+        "dots": ". .. ... .... ..... ...... ....... ........"
+      },
+      "annotations": {
+        "comment": "http://a<!--kept-->b<d:br/>.com",
+        "pi": "http://a<?observed data?>b<d:br/>.com",
+        "cdata": "<![CDATA[http://ex]]>am<d:br/>ple.org",
+        "cdata-typography": "<![CDATA[«]]>   end ...<![CDATA[...]]>",
+        "namespace": "http://a<alt:br xmlns:alt=\"http://docbook.org/ns/docbook\"/>.b",
+        "foreign": "http://a<f:br/>.b",
+        "attribute": "http://a<d:br role=\"ink\"/>.b",
+        "nonempty": "http://a<d:br>child</d:br>.b",
+        "retained": "http://a<d:phrase role=\"edge\">b</d:phrase><d:br/>.com",
+        "transparent": "http://a<d:phrase>b</d:phrase><d:br/>.com",
+        "real-link": "<d:link xlink:href=\"http://example.test/a...b\">http://exa<d:br/>mple.test</d:link>",
+        "text-at-boundaries": "«<d:phrase role=\"ink\">text !</d:phrase> » «<d:phrase>plain</d:phrase> »",
+        "typography-attributes": "<f:br label=\"«...  :\">«...  :</f:br><!--«...  :--><?keep ...?>",
+        "space-left-0": "<d:phrase css:direction=\"ltr\">x </d:phrase>   <d:phrase role=\"after\">z</d:phrase>",
+        "space-left-1": "<d:phrase css:direction=\"ltr\">x'</d:phrase>   <d:phrase role=\"after\">z</d:phrase>",
+        "space-left-2": "<d:phrase css:direction=\"ltr\">x’</d:phrase>   <d:phrase role=\"after\">z</d:phrase>",
+        "space-left-3": "<d:phrase css:direction=\"ltr\">x(</d:phrase>   <d:phrase role=\"after\">z</d:phrase>",
+        "space-left-4": "<d:phrase css:direction=\"ltr\">x[</d:phrase>   <d:phrase role=\"after\">z</d:phrase>",
+        "space-left-5": "<d:phrase css:direction=\"ltr\">xq</d:phrase>   <d:phrase role=\"after\">z</d:phrase>",
+        "space-right-0": "<d:phrase css:letter-spacing=\"0em\">x</d:phrase>   <f:next> y</f:next>",
+        "space-right-1": "<d:phrase css:letter-spacing=\"0em\">x</d:phrase>   <f:next>’y</f:next>",
+        "space-right-2": "<d:phrase css:letter-spacing=\"0em\">x</d:phrase>   <f:next>,y</f:next>",
+        "space-right-3": "<d:phrase css:letter-spacing=\"0em\">x</d:phrase>   <f:next>.y</f:next>",
+        "space-right-4": "<d:phrase css:letter-spacing=\"0em\">x</d:phrase>   <f:next>!y</f:next>",
+        "space-right-5": "<d:phrase css:letter-spacing=\"0em\">x</d:phrase>   <f:next>?y</f:next>",
+        "space-right-6": "<d:phrase css:letter-spacing=\"0em\">x</d:phrase>   <f:next>;y</f:next>",
+        "space-right-7": "<d:phrase css:letter-spacing=\"0em\">x</d:phrase>   <f:next>:y</f:next>",
+        "space-right-8": "<d:phrase css:letter-spacing=\"0em\">x</d:phrase>   <f:next>)y</f:next>",
+        "space-right-9": "<d:phrase css:letter-spacing=\"0em\">x</d:phrase>   <f:next>]y</f:next>",
+        "space-right-10": "<d:phrase css:letter-spacing=\"0em\">x</d:phrase>   <f:next>…y</f:next>",
+        "space-right-11": "<d:phrase css:letter-spacing=\"0em\">x</d:phrase>   <f:next>qy</f:next>",
+        "space-end": "<d:phrase css:transform=\"x\"><f:nested>x</f:nested></d:phrase>  ",
+        "space-foreign": "<f:phrase css:direction=\"ltr\">q</f:phrase>   tail",
+        "initial-degree": "°initial",
+        "bare-first": "<d:br/>begin",
+        "bare-last": "end<d:br/>",
+        "empty-prev": "<d:phrase role=\"ink\"/><d:br/>tail"
+      },
+      "malformed": {
+        "label": "long-malformed",
+        "prefix": "http://",
+        "repeat": ".|.",
+        "count": 180,
+        "suffix": "Ā||"
+      }
+    },
+    "filters": {
+      "filterProperties": {
+        "border-width": "value",
+        "break-after": "value",
+        "direction": "value",
+        "hyphens": "value",
+        "initial-letter": "value",
+        "letter-spacing": "value",
+        "line-height": "value",
+        "margin-bottom": "value",
+        "margin-top": "value",
+        "page-break-after": "value",
+        "text-align-last": "value",
+        "text-decoration-offset": "value",
+        "text-decoration-width": "value",
+        "border-widths": "value",
+        "Direction": "value",
+        "test-ink": "device-cmyk(0,0,0,0)",
+        "test-black": "device-cmyk(0,0,0,1)",
+        "test-spaces": "device-cmyk(0, 0,0,1)",
+        "test-upper": "DEVICE-CMYK(0,0,0,0)",
+        "test-tone": "device-cmyk(0,0,0,0.1)"
+      }
+    },
+    "budget": {
+      "textRuns": [
+        {
+          "text": "x !      »",
+          "count": 400
+        }
+      ]
+    },
+    "shared-budget": {
+      "textRuns": [
+        {
+          "text": "­",
+          "count": 800
+        },
+        {
+          "text": "«",
+          "count": 1600
+        }
+      ]
+    },
+    "reverse-shared-budget": {
+      "textRuns": [
+        {
+          "text": "«",
+          "count": 1600
+        },
+        {
+          "text": "­",
+          "count": 800
+        }
+      ]
+    },
+    "raw-base": {
+      "textRuns": [
+        {
+          "text": "seed",
+          "count": 1
+        }
+      ]
+    }
+  },
+  "requests": {
+    "doc-000": {
+      "operation": "toDocBook",
+      "options": {
+        "typography": false,
+        "thinSpaces": false,
+        "linebreaks": false
+      }
+    },
+    "doc-001": {
+      "operation": "toDocBook",
+      "options": {
+        "typography": false,
+        "thinSpaces": false,
+        "linebreaks": true
+      }
+    },
+    "doc-010": {
+      "operation": "toDocBook",
+      "options": {
+        "typography": false,
+        "thinSpaces": true,
+        "linebreaks": false
+      }
+    },
+    "doc-011": {
+      "operation": "toDocBook",
+      "options": {
+        "typography": false,
+        "thinSpaces": true,
+        "linebreaks": true
+      }
+    },
+    "doc-100": {
+      "operation": "toDocBook",
+      "options": {
+        "typography": true,
+        "thinSpaces": false,
+        "linebreaks": false
+      }
+    },
+    "doc-101": {
+      "operation": "toDocBook",
+      "options": {
+        "typography": true,
+        "thinSpaces": false,
+        "linebreaks": true
+      }
+    },
+    "doc-110": {
+      "operation": "toDocBook",
+      "options": {
+        "typography": true,
+        "thinSpaces": true,
+        "linebreaks": false
+      }
+    },
+    "doc-111": {
+      "operation": "toDocBook",
+      "options": {
+        "typography": true,
+        "thinSpaces": true,
+        "linebreaks": true
+      }
+    },
+    "statistics": {
+      "operation": "statistics",
+      "options": {
+        "outputs": [
+          "statistics"
+        ],
+        "statisticsInstant": "2026-01-14T12:03:04Z",
+        "sourceContext": {
+          "basename": "Owned sample & notes",
+          "archiveDirUri": "file:///fixtures/Owned%20sample/"
+        }
+      }
+    },
+    "historicalHeuristics": {
+      "operation": "styles",
+      "options": {
+        "profileVersion": 1,
+        "outputs": [
+          "css",
+          "ods",
+          "templateJson",
+          "coverageReport"
+        ],
+        "overridePolicy": "historicalHeuristics"
+      }
+    },
+    "allProperties": {
+      "operation": "styles",
+      "options": {
+        "profileVersion": 1,
+        "outputs": [
+          "css",
+          "ods",
+          "templateJson",
+          "coverageReport"
+        ],
+        "overridePolicy": "allProperties"
+      }
+    }
+  },
+  "scenarios": [
+    {
+      "id": "mixed",
+      "input": "mixed",
+      "requests": [
+        "doc-000",
+        "doc-001",
+        "doc-010",
+        "doc-011",
+        "doc-100",
+        "doc-101",
+        "doc-110",
+        "doc-111",
+        "doc-000"
+      ]
+    },
+    {
+      "id": "styles-and-report",
+      "input": "filters",
+      "requests": [
+        "historicalHeuristics",
+        "allProperties",
+        "statistics"
+      ]
+    },
+    {
+      "id": "transient-refusal",
+      "input": "budget",
+      "limits": {
+        "maxXmlTextBytes": 5492
+      },
+      "requests": [
+        "doc-100",
+        "doc-100",
+        "doc-000"
+      ],
+      "refusals": [
+        "doc-100"
+      ]
+    },
+    {
+      "id": "transient-exact-fit",
+      "input": "budget",
+      "limits": {
+        "maxXmlTextBytes": 5493
+      },
+      "requests": [
+        "doc-100"
+      ]
+    },
+    {
+      "id": "shared-node-budget",
+      "input": "shared-budget",
+      "limits": {
+        "maxXmlTextBytes": 8355
+      },
+      "requests": [
+        "doc-100"
+      ]
+    },
+    {
+      "id": "reversed-node-budget",
+      "input": "reverse-shared-budget",
+      "limits": {
+        "maxXmlTextBytes": 8355
+      },
+      "requests": [
+        "doc-100",
+        "doc-000"
+      ],
+      "refusals": [
+        "doc-100"
+      ]
+    }
+  ],
+  "rawHub": {
+    "input": "raw-base",
+    "xml": "<hub xmlns=\"http://docbook.org/ns/docbook\"><para role=\"initial-cdata\"><![CDATA[.]]>..</para><para role=\"initial-text\">.<![CDATA[..]]></para><para role=\"consecutive-cdata\"><![CDATA[.]]><![CDATA[..]]></para><para role=\"cdata-url\"><![CDATA[http://ab]]><br/><![CDATA[cd.org]]></para><para role=\"cdata-barrier\">http://ab<!--stop--><![CDATA[cd]]><br/>.org</para></hub>",
+    "requests": [
+      "doc-000",
+      "doc-001",
+      "doc-100",
+      "doc-101"
+    ]
+  }
+}

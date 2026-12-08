@@ -1,0 +1,276 @@
+import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  readlinkSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
+import { join, resolve, dirname, relative } from 'node:path'
+import { tmpdir } from 'node:os'
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
+import { verifySdk } from '../../scripts/verify-sdk.mjs'
+import { runInstalledBrowser } from '../browser/installed-consumer.mjs'
+
+const root = fileURLToPath(new URL('../../', import.meta.url))
+const [manifest, archive, reportDir] = process.argv.slice(2).map((p) => resolve(p))
+const delivery = JSON.parse(readFileSync(manifest)),
+  pkg = JSON.parse(readFileSync(join(root, 'package.json')))
+const profile = JSON.parse(readFileSync(join(root, 'src/runtime-calibration.json')))
+const asset = join(root, 'assets/pandoc/pandoc.wasm'),
+  sha = (bytes) => createHash('sha256').update(bytes).digest('hex')
+const mapping = {
+  name: 'Body',
+  rules: [{ source: { category: 'paragraph', name: 'Body' }, target: { kind: 'Para' } }],
+}
+const temp = mkdtempSync(join(tmpdir(), 'idmlflow-clean-'))
+mkdirSync(reportDir, { recursive: true })
+function inventory(base) {
+  const entries = []
+  function walk(dir) {
+    for (const name of readdirSync(dir).sort()) {
+      const path = join(dir, name),
+        s = lstatSync(path),
+        key = relative(base, path)
+      if (s.isDirectory()) walk(path)
+      else entries.push([key, s.isSymbolicLink() ? 'link ' + readlinkSync(path) : sha(readFileSync(path))])
+    }
+  }
+  walk(base)
+  return sha(JSON.stringify(entries))
+}
+await test('clean_consumer_build_needs_no_rust', async () => {
+  try {
+    const masked = join(temp, 'masked')
+    mkdirSync(masked)
+    for (const name of ['cargo', 'rustc', 'wasm-bindgen', 'git', 'gh']) {
+      writeFileSync(
+        join(masked, name),
+        '#!/bin/sh\necho "Unexpected build tool: ' + name + '" >&2\nexit 97\n',
+      )
+      chmodSync(join(masked, name), 0o755)
+    }
+    const bin = join(root, 'rust/target/debug/idmlflow')
+    if (!existsSync(bin)) throw Error('Build the native CLI before qualifying its installed helper')
+    for (const mode of ['full', 'snapshot']) {
+      const cwd = join(temp, mode),
+        versioned = 'assets/idmlflow/' + delivery.engineVersion
+      mkdirSync(cwd)
+      mkdirSync(join(cwd, 'public'), { recursive: true })
+      const cache = join(cwd, 'store')
+      const env = {
+        PATH: masked + ':' + process.env.PATH,
+        LANG: 'en_US.UTF-8',
+        CI: '1',
+        COREPACK_ENABLE_AUTO_PIN: '0',
+        npm_config_registry: 'https://registry.npmjs.org',
+        npm_config_userconfig: '/dev/null',
+        XDG_CACHE_HOME: join(cwd, 'tool-cache'),
+        PNPM_HOME: join(cwd, 'pnpm-home'),
+      }
+      const run = (exe, args, opts = {}) =>
+        execFileSync(exe, args, { cwd, env, encoding: 'utf8', stdio: 'pipe', timeout: 180000, ...opts })
+      const local = join(cwd, delivery.archive.name)
+      copyFileSync(archive, local)
+      verifySdk(manifest, local)
+      if (mode === 'snapshot') {
+        mkdirSync(join(cwd, 'vendor'))
+        verifySdk(manifest, local, '--snapshot', join(cwd, 'vendor/idmlflow'))
+      }
+      const dependency = mode === 'full' ? 'file:' + delivery.archive.name : 'file:vendor/idmlflow'
+      const consumer = {
+        name: 'idmlflow-clean-consumer',
+        private: true,
+        type: 'module',
+        packageManager: pkg.packageManager,
+        dependencies: { [pkg.name]: dependency },
+        devDependencies: { typescript: pkg.devDependencies.typescript, vite: pkg.devDependencies.vite },
+      }
+      writeFileSync(join(cwd, 'package.json'), JSON.stringify(consumer))
+      assert.ok(!existsSync(cache) && !existsSync(join(cwd, 'node_modules')))
+      assert.equal(run('sh', ['-c', 'command -v cargo']).toString().trim(), join(masked, 'cargo'))
+      run('pnpm', ['install', '--store-dir', cache, '--registry', 'https://registry.npmjs.org'])
+      const installed = join(cwd, 'node_modules/@labs-spectral/idmlflow')
+      if (mode === 'full') verifySdk(manifest, local, '--cache', realpathSync(installed))
+      const immutable = inventory(join(cwd, 'node_modules'))
+      let afterHydration = null
+      if (mode === 'snapshot') {
+        const hostAsset = join(cwd, 'public', versioned)
+        assert.ok(!existsSync(hostAsset), 'host hydration preceded install baseline')
+        mkdirSync(dirname(hostAsset), { recursive: true })
+        verifySdk(manifest, local, '--binary', hostAsset)
+        rmSync(local)
+        afterHydration = inventory(join(cwd, 'node_modules'))
+        assert.equal(afterHydration, immutable)
+      }
+      for (const [file, args] of [
+        ['Book.idml', ['tests/fixtures/writers/repeated-logo.py', '2']],
+        ['house.docx', ['tests/fixtures/writers/reference.py', 'docx']],
+      ]) {
+        writeFileSync(join(cwd, file), execFileSync('python3', args, { cwd: root }))
+        copyFileSync(join(cwd, file), join(cwd, 'public', file))
+      }
+      writeFileSync(join(cwd, 'profile.json'), JSON.stringify(profile.cli))
+      writeFileSync(join(cwd, 'mapping.json'), JSON.stringify(mapping))
+      const wasmUrl =
+        mode === 'full'
+          ? 'import {defaultIdmlWasmUrl as wasm} from "@labs-spectral/idmlflow/wasm-url"'
+          : 'const wasm=new URL("/' + versioned + '/idmlflow_bg.wasm",location.href)'
+      const src = `import {createQualifiedBrowserRuntime,runtimeProfiles} from "@labs-spectral/idmlflow"
+import type {Limits,MappingProfile} from "@labs-spectral/idmlflow/contracts"
+${wasmUrl}
+const limits: Limits=runtimeProfiles.cli.engine, mapping: MappingProfile=${JSON.stringify(mapping)}
+const bytes=async (url:string,signal?:AbortSignal)=>new Uint8Array(await (await fetch(url,{signal})).arrayBuffer())
+async function proof(){
+ const runtime=createQualifiedBrowserRuntime({limits,profile:runtimeProfiles.browser,budget:runtimeProfiles.cli.pandoc,
+   wasmAssetUrl:wasm,loadPandocWasm:signal=>bytes('/external/pandoc.wasm',signal)})
+ try{
+   const book=await bytes('/Book.idml'),ref=await bytes('/house.docx')
+   const out=await runtime.convert([{relativePath:'Book.idml',file:new Blob([book])}],mapping,{format:'docx'},
+     {referenceDoc:{filename:'house.docx',bytes:ref}})
+   if(out.receipt.media.some(m=>m.disposition!=='embedded'))throw Error('Lost embedded media')
+   return {bytes:out.bytes.length,media:out.receipt.media.length,sha256:out.receipt.artifact.sha256,artifact:Array.from(out.bytes)}
+ }finally{await runtime.dispose()}
+}
+Object.assign(window,{proof:proof()})`
+      writeFileSync(join(cwd, 'main.ts'), src)
+      writeFileSync(
+        join(cwd, 'index.html'),
+        '<!doctype html><meta charset="utf-8"><script type="module" src="/main.ts"></script>',
+      )
+      mkdirSync(join(cwd, 'public/external'))
+      copyFileSync(asset, join(cwd, 'public/external/pandoc.wasm'))
+      run('pnpm', [
+        'exec',
+        'tsc',
+        '--noEmit',
+        '--strict',
+        '--skipLibCheck',
+        '--module',
+        'NodeNext',
+        '--target',
+        'ES2022',
+        'main.ts',
+      ])
+      run('pnpm', ['exec', 'vite', 'build', '--target', 'esnext'])
+      const browser = await runInstalledBrowser(cwd)
+      const observed = Buffer.from(browser.output.artifact)
+      delete browser.output.artifact
+      assert.equal(sha(observed), browser.output.sha256)
+      const inspect = (bytes) =>
+        JSON.parse(
+          execFileSync(
+            'python3',
+            [join(root, 'tests/fixtures/writers/inspect-repeated.py'), 'docx'],
+            {
+              input: bytes,
+            },
+          ),
+        )
+      const facts = (bytes) =>
+        JSON.parse(
+          execFileSync(
+            'python3',
+            [join(root, 'tests/node/fixtures/package-facts.py'), 'docx', '--inventory'],
+            { input: bytes },
+          ),
+        )
+      browser.package = facts(observed)
+      assert.equal(browser.package.members, Object.keys(browser.package.inventory).length)
+      browser.readback = inspect(observed)
+      assert.equal(browser.readback.drawingSha256.length, 2)
+      const expected = delivery.inventory.find((r) => r.path === delivery.binary)
+      assert.ok(browser.network.some((r) => r.sha256 === expected.sha256 && r.bytes === expected.bytes))
+      assert.ok(browser.network.some((r) => r.sha256 === sha(readFileSync(asset))))
+      if (mode === 'snapshot') {
+        const full = JSON.parse(readFileSync(join(reportDir, 'full.json'))).browser
+        assert.deepEqual(browser.readback, full.readback)
+        assert.deepEqual(browser.package, full.package)
+      }
+      let cli = null,
+        node = null
+      if (mode === 'full') {
+        copyFileSync(join(root, 'tests/consumer/installed.mjs'), join(cwd, 'proof.mjs'))
+        run(process.execPath, ['proof.mjs', asset, join(reportDir, 'node-installed.json')])
+        node = JSON.parse(readFileSync(join(reportDir, 'node-installed.json')))
+        const args = [
+          'convert',
+          '--input',
+          'Book.idml',
+          '--limits',
+          'profile.json',
+          '--mapping',
+          'mapping.json',
+          '--format',
+          'docx',
+          '--reference-doc',
+          'house.docx',
+          '--output-dir',
+          'converted',
+          '--pandoc-wasm',
+          asset,
+        ]
+        const started = performance.now()
+        run(bin, args, { env: { ...env, IDMLFLOW_PACKAGE_ROOT: installed, IDMLFLOW_NODE: process.execPath } })
+        const ms = performance.now() - started
+        const receipt = JSON.parse(readFileSync(join(cwd, 'converted/Book/receipt.json')))
+        assert.ok(receipt.media.length === 2 && receipt.media.every((m) => m.disposition === 'embedded'))
+        const artifact = readFileSync(join(cwd, 'converted/Book/document.docx'))
+        assert.equal(sha(artifact), receipt.artifact.sha256)
+        assert.deepEqual(inspect(artifact), browser.readback)
+        const nodeOutput = readFileSync(join(cwd, 'node-output.docx'))
+        assert.deepEqual(inspect(nodeOutput), browser.readback)
+        const cliPackage = facts(artifact)
+        const nodePackage = facts(nodeOutput)
+        assert.deepEqual(cliPackage, browser.package)
+        assert.deepEqual(nodePackage, browser.package)
+        node.package = nodePackage
+        node.delivery = { source: delivery.source.revision, archive: delivery.archive.sha256, manifest: sha(readFileSync(manifest)) }
+        writeFileSync(join(reportDir, 'node-installed.json'), JSON.stringify(node, null, 2) + '\n')
+        cli = {
+          package: cliPackage,
+          args: args.map((s) => (s === asset ? '<external verified Pandoc>' : s)),
+          ms,
+          artifact: receipt.artifact,
+          helper: sha(readFileSync(join(installed, 'dist/node/pandoc-helper.js'))),
+          sourceBuiltExecutable: sha(readFileSync(bin)),
+        }
+      }
+      const afterRuntime = inventory(join(cwd, 'node_modules'))
+      assert.equal(afterRuntime, immutable)
+      writeFileSync(
+        join(reportDir, mode + '.json'),
+        JSON.stringify(
+          {
+            mode,
+            archive: delivery.archive.sha256,
+            source: delivery.source.revision,
+            manifest: sha(readFileSync(manifest)),
+            nodeModules: immutable,
+            installedTree: { afterInstall: immutable, afterHydration, afterRuntime },
+            masked: ['cargo', 'rustc', 'wasm-bindgen', 'git', 'gh'],
+            freshStore: true,
+            installedLock: sha(readFileSync(join(cwd, 'pnpm-lock.yaml'))),
+            browser,
+            cli,
+            nodeRows: node?.rows.length ?? null,
+          },
+          null,
+          2,
+        ) + '\n',
+      )
+    }
+  } finally {
+    rmSync(temp, { recursive: true, force: true })
+  }
+})

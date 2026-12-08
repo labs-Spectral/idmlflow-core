@@ -1,0 +1,17 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Pandoc Worker qualification</title>
+<body><script type="module">
+import * as sdk from '/dist/index.js'
+window.projectionSdk = sdk
+const entry = '/dist/pandoc/port.js'
+window.createPort = async (corrupt = false) => {
+  const { createPandocAstPort } = await import(/* @vite-ignore */ entry)
+  return createPandocAstPort({ budget: window.budget, loadPandocWasm: async signal => {
+    const response = await fetch('/assets/pandoc/pandoc.wasm', { signal })
+    if (!response.ok) throw Error('Pandoc test asset unavailable')
+    const bytes = new Uint8Array(await response.arrayBuffer())
+    if (corrupt) bytes[bytes.length - 1] ^= 1
+    return bytes
+  } })
+}
+window.budget = { maxInputBytes: 20_000_000, maxOutputBytes: 12_000_000, maxDepth: 100, maxNodes: 1_000_000, maxFiles: 8 }
+</script></body></html>

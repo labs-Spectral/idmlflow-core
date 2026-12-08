@@ -1,0 +1,3 @@
+# Byte-identical upstream notices at the commit pinned in the Pandoc manifest.
+src/pandoc/upstream/LICENSE -text
+src/pandoc/upstream/PANDOC-COPYING.md -text -whitespace

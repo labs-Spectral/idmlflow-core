@@ -1,0 +1,1 @@
+<Document xmlns:p="http://ns.adobe.com/AdobeInDesign/idml/1.0/packaging"><p:Styles src="Resources/Styles.xml"/><p:Spread><Spread><TextFrame ParentStory="main" PreviousTextFrame="n" NextTextFrame="n"/></Spread></p:Spread><p:Story src="Stories/Story.xml"/></Document>

@@ -1,0 +1,83 @@
+{
+  "name": "@labs-spectral/idmlflow",
+  "version": "0.1.4",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.33.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./contracts": {
+      "types": "./dist/generated/contracts.d.ts",
+      "import": "./dist/generated/contracts.js"
+    },
+    "./wasm-url": {
+      "types": "./dist/wasm/url.d.ts",
+      "import": "./dist/wasm/url.js"
+    },
+    "./worker": {
+      "types": "./dist/worker/runtime.d.ts",
+      "import": "./dist/worker/runtime.js"
+    },
+    "./pandoc": {
+      "types": "./dist/pandoc/port.d.ts",
+      "import": "./dist/pandoc/port.js"
+    },
+    "./node": {
+      "types": "./dist/node/index.d.ts",
+      "import": "./dist/node/index.js"
+    }
+  },
+  "scripts": {
+    "build:wasm": "node scripts/build-wasm.mjs",
+    "generate:contracts": "node scripts/generate-contracts.mjs",
+    "lint": "tsc --noEmit",
+    "test": "vitest run",
+    "build": "node scripts/build-package.mjs",
+    "download:pandoc": "node scripts/download-pandoc.mjs",
+    "test:e2e:ci": "playwright test --project=chromium --grep \"abort_terminates_pandoc_worker|writer metadata and repeated native images|blocked synchronous WASM\"",
+    "cli": "node scripts/cargo.mjs run -p idmlflow-cli --bin idmlflow --",
+    "build:node": "node scripts/build-package.mjs",
+    "package:sdk": "node scripts/package-sdk.mjs",
+    "verify:sdk": "node scripts/verify-sdk.mjs",
+    "check:delivery": "node scripts/check-delivery.mjs",
+    "test:delivery": "node --test tests/check-delivery.test.mjs",
+    "test:node": "node --test --test-concurrency=1 tests/node/*.test.mjs",
+    "test:consumers": "node tests/consumer/run.mjs",
+    "test:tables": "node --test tests/data-tables.test.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.59.1",
+    "@types/node": "24.10.1",
+    "json-schema-to-typescript": "15.0.4",
+    "playwright-core": "1.59.1",
+    "typescript": "5.9.3",
+    "vite": "7.3.1",
+    "vitest": "4.0.18"
+  },
+  "dependencies": {
+    "@bjorn3/browser_wasi_shim": "0.3.0",
+    "@cfworker/json-schema": "4.1.1",
+    "@zip.js/zip.js": "2.25.1",
+    "parse5": "7.3.0",
+    "saxes": "6.0.0"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild"
+    ]
+  },
+  "files": [
+    "dist",
+    "wasm/idmlflow.js",
+    "wasm/idmlflow.d.ts",
+    "wasm/idmlflow_bg.wasm",
+    "wasm/idmlflow_bg.wasm.d.ts"
+  ],
+  "license": "AGPL-3.0-only"
+}

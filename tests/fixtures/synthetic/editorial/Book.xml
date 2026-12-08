@@ -1,0 +1,16 @@
+<p:Story xmlns:p="http://ns.adobe.com/AdobeInDesign/idml/1.0/packaging">
+ <Story Self="main">
+  <ParagraphStyleRange AppliedParagraphStyle="pBody" BulletsAndNumberingListType="NumberedList" NumberingStartAt="4">
+   <CharacterStyleRange AppliedCharacterStyle="cs1" role="HiddenText" AppliedConditions="Condition/Draft Condition/For press" FontStyle="Italic"><Content>mo&#xfeff;t</Content></CharacterStyleRange>
+   <CharacterStyleRange AppliedCharacterStyle="cs2"><Content>&#x2009;;&#xad;</Content></CharacterStyleRange><Br/>
+  </ParagraphStyleRange>
+  <ParagraphStyleRange AppliedParagraphStyle="pDrop"><CharacterStyleRange><Content>First word</Content></CharacterStyleRange><Br/></ParagraphStyleRange>
+  <ParagraphStyleRange AppliedParagraphStyle="pBody"><CharacterStyleRange AppliedCharacterStyle="csCode"><Content>code&#x2009;here</Content></CharacterStyleRange><TextVariableInstance ResultText="123&#x2009;456"/><Br/></ParagraphStyleRange>
+  <ParagraphStyleRange><CharacterStyleRange AppliedConditions="Condition/Draft" AppliedCharacterStyle="csExcluded"><Content>hidden</Content><Br/></CharacterStyleRange></ParagraphStyleRange>
+  <ParagraphStyleRange AppliedParagraphStyle="pCap"><CharacterStyleRange AppliedCharacterStyle="cs1"><Content>Àbcd</Content><Br/></CharacterStyleRange></ParagraphStyleRange>
+  <ParagraphStyleRange><Properties><AllNestedStyles type="list"><ListItem type="record"><AppliedCharacterStyle>csLead</AppliedCharacterStyle><Delimiter type="string">&#x2009;</Delimiter><Inclusive>true</Inclusive></ListItem></AllNestedStyles></Properties><CharacterStyleRange><Content>a&#xfeff;b&#x2009;cd</Content><Br/></CharacterStyleRange></ParagraphStyleRange>
+  <Change ChangeType="DeletedText"><Content>removed</Content></Change><Note Self="rev"><Content>review</Content></Note>
+ </Story>
+ <Story Self="chain"><ParagraphStyleRange><CharacterStyleRange AppliedCharacterStyle="csExcluded"><Content>mixed</Content></CharacterStyleRange></ParagraphStyleRange></Story>
+ <Story Self="unreached"><Content>outside</Content></Story>
+</p:Story>

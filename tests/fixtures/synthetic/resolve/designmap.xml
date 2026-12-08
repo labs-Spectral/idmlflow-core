@@ -1,0 +1,23 @@
+<Document xmlns:p="http://ns.adobe.com/AdobeInDesign/idml/1.0/packaging">
+  <Layer Self="visible" Name="Body" Visible="true"/><Layer Self="hidden" Name="Notes" Visible="false"/>
+  <EndnoteOption StartEndnoteNumberAt="7"/>
+  <p:Preferences><DocumentPreference PageWidth="100" DocumentBleedInsideOrLeftOffset="0" DocumentBleedOutsideOrRightOffset="0"/></p:Preferences>
+  <XmlStory Self="xml"><Content> XML </Content></XmlStory>
+  <p:BackingStory><XmlStory Self="back"><Content>Not a root</Content></XmlStory></p:BackingStory>
+  <p:MasterSpread><MasterSpread><Group Self="master-group" ItemTransform="1 0 0 1 0 0">
+    <TextFrame Self="anchored-frame" ParentStory="anchored" PreviousTextFrame="n" NextTextFrame="n" ItemLayer="hidden" ItemTransform="1 0 0 1 0 0">GEOMETRY</TextFrame>
+  </Group><TextFrame Self="master-only" ParentStory="unused" PreviousTextFrame="n"/></MasterSpread></p:MasterSpread>
+  <p:Spread><Spread Self="spread" PageCount="1" BindingLocation="0" ItemTransform="1 0 0 1 0 0">
+    <Page Self="pg" Name="i" GeometricBounds="0 0 200 100" ItemTransform="1 0 0 1 0 -100"/>
+    <TextFrame Self="origin" ParentStory="main" PreviousTextFrame="n" NextTextFrame="continued" ItemLayer="visible" ItemTransform="1 0 0 1 20 20">GEOMETRY</TextFrame>
+    <TextFrame Self="continued" ParentStory="main" PreviousTextFrame="origin" NextTextFrame="n" ItemLayer="hidden" ItemTransform="1 0 0 1 40 40">GEOMETRY</TextFrame>
+    <Group Self="group" ItemTransform="1 0 0 1 0 0">
+      <TextFrame Self="lower-frame" ParentStory="lower" PreviousTextFrame="n" ItemTransform="1 0 0 1 0 20">GEOMETRY</TextFrame>
+      <TextFrame Self="upper-frame" ParentStory="upper" PreviousTextFrame="n" ItemTransform="1 0 0 1 1 10">GEOMETRY</TextFrame>
+    </Group>
+    <TextFrame Self="edge" ParentStory="marginal" PreviousTextFrame="n" ItemTransform="1 0 0 1 100.005 12">GEOMETRY</TextFrame>
+    <Rectangle Self="figure" ItemTransform="1 0 0 1 300 0">GEOMETRY<Image><Link LinkResourceURI="file:/Links/plate.png"/></Image></Rectangle>
+    <EndnoteTextFrame Self="end-frame" ParentStory="end" PreviousTextFrame="n"/>
+  </Spread></p:Spread>
+  <p:Story src="Stories/Book.xml"/>
+</Document>

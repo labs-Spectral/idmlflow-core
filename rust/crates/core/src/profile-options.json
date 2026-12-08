@@ -1,0 +1,111 @@
+{
+  "P001": {
+    "idmlfile": {"kind": "replaced", "replacement": "open.bytes", "sourceDefault": null},
+    "hub-version": {"kind": "string", "default": "1.2", "sourceDefault": "'1.2'"},
+    "srcpaths": {"kind": "boolean", "default": false, "sourceDefault": "'no'"},
+    "all-styles": {"kind": "boolean", "default": false, "sourceDefault": "'no'"},
+    "discard-tagging": {"kind": "boolean", "default": true, "sourceDefault": "'yes'"},
+    "process-embedded-images": {"kind": "boolean", "default": true, "sourceDefault": "'yes'"},
+    "preserve-original-image-refs": {"kind": "boolean", "default": false, "sourceDefault": "'no'"},
+    "fixed-layout": {"kind": "boolean", "default": false, "sourceDefault": "'no'"},
+    "numeric-font-weight-values": {"kind": "boolean", "default": false, "sourceDefault": "'no'"},
+    "hub-other-elementnames-whitelist": {"kind": "string", "default": "", "sourceDefault": "''"},
+    "output-items-not-on-workspace": {"kind": "boolean", "default": false, "sourceDefault": "'no'"},
+    "build-MathML-from-MathTools": {"kind": "boolean", "default": true, "sourceDefault": "'yes'"},
+    "debug": {"kind": "boolean", "default": false, "sourceDefault": "'no'"},
+    "debug-dir-uri": {"kind": "replaced", "replacement": "host.debugArtifacts", "sourceDefault": "'debug'"},
+    "status-dir-uri": {"kind": "replaced", "replacement": "host.progress", "sourceDefault": "'status'"},
+    "fail-on-error": {"kind": "boolean", "default": true, "sourceDefault": "'yes'"},
+    "mathtype2mml": {"kind": "string", "default": "yes+wmf", "sourceDefault": "'yes+wmf'"},
+    "mathtype-source-pi": {"kind": "boolean", "default": false, "sourceDefault": "'no'"},
+    "item-not-on-workspace-pt-tolerance": {"kind": "nonnegativeNumber", "default": 0.01, "sourceDefault": "'0.01'"}
+  },
+  "P002": {
+    "idmlfile": {"kind": "replaced", "replacement": "open.bytes", "sourceDefault": null},
+    "hub-version": {"kind": "string", "default": "1.2", "sourceDefault": "'1.2'"},
+    "srcpaths": {"kind": "boolean", "default": false, "sourceDefault": "'no'"},
+    "all-styles": {"kind": "boolean", "default": false, "sourceDefault": "'no'"},
+    "discard-tagging": {"kind": "boolean", "default": false, "sourceDefault": "'no'"},
+    "process-embedded-images": {"kind": "boolean", "default": true, "sourceDefault": "'yes'"},
+    "fixed-layout": {"kind": "boolean", "default": false, "sourceDefault": "'no'"},
+    "numeric-font-weight-values": {"kind": "boolean", "default": false, "sourceDefault": "'no'"},
+    "preserve-original-image-refs": {"kind": "boolean", "default": false, "sourceDefault": "'no'"},
+    "hub-other-elementnames-whitelist": {"kind": "string", "default": "", "sourceDefault": "''"},
+    "output-items-not-on-workspace": {"kind": "boolean", "default": false, "sourceDefault": "'no'"},
+    "debug": {"kind": "boolean", "default": false, "sourceDefault": "'no'"},
+    "debug-dir-uri": {"kind": "replaced", "replacement": "host.debugArtifacts", "sourceDefault": "'debug'"},
+    "status-dir-uri": {"kind": "replaced", "replacement": "host.progress", "sourceDefault": "'debug/status'"},
+    "item-not-on-workspace-pt-tolerance": {"kind": "nonnegativeNumber", "default": 0.0, "sourceDefault": "'0'"},
+    "fail-on-error": {"kind": "boolean", "default": false, "sourceDefault": "'no'"}
+  },
+  "P003": {
+    "idmlfile": {"kind": "replaced", "replacement": "open.bytes", "sourceDefault": null},
+    "srcpaths": {"kind": "boolean", "default": true, "sourceDefault": "'yes'"},
+    "discard-tagging": {"kind": "boolean", "default": false, "sourceDefault": "'no'"},
+    "output-items-not-on-workspace": {"kind": "boolean", "default": false, "sourceDefault": "'no'"},
+    "debug": {"kind": "boolean", "default": false, "sourceDefault": "'no'"},
+    "debug-dir-uri": {"kind": "replaced", "replacement": "host.debugArtifacts", "sourceDefault": "'debug'"},
+    "status-dir-uri": {"kind": "replaced", "replacement": "host.progress", "sourceDefault": "'debug/status'"},
+    "fail-on-error": {"kind": "boolean", "default": false, "sourceDefault": "'no'"}
+  },
+  "P004": {
+    "debug": {"kind": "boolean", "default": false, "sourceDefault": "'no'"},
+    "debug-dir-uri": {"kind": "replaced", "replacement": "host.debugArtifacts", "sourceDefault": "resolve-uri('debug')"},
+    "fail-on-error": {"kind": "boolean", "default": true, "sourceDefault": "'yes'"}
+  },
+  "P005": {
+    "debug": {"kind": "boolean", "default": false, "sourceDefault": "'no'"},
+    "debug-dir-uri": {"kind": "replaced", "replacement": "host.debugArtifacts", "sourceDefault": "resolve-uri('debug')"},
+    "fail-on-error": {"kind": "boolean", "default": true, "sourceDefault": "'yes'"},
+    "hub-version": {"kind": "string", "default": "1.2", "sourceDefault": "'1.2'"},
+    "process-embedded-images": {"kind": "boolean", "default": true, "sourceDefault": "'yes'"},
+    "mathtype2mml": {"kind": "string", "default": "yes", "sourceDefault": "'yes'"},
+    "mathtype-source-pi": {"kind": "boolean", "default": false, "sourceDefault": "'no'"}
+  },
+  "P006": {
+    "debug": {"kind": "boolean", "default": false, "sourceDefault": "'no'"},
+    "debug-dir-uri": {"kind": "replaced", "replacement": "host.debugArtifacts", "sourceDefault": "resolve-uri('debug')"},
+    "active": {"kind": "string", "default": "yes", "sourceDefault": "'yes'"},
+    "sources": {"kind": "requiredString", "decision": "C02-P006-sources", "sourceDefault": "$mathtype2mml"},
+    "source-pi": {"kind": "boolean", "default": false, "sourceDefault": "'no'"}
+  },
+  "P007": {
+    "idmlfile": {"kind": "replaced", "replacement": "open.bytes", "sourceDefault": null},
+    "debug": {"kind": "boolean", "default": false, "sourceDefault": "'no'"},
+    "debug-dir-uri": {"kind": "replaced", "replacement": "host.debugArtifacts", "sourceDefault": "resolve-uri('debug')"},
+    "idml-target-uri": {"kind": "replaced", "replacement": "host.artifactDestination", "sourceDefault": "''"},
+    "srcpaths": {"kind": "boolean", "default": false, "sourceDefault": "'no'"},
+    "hub-version": {"kind": "string", "default": "1.2", "sourceDefault": "'1.2'"},
+    "status-dir-uri": {"kind": "replaced", "replacement": "host.progress", "sourceDefault": "'status'"},
+    "disable-images": {"kind": "boolean", "default": false, "sourceDefault": "'no'"}
+  },
+  "P008": {
+    "debug": {"kind": "boolean", "default": false, "sourceDefault": "'no'"},
+    "debug-dir-uri": {"kind": "replaced", "replacement": "host.debugArtifacts", "sourceDefault": "'debug'"},
+    "disable-images": {"kind": "boolean", "default": false, "sourceDefault": "'no'"}
+  },
+  "P009": {
+    "idml": {"kind": "replaced", "replacement": "open.bytes", "sourceDefault": null},
+    "debug": {"kind": "boolean", "default": false, "sourceDefault": "'no'"},
+    "debug-dir-uri": {"kind": "replaced", "replacement": "host.debugArtifacts", "sourceDefault": "'yes'"},
+    "status-dir-uri": {"kind": "replaced", "replacement": "host.progress", "sourceDefault": "'status'"}
+  },
+  "python": {
+    "idml2hubxml_file": {"kind": "boolean", "default": false, "sourceDefault": false},
+    "ignore_overrides": {"kind": "boolean", "default": false, "sourceDefault": false},
+    "typography": {"kind": "boolean", "default": false, "sourceDefault": false},
+    "thin_spaces": {"kind": "boolean", "default": false, "sourceDefault": false},
+    "linebreaks": {"kind": "boolean", "default": false, "sourceDefault": false},
+    "media": {"kind": "string", "default": "Links", "sourceDefault": "Links"},
+    "raster": {"kind": "optionalString", "default": null, "sourceDefault": null},
+    "vector": {"kind": "optionalString", "default": null, "sourceDefault": null},
+    "idml2hubxml_output": {"kind": "replaced", "replacement": "host.artifactDestination", "sourceDefault": "idml2hubxml"},
+    "idml2hubxml_script": {"kind": "replaced", "replacement": "native.engine", "sourceDefault": null}
+  },
+  "pythonCli": {
+    "path": {"kind": "replaced", "replacement": "open.bytes", "sourceDefault": null},
+    "output": {"kind": "replaced", "replacement": "host.artifactDestination", "sourceDefault": null},
+    "version": {"kind": "replaced", "replacement": "host.version", "sourceDefault": "1.3.2"},
+    "help": {"kind": "replaced", "replacement": "host.help", "sourceDefault": null}
+  }
+}

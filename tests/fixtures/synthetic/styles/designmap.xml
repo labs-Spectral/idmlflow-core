@@ -1,0 +1,9 @@
+<?xml version="1.0"?>
+<?owned designmap?>
+<Document xmlns:pkg="http://ns.adobe.com/AdobeInDesign/idml/1.0/packaging" Self="document">
+  <pkg:Styles src="Resources/Styles.xml"/>
+  <pkg:Story src="Stories/R%C3%A9cit.xml"/>
+  <Foreign xmlns="urn:foreign" xmlns:kept="urn:kept" Self="foreign">
+    <pkg:Unknown src="never-read.xml"/>
+  </Foreign>
+</Document>

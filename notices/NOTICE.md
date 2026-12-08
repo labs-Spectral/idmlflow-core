@@ -1,0 +1,31 @@
+# IDMLFlow SDK notices
+
+IDMLFlow is licensed under AGPL-3.0-only. The SDK includes the project LICENSE. Its accompanying manifest identifies the corresponding source revision and build inputs. Distributors must provide recipients access to the corresponding source. Each third-party component retains its own notices.
+
+## Compiled data
+
+- The property map and module fontmaps come from transpect/idml2xml at 04b4f75f3a286f47f0fc9bb754e45a457454be59. The BSD-2-Clause notices, source file pins and font-specific acknowledgments accompany this distribution. Transpect credits Alan Wood for permission for its Webdings/Wingdings mappings. Euclid maps include the original references. This distribution contains numbered glyph mappings.
+- The text, XHTML structure and CSS layout emitted in Statistics.xhtml adapt transpect.io’s Statistics.xsl in the same IDML module, copyright 2015–2024 transpect.io. The complete BSD-2-Clause notice accompanies these adaptations. [Statistics stylesheet](https://github.com/transpect/idml2xml/blob/04b4f75f3a286f47f0fc9bb754e45a457454be59/xsl/modes/Statistics.xsl) · [Module notice](https://github.com/transpect/idml2xml/blob/04b4f75f3a286f47f0fc9bb754e45a457454be59/LICENSE.md)
+- The frontend option registry retains the declarations and source defaults from idml2xml-frontend at 6749b17b49931e2e0f13fa3d2fd881e89d3a4391, copyright 2017 transpect.io. Its distinct BSD-2-Clause notice accompanies this adaptation. [Frontend XProc source](https://github.com/yanntrividic/idml2xml-frontend/blob/6749b17b49931e2e0f13fa3d2fd881e89d3a4391/xpl/idml2xml-frontend.xpl) · [Frontend notice](LICENSE-idml2xml-frontend.txt)
+- The 135 ordered MTCode rows also appear in transpect/fontmaps at ee132485b31eafb1776bc8d97d61c2d7f39d2875 under its BSD-2-Clause license. The canonical map has SHA-256 325a02bc37cc4c84631d86518070522f9caeae857552041ea0c4fce2354bee2f. The extension fallback and canonical XML contain identical ordered symbol attributes. Separate historical source hashes identify the extension inputs.
+- The two named color lookup tables come from colors/xsl/colors.mappings.xsl in transpect/xslt-util at 5b20836f8ccdb59f100d4d4f77249642fdcf925b. The repository BSD-2-Clause notice covers the xslt-util code outside functx. The stylesheet identifies Pantone coated and uncoated name/value tables. The source identifies no separate license for the underlying color values.
+- The MTEF reader adapts the mathtype 0.0.7.5 Ruby parser, copyright Jure Triglav, with the accompanying MIT notice. The release operator table is generated separately from the W3C source described below.
+- Copyright © 2023 W3C®. This software includes material derived from Mathematical Markup Language (MathML) Version 3.0, W3C Recommendation 21 October 2010, Appendix C. Copyright © 1998–2010 W3C® (MIT, ERCIM, Keio), All Rights Reserved. The release uses the operator dictionary's single-scalar repertoire excluding comma and U+22EF, ordered by code point. The W3C Math Working Group prepared this Recommendation. The complete [W3C Document License, 2023](LICENSE-W3C-document-2023.html) accompanies this SDK. This implementation uses the derivative-in-software provision of the W3C document license. [2010 Recommendation and status](https://www.w3.org/TR/2010/REC-MathML3-20101021/) · [Appendix C](https://www.w3.org/TR/2010/REC-MathML3-20101021/appendixc.html) · [W3C document license](https://www.w3.org/copyright/document-license-2023/)
+
+## Runtime and build components
+
+The browser Workers bundle JavaScript dependencies. The two Worker notice files, validator MIT notice, JS registry notices and source metadata are included. The Node port resolves its public registry dependencies at installation. The wasm32 Cargo target's locked normal/build dependency tree and available upstream license and copyright files are included. The tree additionally names build-time procedural macros and helpers. The Rust standard library copyright inventory comes from the pinned Rust distribution.
+
+The Pandoc JS bridge incorporates the MIT-licensed upstream bridge. The separate GPL-2.0-or-later Pandoc 3.9 program has its own source, download, checksum and COPYING notice in the Pandoc manifest. Hosts supply its bytes independently. Browser and Node paths can execute the verified program. Assess the terms for the actual host combination and any separate delivery of the Pandoc binary.
+
+The native idmlflow CLI is built from source and is outside this SDK archive. A native binary distribution needs a notice inventory for its own target and dependencies.
+
+| Component | Source | Notice |
+| --- | --- | --- |
+| Module properties and fonts | [Pinned property map](https://github.com/transpect/idml2xml/blob/04b4f75f3a286f47f0fc9bb754e45a457454be59/xsl/propmap.xsl) | [Module license](https://github.com/transpect/idml2xml/blob/04b4f75f3a286f47f0fc9bb754e45a457454be59/LICENSE.md) |
+| Coated/uncoated lookup | [Pinned stylesheet](https://github.com/transpect/xslt-util/blob/5b20836f8ccdb59f100d4d4f77249642fdcf925b/colors/xsl/colors.mappings.xsl) | [Repository terms](https://github.com/transpect/xslt-util/blob/5b20836f8ccdb59f100d4d4f77249642fdcf925b/LICENSE) |
+| MTCode | [Canonical data](https://github.com/transpect/fontmaps/blob/ee132485b31eafb1776bc8d97d61c2d7f39d2875/MathType_MTCode.xml) | [Canonical license](https://github.com/transpect/fontmaps/blob/ee132485b31eafb1776bc8d97d61c2d7f39d2875/LICENSE) |
+| MathType parser | [Pinned gem](https://github.com/transpect/mathtype-extension/tree/ba260db714e8172458cd9e8e1c4bbc202014b47f/ruby/mathtype-0.0.7.5) | [MIT](https://github.com/transpect/mathtype-extension/blob/ba260db714e8172458cd9e8e1c4bbc202014b47f/ruby/mathtype-0.0.7.5/LICENSE.txt) |
+| Validator 4.1.1 | [Registry release](https://registry.npmjs.org/@cfworker%2fjson-schema/4.1.1) | [Pinned MIT notice](https://github.com/cfworker/cfworker/blob/5409fdc2bd144f68e8b28c61c71fcb16600000a6/LICENSE.md) |
+| saxes 6.0.0 | [Registry release](https://registry.npmjs.org/saxes/6.0.0) | [Pinned notices](https://github.com/lddubeau/saxes/blob/211fa0ebec9b628affc09219199639887174bfc3/LICENSE) |
+| Pandoc JS bridge | [Upstream bridge](https://github.com/jgm/pandoc/blob/19c1f6552b12c70741674f509f8064ae506f29db/wasm/pandoc.js) | [MIT notice](https://github.com/jgm/pandoc/blob/19c1f6552b12c70741674f509f8064ae506f29db/wasm/LICENSE) |

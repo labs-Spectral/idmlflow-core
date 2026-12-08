@@ -1,0 +1,6 @@
+<PageReference Self="long-ref" ReferencedTopic="TopicnInk"/>
+<HiddenText Self="long"><CharacterStyleRange AppliedCharacterStyle="CharacterStyle/$ID/[No character style]" AppliedConditions="Condition/PageEndnote"><Content>folio_41</Content></CharacterStyleRange></HiddenText>
+<PageReference Self="mixed-ref" ReferencedTopic="TopicnInk"/>
+<HiddenText Self="mixed"><CharacterStyleRange AppliedCharacterStyle="CharacterStyle/$ID/[No character style]" AppliedConditions="Condition/PageStart"><Content>folio_</Content></CharacterStyleRange><CharacterStyleRange AppliedCharacterStyle="CharacterStyle/$ID/[No character style]" AppliedConditions="Condition/PageEnd"><Content>42</Content></CharacterStyleRange></HiddenText>
+<PageReference Self="regular-ref" ReferencedTopic="TopicnInk"/>
+<HiddenText Self="regular"><CharacterStyleRange AppliedCharacterStyle="CharacterStyle/$ID/[No character style]" AppliedConditions="Condition/PageEnd"><Content>folio_43</Content></CharacterStyleRange></HiddenText>

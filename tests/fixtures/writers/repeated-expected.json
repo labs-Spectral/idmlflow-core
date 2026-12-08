@@ -1,0 +1,63 @@
+[
+  {
+    "file": "repeated.docx",
+    "metadata": {
+      "title": "Register of tides",
+      "language": "fr",
+      "shelfmark": [
+        "Rare books 42"
+      ]
+    },
+    "drawingPaths": [
+      "word/media/rId9.png",
+      "word/media/rId9.png"
+    ],
+    "drawingSha256": [
+      "5e3d382db4dd83d59aa5742793ad6b7903409e865c83bcbc54835049f043bc15",
+      "5e3d382db4dd83d59aa5742793ad6b7903409e865c83bcbc54835049f043bc15"
+    ],
+    "mountedFiles": [
+      "r-5fc3c4d10b17523c899909d78d13903d4148a48b30abe0b6fcb52e69c968d25f.png"
+    ]
+  },
+  {
+    "file": "repeated.odt",
+    "metadata": {
+      "title": "Register of tides",
+      "language": "fr",
+      "shelfmark": [
+        "Rare books 42"
+      ]
+    },
+    "drawingPaths": [
+      "Pictures/0.png",
+      "Pictures/1.png"
+    ],
+    "drawingSha256": [
+      "5e3d382db4dd83d59aa5742793ad6b7903409e865c83bcbc54835049f043bc15",
+      "5e3d382db4dd83d59aa5742793ad6b7903409e865c83bcbc54835049f043bc15"
+    ],
+    "mountedFiles": [
+      "r-5fc3c4d10b17523c899909d78d13903d4148a48b30abe0b6fcb52e69c968d25f.png"
+    ]
+  },
+  {
+    "file": "repeated.epub",
+    "metadata": {
+      "title": "Register of tides",
+      "language": "fr",
+      "shelfmark": []
+    },
+    "drawingPaths": [
+      "EPUB/media/file0.png",
+      "EPUB/media/file0.png"
+    ],
+    "drawingSha256": [
+      "5e3d382db4dd83d59aa5742793ad6b7903409e865c83bcbc54835049f043bc15",
+      "5e3d382db4dd83d59aa5742793ad6b7903409e865c83bcbc54835049f043bc15"
+    ],
+    "mountedFiles": [
+      "r-5fc3c4d10b17523c899909d78d13903d4148a48b30abe0b6fcb52e69c968d25f.png"
+    ]
+  }
+]

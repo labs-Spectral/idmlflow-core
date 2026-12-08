@@ -1,0 +1,160 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><?mtef2mml element nudge not supported in mathml. values dx: -1 dy: -2?>
+   <mi xmlns:tr="http://transpect.io" mathvariant="normal">x</mi>
+   <mspace xmlns:tr="http://transpect.io" width="0.08em"/>
+   <mn xmlns:tr="http://transpect.io">123</mn>
+   <mi xmlns:tr="http://transpect.io">sin</mi>
+   <mo xmlns:tr="http://transpect.io">(</mo>
+   <mi xmlns:tr="http://transpect.io"
+       fontfamily="Owned Font"
+       mathvariant="bold">Ω</mi>
+   <mover xmlns:tr="http://transpect.io" accent="true">
+      <mi mathvariant="normal">a</mi>
+      <mo>^</mo>
+   </mover>
+   <mfrac xmlns:tr="http://transpect.io">
+      <mi mathvariant="normal">x</mi>
+      <mn>2</mn>
+   </mfrac>
+   <mroot xmlns:tr="http://transpect.io">
+      <mi mathvariant="normal">x</mi>
+      <mn>2</mn>
+   </mroot>
+   <mmultiscripts xmlns:tr="http://transpect.io">
+      <mi mathvariant="normal">A</mi>
+      <mrow/>
+      <mn>2</mn>
+      <mprescripts/>
+      <mi mathvariant="normal">y</mi>
+      <mrow/>
+   </mmultiscripts>
+   <mstyle xmlns:tr="http://transpect.io" displaystyle="true">
+      <msubsup>
+         <mo>∫</mo>
+         <mi mathvariant="normal">y</mi>
+         <mi mathvariant="normal">z</mi>
+      </msubsup>
+      <mi mathvariant="normal">x</mi>
+   </mstyle>
+   <munder>
+      <mi xmlns:tr="http://transpect.io" mathvariant="normal">x</mi>
+      <mi xmlns:tr="http://transpect.io" mathvariant="normal">y</mi>
+   </munder>
+   <mstyle xmlns:tr="http://transpect.io" displaystyle="true">
+      <munderover>
+         <mo>∑</mo>
+         <mi mathvariant="normal">y</mi>
+         <mi mathvariant="normal">z</mi>
+      </munderover>
+      <mi mathvariant="normal">x</mi>
+   </mstyle>
+   <mstyle xmlns:tr="http://transpect.io" displaystyle="true">
+      <munderover>
+         <mo>∏</mo>
+         <mi mathvariant="normal">y</mi>
+         <mi mathvariant="normal">z</mi>
+      </munderover>
+      <mi mathvariant="normal">x</mi>
+   </mstyle>
+   <mstyle xmlns:tr="http://transpect.io" displaystyle="true">
+      <munderover>
+         <mo>∐</mo>
+         <mi mathvariant="normal">y</mi>
+         <mi mathvariant="normal">z</mi>
+      </munderover>
+      <mi mathvariant="normal">x</mi>
+   </mstyle>
+   <mstyle xmlns:tr="http://transpect.io" displaystyle="true">
+      <munderover>
+         <mo>⋃</mo>
+         <mi mathvariant="normal">y</mi>
+         <mi mathvariant="normal">z</mi>
+      </munderover>
+      <mi mathvariant="normal">x</mi>
+   </mstyle>
+   <mstyle xmlns:tr="http://transpect.io" displaystyle="true">
+      <munderover>
+         <mo>⋂</mo>
+         <mi mathvariant="normal">y</mi>
+         <mi mathvariant="normal">z</mi>
+      </munderover>
+      <mi mathvariant="normal">x</mi>
+   </mstyle>
+   <msubsup xmlns:tr="http://transpect.io">
+      <mstyle displaystyle="true" mathsize="140%">
+         <mo>∫</mo>
+      </mstyle>
+      <mi mathvariant="normal">y</mi>
+      <mi mathvariant="normal">z</mi>
+   </msubsup>
+   <mi xmlns:tr="http://transpect.io" mathvariant="normal">x</mi>
+   <munderover xmlns:tr="http://transpect.io">
+      <mstyle displaystyle="true" mathsize="140%">
+         <mo>∑</mo>
+      </mstyle>
+      <mi mathvariant="normal">y</mi>
+      <mi mathvariant="normal">z</mi>
+   </munderover>
+   <menclose xmlns:tr="http://transpect.io" notation="box">
+      <mi mathvariant="normal">x</mi>
+   </menclose>
+   <mfenced xmlns:tr="http://transpect.io" close=")" open="(" separators="">
+      <mi mathvariant="normal">x</mi>
+   </mfenced>
+   <mover xmlns:tr="http://transpect.io">
+      <mo>→</mo>
+      <mi mathvariant="normal">x</mi>
+   </mover>
+   <mover xmlns:tr="http://transpect.io" accent="true">
+      <mi mathvariant="normal">x</mi>
+      <mo stretchy="true">→</mo>
+   </mover>
+   <mtable xmlns:tr="http://transpect.io">
+      <mtr>
+         <mtd columnalign="right">
+            <mi mathvariant="normal">y</mi>
+         </mtd>
+      </mtr>
+      <mtr>
+         <mtd columnalign="right">
+            <menclose notation="longdiv">
+               <mi mathvariant="normal">x</mi>
+            </menclose>
+         </mtd>
+      </mtr>
+   </mtable>
+   <mtable xmlns:tr="http://transpect.io" columnalign="left">
+      <mtr>
+         <mtd>
+            <mi mathvariant="normal">x</mi>
+         </mtd>
+      </mtr>
+      <mtr>
+         <mtd>
+            <mi mathvariant="normal">y</mi>
+         </mtd>
+      </mtr>
+   </mtable>
+   <mtable xmlns:tr="http://transpect.io"
+           columnalign="right"
+           columnlines="solid"
+           frame="solid"
+           rowlines="solid">
+      <mtr>
+         <mtd>
+            <mi mathvariant="normal">x</mi>
+         </mtd>
+         <mtd>
+            <mi mathvariant="normal">y</mi>
+         </mtd>
+      </mtr>
+      <mtr>
+         <mtd>
+            <mi mathvariant="normal">z</mi>
+         </mtd>
+         <mtd>
+            <mn>2</mn>
+         </mtd>
+      </mtr>
+   </mtable>
+</math>

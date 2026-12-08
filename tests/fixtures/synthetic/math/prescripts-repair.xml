@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<math xmlns="http://www.w3.org/1998/Math/MathML" xmlns:tr="http://transpect.io">
+   <mrow>
+      <mmultiscripts>
+         <mmultiscripts>
+            <mi mathsize="100%" mathvariant="">x</mi>
+            <mprescripts/>
+            <mrow>
+               <mi mathvariant="">b</mi>
+            </mrow>
+            <mrow/>
+         </mmultiscripts>
+         <mprescripts/>
+         <mrow>
+            <mi mathvariant="">a</mi>
+         </mrow>
+         <mrow/>
+      </mmultiscripts>
+   </mrow>
+</math>

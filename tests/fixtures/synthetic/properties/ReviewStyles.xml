@@ -1,0 +1,12 @@
+<RootParagraphStyleGroup Self="review-paragraphs">
+  <ParagraphStyle Name="Body Copy" Self="ParagraphStyle/Body%20Copy" AppliedLanguage="$ID/Italian"/>
+  <ParagraphStyle Name="ReviewList" Self="ParagraphStyle/ReviewList" BulletsAndNumberingListType="NumberedList" NumberingFormat="1" NumberingExpression="^#." NumberingLevel="1" NumberingStartAt="1" Visible="false"><Properties><NumberingCharacterStyle type="object">CharacterStyle/Counter</NumberingCharacterStyle></Properties></ParagraphStyle>
+  <ParagraphStyle Name="ReviewSentinel" Self="ParagraphStyle/ReviewSentinel" BulletsAndNumberingListType="NumberedList" NumberingFormat="1" NumberingExpression="^#." NumberingLevel="1"><Properties><NumberingCharacterStyle type="object">CharacterStyle/$ID/[No character style]</NumberingCharacterStyle></Properties></ParagraphStyle>
+</RootParagraphStyleGroup>
+<RootCharacterStyleGroup Self="review-characters">
+  <CharacterStyle Name="Counter" Self="CharacterStyle/Counter"/>
+  <CharacterStyle Name="ParentReview" Self="CharacterStyle/ParentReview" Hidden="true" LeftInset="1"><Properties><TextLeftInset type="unit">2</TextLeftInset></Properties></CharacterStyle>
+  <CharacterStyle Name="ChildReview" Self="CharacterStyle/ChildReview" Hidden="false" LeftInset="3"><Properties><BasedOn type="object">CharacterStyle/ParentReview</BasedOn></Properties></CharacterStyle>
+  <CharacterStyle Name="InvalidPercent" Self="CharacterStyle/InvalidPercent" HorizontalScale="&#xa0;75"/>
+  <CharacterStyle Name="ValidPercent" Self="CharacterStyle/ValidPercent" HorizontalScale="&#x9;75"/>
+</RootCharacterStyleGroup>

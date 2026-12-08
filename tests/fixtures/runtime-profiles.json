@@ -1,0 +1,25 @@
+{
+  "cli": {
+    "schemaVersion": 1,
+    "engine": {
+      "maxPackageBytes": 8388608,
+      "maxEntries": 256,
+      "maxPartBytes": 8388608,
+      "maxExpandedBytes": 25165824,
+      "maxXmlDepth": 128,
+      "maxXmlNodes": 300000,
+      "maxXmlTextBytes": 12582912,
+      "maxMediaCacheBytes": 8388608,
+      "maxArtifactBytes": 268435456
+    },
+    "pandoc": {
+      "maxInputBytes": 67108864,
+      "maxOutputBytes": 33554432,
+      "maxDepth": 128,
+      "maxNodes": 3000000,
+      "maxFiles": 64,
+      "maxRssBytes": 1409286144
+    },
+    "timeoutMs": 120000
+  }
+}

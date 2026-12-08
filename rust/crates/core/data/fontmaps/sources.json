@@ -1,0 +1,62 @@
+[
+  {
+    "source": "calabash/extensions/transpect/mathtype-extension/fontmaps/MathType_MTCode.xml",
+    "sha256": "9226a568b0884fc73bda3a4535fe0e545f45d9f20ee209ae3a40117f6e05c354",
+    "entries": 135
+  },
+  {
+    "source": "idml2xml/fontmaps/MT_Extra.xml",
+    "sha256": "4f8dc5ff1d08fd6c1eebc3f85a747d04c2b36c9b9cd29cfa3510d3098ff16593",
+    "entries": 32
+  },
+  {
+    "source": "idml2xml/fontmaps/Symbol.xml",
+    "sha256": "29db72652863b1d9164981ebd8cf265590faa0942e25ed1fb865858b90ab4384",
+    "entries": 382
+  },
+  {
+    "source": "idml2xml/fontmaps/Webdings.xml",
+    "sha256": "41fb11617cc9c46cd141dfcd85a92ffb7b35b5b598736da0e31b1fd7d69f23eb",
+    "entries": 446
+  },
+  {
+    "source": "idml2xml/fontmaps/Wingdings.xml",
+    "sha256": "8006930a93d28fb3d6e2aaa683d25cb009738acfd99d6e7ccd879a37ac3a220c",
+    "entries": 446
+  },
+  {
+    "source": "idml2xml/fontmaps/Wingdings_2.xml",
+    "sha256": "bb05a95f9f7065a455edcf90b232e1b1d2e6c3b6171619a120fe5c7cdc5b0aa1",
+    "entries": 434
+  },
+  {
+    "source": "idml2xml/fontmaps/Wingdings_3.xml",
+    "sha256": "b791e67cb87725385fd6757e6adbae9865f25a298ebdfaed450578f2b769663c",
+    "entries": 416
+  },
+  {
+    "source": "idml2xml/fontmaps/Euclid_Extra.xml",
+    "sha256": "17df3be6dcaad459c53d913645af099a1b0a6e55d74aaa5dfde22f5962580ece",
+    "entries": 31
+  },
+  {
+    "source": "idml2xml/fontmaps/Euclid_Fraktur.xml",
+    "sha256": "ac49eb444b40252488e725f1b7147c955eb675aa78f0ded5f08578d98335e066",
+    "entries": 53
+  },
+  {
+    "source": "idml2xml/fontmaps/Euclid_Math_One.xml",
+    "sha256": "1d18d90c3cdfae0c0984eb8d17ebc35dd2a0a1122ed3370e843237ef51f6cfbe",
+    "entries": 20
+  },
+  {
+    "source": "idml2xml/fontmaps/Euclid_Math_Two.xml",
+    "sha256": "e9f910d17cec958135d3235732afac15bc5fc6724c22f4c50ea5c62c34bf8872",
+    "entries": 30
+  },
+  {
+    "source": "calabash/extensions/transpect/mathtype-extension/xsl/operator-elements.xsl",
+    "sha256": "950d3df71c537c9007a3db7a60dd60f7aedce0f558d2c251568c0443d38f1958",
+    "entries": 1027
+  }
+]

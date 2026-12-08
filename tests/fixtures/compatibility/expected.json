@@ -1,0 +1,981 @@
+{
+  "engineVersion": "0.1.4",
+  "scenarios": [
+    {
+      "id": "mixed",
+      "inputSha256": "47bb64aa8ffa300c5746ce0d1712f6c15091ab7d1aba9545db0da63c191d936b",
+      "hubSha256": "40406d880c706549e13d895296c597ae2180f7547165d09b6a63ae57aa508150",
+      "runs": [
+        {
+          "key": "doc-000",
+          "output": {
+            "value": {
+              "artifacts": [
+                {
+                  "kind": "docBookXml",
+                  "name": "article.xml",
+                  "mediaType": "application/docbook+xml",
+                  "source": null,
+                  "byteLength": 7379,
+                  "sha256": "20ff7419e96819d3af53951357868dc62984989bc4d65a0870552e1ac33f58d5"
+                }
+              ],
+              "sourceHash": "47bb64aa8ffa300c5746ce0d1712f6c15091ab7d1aba9545db0da63c191d936b",
+              "effectiveOptions": {
+                "entrypoint": "idmlflow-docbook-v1",
+                "values": {
+                  "ignoreOverrides": false,
+                  "linebreaks": false,
+                  "media": "Links",
+                  "raster": null,
+                  "thinSpaces": false,
+                  "typography": false,
+                  "vector": null
+                }
+              },
+              "diagnostics": [
+                {
+                  "phase": "docbook",
+                  "severity": "info",
+                  "code": "docbook_metadata_removed",
+                  "message": "The wrapper removed Hub info metadata from the derived article",
+                  "part": null,
+                  "locator": null
+                }
+              ]
+            },
+            "versions": {
+              "engineVersion": "0.1.4",
+              "schemaVersion": 1,
+              "protocolVersion": 1,
+              "profileVersion": 1
+            },
+            "diagnostics": [
+              {
+                "phase": "docbook",
+                "severity": "info",
+                "code": "docbook_metadata_removed",
+                "message": "The wrapper removed Hub info metadata from the derived article",
+                "part": null,
+                "locator": null
+              }
+            ]
+          }
+        },
+        {
+          "key": "doc-001",
+          "output": {
+            "value": {
+              "artifacts": [
+                {
+                  "kind": "docBookXml",
+                  "name": "article.xml",
+                  "mediaType": "application/docbook+xml",
+                  "source": null,
+                  "byteLength": 25643,
+                  "sha256": "80f47f4e21be6794b4e0e74e761af60de9fa36d8838d445264bd0bcef6925484"
+                }
+              ],
+              "sourceHash": "47bb64aa8ffa300c5746ce0d1712f6c15091ab7d1aba9545db0da63c191d936b",
+              "effectiveOptions": {
+                "entrypoint": "idmlflow-docbook-v1",
+                "values": {
+                  "ignoreOverrides": false,
+                  "linebreaks": true,
+                  "media": "Links",
+                  "raster": null,
+                  "thinSpaces": false,
+                  "typography": false,
+                  "vector": null
+                }
+              },
+              "diagnostics": [
+                {
+                  "phase": "docbook",
+                  "severity": "info",
+                  "code": "docbook_metadata_removed",
+                  "message": "The wrapper removed Hub info metadata from the derived article",
+                  "part": null,
+                  "locator": null
+                }
+              ]
+            },
+            "versions": {
+              "engineVersion": "0.1.4",
+              "schemaVersion": 1,
+              "protocolVersion": 1,
+              "profileVersion": 1
+            },
+            "diagnostics": [
+              {
+                "phase": "docbook",
+                "severity": "info",
+                "code": "docbook_metadata_removed",
+                "message": "The wrapper removed Hub info metadata from the derived article",
+                "part": null,
+                "locator": null
+              }
+            ]
+          }
+        },
+        {
+          "key": "doc-010",
+          "output": {
+            "value": {
+              "artifacts": [
+                {
+                  "kind": "docBookXml",
+                  "name": "article.xml",
+                  "mediaType": "application/docbook+xml",
+                  "source": null,
+                  "byteLength": 7379,
+                  "sha256": "20ff7419e96819d3af53951357868dc62984989bc4d65a0870552e1ac33f58d5"
+                }
+              ],
+              "sourceHash": "47bb64aa8ffa300c5746ce0d1712f6c15091ab7d1aba9545db0da63c191d936b",
+              "effectiveOptions": {
+                "entrypoint": "idmlflow-docbook-v1",
+                "values": {
+                  "ignoreOverrides": false,
+                  "linebreaks": false,
+                  "media": "Links",
+                  "raster": null,
+                  "thinSpaces": true,
+                  "typography": false,
+                  "vector": null
+                }
+              },
+              "diagnostics": [
+                {
+                  "phase": "docbook",
+                  "severity": "info",
+                  "code": "docbook_metadata_removed",
+                  "message": "The wrapper removed Hub info metadata from the derived article",
+                  "part": null,
+                  "locator": null
+                }
+              ]
+            },
+            "versions": {
+              "engineVersion": "0.1.4",
+              "schemaVersion": 1,
+              "protocolVersion": 1,
+              "profileVersion": 1
+            },
+            "diagnostics": [
+              {
+                "phase": "docbook",
+                "severity": "info",
+                "code": "docbook_metadata_removed",
+                "message": "The wrapper removed Hub info metadata from the derived article",
+                "part": null,
+                "locator": null
+              }
+            ]
+          }
+        },
+        {
+          "key": "doc-011",
+          "output": {
+            "value": {
+              "artifacts": [
+                {
+                  "kind": "docBookXml",
+                  "name": "article.xml",
+                  "mediaType": "application/docbook+xml",
+                  "source": null,
+                  "byteLength": 25643,
+                  "sha256": "80f47f4e21be6794b4e0e74e761af60de9fa36d8838d445264bd0bcef6925484"
+                }
+              ],
+              "sourceHash": "47bb64aa8ffa300c5746ce0d1712f6c15091ab7d1aba9545db0da63c191d936b",
+              "effectiveOptions": {
+                "entrypoint": "idmlflow-docbook-v1",
+                "values": {
+                  "ignoreOverrides": false,
+                  "linebreaks": true,
+                  "media": "Links",
+                  "raster": null,
+                  "thinSpaces": true,
+                  "typography": false,
+                  "vector": null
+                }
+              },
+              "diagnostics": [
+                {
+                  "phase": "docbook",
+                  "severity": "info",
+                  "code": "docbook_metadata_removed",
+                  "message": "The wrapper removed Hub info metadata from the derived article",
+                  "part": null,
+                  "locator": null
+                }
+              ]
+            },
+            "versions": {
+              "engineVersion": "0.1.4",
+              "schemaVersion": 1,
+              "protocolVersion": 1,
+              "profileVersion": 1
+            },
+            "diagnostics": [
+              {
+                "phase": "docbook",
+                "severity": "info",
+                "code": "docbook_metadata_removed",
+                "message": "The wrapper removed Hub info metadata from the derived article",
+                "part": null,
+                "locator": null
+              }
+            ]
+          }
+        },
+        {
+          "key": "doc-100",
+          "output": {
+            "value": {
+              "artifacts": [
+                {
+                  "kind": "docBookXml",
+                  "name": "article.xml",
+                  "mediaType": "application/docbook+xml",
+                  "source": null,
+                  "byteLength": 7403,
+                  "sha256": "3718b99fcdc57c1de3e449335e9fff207d2aeb515cdc4a1f16cb95ab47f0c1a4"
+                }
+              ],
+              "sourceHash": "47bb64aa8ffa300c5746ce0d1712f6c15091ab7d1aba9545db0da63c191d936b",
+              "effectiveOptions": {
+                "entrypoint": "idmlflow-docbook-v1",
+                "values": {
+                  "ignoreOverrides": false,
+                  "linebreaks": false,
+                  "media": "Links",
+                  "raster": null,
+                  "thinSpaces": false,
+                  "typography": true,
+                  "vector": null
+                }
+              },
+              "diagnostics": [
+                {
+                  "phase": "docbook",
+                  "severity": "info",
+                  "code": "docbook_metadata_removed",
+                  "message": "The wrapper removed Hub info metadata from the derived article",
+                  "part": null,
+                  "locator": null
+                }
+              ]
+            },
+            "versions": {
+              "engineVersion": "0.1.4",
+              "schemaVersion": 1,
+              "protocolVersion": 1,
+              "profileVersion": 1
+            },
+            "diagnostics": [
+              {
+                "phase": "docbook",
+                "severity": "info",
+                "code": "docbook_metadata_removed",
+                "message": "The wrapper removed Hub info metadata from the derived article",
+                "part": null,
+                "locator": null
+              }
+            ]
+          }
+        },
+        {
+          "key": "doc-101",
+          "output": {
+            "value": {
+              "artifacts": [
+                {
+                  "kind": "docBookXml",
+                  "name": "article.xml",
+                  "mediaType": "application/docbook+xml",
+                  "source": null,
+                  "byteLength": 25665,
+                  "sha256": "4db244a4f7070cf1a949dd7f43396c2ff9549b5d4084ae8934a829752a02bc68"
+                }
+              ],
+              "sourceHash": "47bb64aa8ffa300c5746ce0d1712f6c15091ab7d1aba9545db0da63c191d936b",
+              "effectiveOptions": {
+                "entrypoint": "idmlflow-docbook-v1",
+                "values": {
+                  "ignoreOverrides": false,
+                  "linebreaks": true,
+                  "media": "Links",
+                  "raster": null,
+                  "thinSpaces": false,
+                  "typography": true,
+                  "vector": null
+                }
+              },
+              "diagnostics": [
+                {
+                  "phase": "docbook",
+                  "severity": "info",
+                  "code": "docbook_metadata_removed",
+                  "message": "The wrapper removed Hub info metadata from the derived article",
+                  "part": null,
+                  "locator": null
+                }
+              ]
+            },
+            "versions": {
+              "engineVersion": "0.1.4",
+              "schemaVersion": 1,
+              "protocolVersion": 1,
+              "profileVersion": 1
+            },
+            "diagnostics": [
+              {
+                "phase": "docbook",
+                "severity": "info",
+                "code": "docbook_metadata_removed",
+                "message": "The wrapper removed Hub info metadata from the derived article",
+                "part": null,
+                "locator": null
+              }
+            ]
+          }
+        },
+        {
+          "key": "doc-110",
+          "output": {
+            "value": {
+              "artifacts": [
+                {
+                  "kind": "docBookXml",
+                  "name": "article.xml",
+                  "mediaType": "application/docbook+xml",
+                  "source": null,
+                  "byteLength": 7405,
+                  "sha256": "9c6806e30e29f85c848483c954c0891ec405e4429af159ae8a9da4067890e8f8"
+                }
+              ],
+              "sourceHash": "47bb64aa8ffa300c5746ce0d1712f6c15091ab7d1aba9545db0da63c191d936b",
+              "effectiveOptions": {
+                "entrypoint": "idmlflow-docbook-v1",
+                "values": {
+                  "ignoreOverrides": false,
+                  "linebreaks": false,
+                  "media": "Links",
+                  "raster": null,
+                  "thinSpaces": true,
+                  "typography": true,
+                  "vector": null
+                }
+              },
+              "diagnostics": [
+                {
+                  "phase": "docbook",
+                  "severity": "info",
+                  "code": "docbook_metadata_removed",
+                  "message": "The wrapper removed Hub info metadata from the derived article",
+                  "part": null,
+                  "locator": null
+                }
+              ]
+            },
+            "versions": {
+              "engineVersion": "0.1.4",
+              "schemaVersion": 1,
+              "protocolVersion": 1,
+              "profileVersion": 1
+            },
+            "diagnostics": [
+              {
+                "phase": "docbook",
+                "severity": "info",
+                "code": "docbook_metadata_removed",
+                "message": "The wrapper removed Hub info metadata from the derived article",
+                "part": null,
+                "locator": null
+              }
+            ]
+          }
+        },
+        {
+          "key": "doc-111",
+          "output": {
+            "value": {
+              "artifacts": [
+                {
+                  "kind": "docBookXml",
+                  "name": "article.xml",
+                  "mediaType": "application/docbook+xml",
+                  "source": null,
+                  "byteLength": 25667,
+                  "sha256": "65889a902cab55e76f4ecb70bede8c1854b1bdebd1a2444b51910ed2c0f7839a"
+                }
+              ],
+              "sourceHash": "47bb64aa8ffa300c5746ce0d1712f6c15091ab7d1aba9545db0da63c191d936b",
+              "effectiveOptions": {
+                "entrypoint": "idmlflow-docbook-v1",
+                "values": {
+                  "ignoreOverrides": false,
+                  "linebreaks": true,
+                  "media": "Links",
+                  "raster": null,
+                  "thinSpaces": true,
+                  "typography": true,
+                  "vector": null
+                }
+              },
+              "diagnostics": [
+                {
+                  "phase": "docbook",
+                  "severity": "info",
+                  "code": "docbook_metadata_removed",
+                  "message": "The wrapper removed Hub info metadata from the derived article",
+                  "part": null,
+                  "locator": null
+                }
+              ]
+            },
+            "versions": {
+              "engineVersion": "0.1.4",
+              "schemaVersion": 1,
+              "protocolVersion": 1,
+              "profileVersion": 1
+            },
+            "diagnostics": [
+              {
+                "phase": "docbook",
+                "severity": "info",
+                "code": "docbook_metadata_removed",
+                "message": "The wrapper removed Hub info metadata from the derived article",
+                "part": null,
+                "locator": null
+              }
+            ]
+          }
+        },
+        {
+          "key": "doc-000",
+          "output": {
+            "value": {
+              "artifacts": [
+                {
+                  "kind": "docBookXml",
+                  "name": "article.xml",
+                  "mediaType": "application/docbook+xml",
+                  "source": null,
+                  "byteLength": 7379,
+                  "sha256": "20ff7419e96819d3af53951357868dc62984989bc4d65a0870552e1ac33f58d5"
+                }
+              ],
+              "sourceHash": "47bb64aa8ffa300c5746ce0d1712f6c15091ab7d1aba9545db0da63c191d936b",
+              "effectiveOptions": {
+                "entrypoint": "idmlflow-docbook-v1",
+                "values": {
+                  "ignoreOverrides": false,
+                  "linebreaks": false,
+                  "media": "Links",
+                  "raster": null,
+                  "thinSpaces": false,
+                  "typography": false,
+                  "vector": null
+                }
+              },
+              "diagnostics": [
+                {
+                  "phase": "docbook",
+                  "severity": "info",
+                  "code": "docbook_metadata_removed",
+                  "message": "The wrapper removed Hub info metadata from the derived article",
+                  "part": null,
+                  "locator": null
+                }
+              ]
+            },
+            "versions": {
+              "engineVersion": "0.1.4",
+              "schemaVersion": 1,
+              "protocolVersion": 1,
+              "profileVersion": 1
+            },
+            "diagnostics": [
+              {
+                "phase": "docbook",
+                "severity": "info",
+                "code": "docbook_metadata_removed",
+                "message": "The wrapper removed Hub info metadata from the derived article",
+                "part": null,
+                "locator": null
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "styles-and-report",
+      "inputSha256": "2d31981208d88baaed2a59189d11822c46b25c83a0a205308b39274877b20e4c",
+      "hubSha256": "fd9f68467cddb067a3795df66e0db168f06c3ad67737189fa5c4203afb8b8723",
+      "runs": [
+        {
+          "key": "historicalHeuristics",
+          "output": {
+            "value": {
+              "artifacts": [
+                {
+                  "kind": "css",
+                  "name": "styles.css",
+                  "mediaType": "text/css",
+                  "source": null,
+                  "byteLength": 396,
+                  "sha256": "b0eef0a83675dcc205e3c5338c598652c8e506e721cf360191d624482a788bd8"
+                },
+                {
+                  "kind": "ods",
+                  "name": "styles.ods",
+                  "mediaType": "application/vnd.oasis.opendocument.spreadsheet",
+                  "source": null,
+                  "byteLength": 5652,
+                  "sha256": "11efaab3ffe913be9b622b5477a5816aa54e9c55afc6e5d576de740be539f940"
+                },
+                {
+                  "kind": "templateJson",
+                  "name": "styles-template.json",
+                  "mediaType": "application/json",
+                  "source": null,
+                  "byteLength": 364,
+                  "sha256": "357be4b01fb94ffe6050696382cd453f0f80786a94b95b7f11098b2415abdf1f"
+                },
+                {
+                  "kind": "coverageReport",
+                  "name": "styles-coverage.json",
+                  "mediaType": "application/json",
+                  "source": null,
+                  "byteLength": 4341,
+                  "sha256": "ed54885ac666e2d4c874b197cd634287eb4d5ba3ab04652173caac545168ffd1"
+                }
+              ],
+              "sourceHash": "2d31981208d88baaed2a59189d11822c46b25c83a0a205308b39274877b20e4c",
+              "effectiveOptions": {
+                "entrypoint": "style-exports-v1",
+                "values": {
+                  "outputs": [
+                    "css",
+                    "ods",
+                    "templateJson",
+                    "coverageReport"
+                  ],
+                  "overridePolicy": "historicalHeuristics",
+                  "profileVersion": 1
+                }
+              },
+              "diagnostics": []
+            },
+            "versions": {
+              "engineVersion": "0.1.4",
+              "schemaVersion": 1,
+              "protocolVersion": 1,
+              "profileVersion": 1
+            },
+            "diagnostics": []
+          }
+        },
+        {
+          "key": "allProperties",
+          "output": {
+            "value": {
+              "artifacts": [
+                {
+                  "kind": "css",
+                  "name": "styles.css",
+                  "mediaType": "text/css",
+                  "source": null,
+                  "byteLength": 1200,
+                  "sha256": "013bcc185c8a955da9fadade96f2eaecbf281b15d618290e96a8acc17a5addb1"
+                },
+                {
+                  "kind": "ods",
+                  "name": "styles.ods",
+                  "mediaType": "application/vnd.oasis.opendocument.spreadsheet",
+                  "source": null,
+                  "byteLength": 40882,
+                  "sha256": "2a0faec2184b1894e4b2764fd55c284c7cc781885484129ff8e50afc42e1f21f"
+                },
+                {
+                  "kind": "templateJson",
+                  "name": "styles-template.json",
+                  "mediaType": "application/json",
+                  "source": null,
+                  "byteLength": 1208,
+                  "sha256": "99cb8e8aa0a6f95a0492809bfc345b0b62d6e6a2cad481e1c88419d9c377f346"
+                },
+                {
+                  "kind": "coverageReport",
+                  "name": "styles-coverage.json",
+                  "mediaType": "application/json",
+                  "source": null,
+                  "byteLength": 6258,
+                  "sha256": "57ba0769ac8fe9d70137f2786311efb51cbcd587c6eaf3206503434ce9b29fcf"
+                }
+              ],
+              "sourceHash": "2d31981208d88baaed2a59189d11822c46b25c83a0a205308b39274877b20e4c",
+              "effectiveOptions": {
+                "entrypoint": "style-exports-v1",
+                "values": {
+                  "outputs": [
+                    "css",
+                    "ods",
+                    "templateJson",
+                    "coverageReport"
+                  ],
+                  "overridePolicy": "allProperties",
+                  "profileVersion": 1
+                }
+              },
+              "diagnostics": []
+            },
+            "versions": {
+              "engineVersion": "0.1.4",
+              "schemaVersion": 1,
+              "protocolVersion": 1,
+              "profileVersion": 1
+            },
+            "diagnostics": []
+          }
+        },
+        {
+          "key": "statistics",
+          "output": {
+            "value": {
+              "artifacts": [
+                {
+                  "kind": "statistics",
+                  "name": "Statistics.xhtml",
+                  "mediaType": "application/xhtml+xml",
+                  "source": null,
+                  "byteLength": 4262,
+                  "sha256": "6cf0ac93b4264654b09491cd5d9c4ced7c4e6571b27a18a9fc9d5ab6d147ffe4"
+                }
+              ],
+              "sourceHash": "2d31981208d88baaed2a59189d11822c46b25c83a0a205308b39274877b20e4c",
+              "effectiveOptions": {
+                "entrypoint": "P001",
+                "values": {
+                  "all-styles": false,
+                  "build-MathML-from-MathTools": true,
+                  "debug": false,
+                  "discard-tagging": false,
+                  "fail-on-error": true,
+                  "fixed-layout": false,
+                  "hub-other-elementnames-whitelist": "",
+                  "hub-version": "1.2",
+                  "item-not-on-workspace-pt-tolerance": 0.01,
+                  "mathtype-source-pi": false,
+                  "mathtype2mml": "yes+wmf",
+                  "numeric-font-weight-values": false,
+                  "output-items-not-on-workspace": true,
+                  "preserve-original-image-refs": false,
+                  "process-embedded-images": true,
+                  "srcpaths": false
+                }
+              },
+              "diagnostics": []
+            },
+            "versions": {
+              "engineVersion": "0.1.4",
+              "schemaVersion": 1,
+              "protocolVersion": 1,
+              "profileVersion": 1
+            },
+            "diagnostics": []
+          }
+        }
+      ]
+    },
+    {
+      "id": "transient-refusal",
+      "inputSha256": "ebbf0c2f6913ee8c083402453734d084a3f1b9d5f8e7178aa3f6bde310e8d6d2",
+      "hubSha256": "ffcf9e8beb8c3ce07c18c4bd9ebce2a9bccbd3eca7717cda58f57aa49ea68e75",
+      "runs": [
+        {
+          "key": "doc-100",
+          "error": {
+            "phase": "open",
+            "severity": "error",
+            "code": "limit_exceeded",
+            "message": "DocBook typography text",
+            "part": null,
+            "locator": null
+          }
+        },
+        {
+          "key": "doc-100",
+          "error": {
+            "phase": "open",
+            "severity": "error",
+            "code": "limit_exceeded",
+            "message": "DocBook typography text",
+            "part": null,
+            "locator": null
+          }
+        },
+        {
+          "key": "doc-000",
+          "output": {
+            "value": {
+              "artifacts": [
+                {
+                  "kind": "docBookXml",
+                  "name": "article.xml",
+                  "mediaType": "application/docbook+xml",
+                  "source": null,
+                  "byteLength": 4585,
+                  "sha256": "947d8597621f3cfa91787bd3ee2db183ffa5f5402f7e810eb401001625e36b06"
+                }
+              ],
+              "sourceHash": "ebbf0c2f6913ee8c083402453734d084a3f1b9d5f8e7178aa3f6bde310e8d6d2",
+              "effectiveOptions": {
+                "entrypoint": "idmlflow-docbook-v1",
+                "values": {
+                  "ignoreOverrides": false,
+                  "linebreaks": false,
+                  "media": "Links",
+                  "raster": null,
+                  "thinSpaces": false,
+                  "typography": false,
+                  "vector": null
+                }
+              },
+              "diagnostics": [
+                {
+                  "phase": "docbook",
+                  "severity": "info",
+                  "code": "docbook_metadata_removed",
+                  "message": "The wrapper removed Hub info metadata from the derived article",
+                  "part": null,
+                  "locator": null
+                }
+              ]
+            },
+            "versions": {
+              "engineVersion": "0.1.4",
+              "schemaVersion": 1,
+              "protocolVersion": 1,
+              "profileVersion": 1
+            },
+            "diagnostics": [
+              {
+                "phase": "docbook",
+                "severity": "info",
+                "code": "docbook_metadata_removed",
+                "message": "The wrapper removed Hub info metadata from the derived article",
+                "part": null,
+                "locator": null
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "transient-exact-fit",
+      "inputSha256": "ebbf0c2f6913ee8c083402453734d084a3f1b9d5f8e7178aa3f6bde310e8d6d2",
+      "hubSha256": "ffcf9e8beb8c3ce07c18c4bd9ebce2a9bccbd3eca7717cda58f57aa49ea68e75",
+      "runs": [
+        {
+          "key": "doc-100",
+          "output": {
+            "value": {
+              "artifacts": [
+                {
+                  "kind": "docBookXml",
+                  "name": "article.xml",
+                  "mediaType": "application/docbook+xml",
+                  "source": null,
+                  "byteLength": 4185,
+                  "sha256": "ef123c870cf8ea4ff1a037eb2a6c4688b9d226ff22754edca5a6ce085f9c0659"
+                }
+              ],
+              "sourceHash": "ebbf0c2f6913ee8c083402453734d084a3f1b9d5f8e7178aa3f6bde310e8d6d2",
+              "effectiveOptions": {
+                "entrypoint": "idmlflow-docbook-v1",
+                "values": {
+                  "ignoreOverrides": false,
+                  "linebreaks": false,
+                  "media": "Links",
+                  "raster": null,
+                  "thinSpaces": false,
+                  "typography": true,
+                  "vector": null
+                }
+              },
+              "diagnostics": [
+                {
+                  "phase": "docbook",
+                  "severity": "info",
+                  "code": "docbook_metadata_removed",
+                  "message": "The wrapper removed Hub info metadata from the derived article",
+                  "part": null,
+                  "locator": null
+                }
+              ]
+            },
+            "versions": {
+              "engineVersion": "0.1.4",
+              "schemaVersion": 1,
+              "protocolVersion": 1,
+              "profileVersion": 1
+            },
+            "diagnostics": [
+              {
+                "phase": "docbook",
+                "severity": "info",
+                "code": "docbook_metadata_removed",
+                "message": "The wrapper removed Hub info metadata from the derived article",
+                "part": null,
+                "locator": null
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "shared-node-budget",
+      "inputSha256": "e3656430f0569aed8d08dc35a2feb2f99ca92976a9973f6328b9e19c92fc2e11",
+      "hubSha256": "ff5e227864b6c22151e0e87d67bfedbd0542235a24a9d522ad3a9cd30797ce6f",
+      "runs": [
+        {
+          "key": "doc-100",
+          "output": {
+            "value": {
+              "artifacts": [
+                {
+                  "kind": "docBookXml",
+                  "name": "article.xml",
+                  "mediaType": "application/docbook+xml",
+                  "source": null,
+                  "byteLength": 8248,
+                  "sha256": "4e1690645e82e62b362804d8c750d9c0245abfa94b7f40ca8a312651353a4bb4"
+                }
+              ],
+              "sourceHash": "e3656430f0569aed8d08dc35a2feb2f99ca92976a9973f6328b9e19c92fc2e11",
+              "effectiveOptions": {
+                "entrypoint": "idmlflow-docbook-v1",
+                "values": {
+                  "ignoreOverrides": false,
+                  "linebreaks": false,
+                  "media": "Links",
+                  "raster": null,
+                  "thinSpaces": false,
+                  "typography": true,
+                  "vector": null
+                }
+              },
+              "diagnostics": [
+                {
+                  "phase": "docbook",
+                  "severity": "info",
+                  "code": "docbook_metadata_removed",
+                  "message": "The wrapper removed Hub info metadata from the derived article",
+                  "part": null,
+                  "locator": null
+                }
+              ]
+            },
+            "versions": {
+              "engineVersion": "0.1.4",
+              "schemaVersion": 1,
+              "protocolVersion": 1,
+              "profileVersion": 1
+            },
+            "diagnostics": [
+              {
+                "phase": "docbook",
+                "severity": "info",
+                "code": "docbook_metadata_removed",
+                "message": "The wrapper removed Hub info metadata from the derived article",
+                "part": null,
+                "locator": null
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "reversed-node-budget",
+      "inputSha256": "cc54b5719aaed873a80af7d7d8055c1b5ad1005c863ef12799a6138f5f782b90",
+      "hubSha256": "9bc41e15399e4466371ff1e840511c0022e5a26846723ec6bfb77f85e1c471d0",
+      "runs": [
+        {
+          "key": "doc-100",
+          "error": {
+            "phase": "open",
+            "severity": "error",
+            "code": "limit_exceeded",
+            "message": "DocBook typography text",
+            "part": null,
+            "locator": null
+          }
+        },
+        {
+          "key": "doc-000",
+          "output": {
+            "value": {
+              "artifacts": [
+                {
+                  "kind": "docBookXml",
+                  "name": "article.xml",
+                  "mediaType": "application/docbook+xml",
+                  "source": null,
+                  "byteLength": 5048,
+                  "sha256": "ce43ec2e9af172f4a357f13908dfd630eaa859ecaf75416555fd6f619433a424"
+                }
+              ],
+              "sourceHash": "cc54b5719aaed873a80af7d7d8055c1b5ad1005c863ef12799a6138f5f782b90",
+              "effectiveOptions": {
+                "entrypoint": "idmlflow-docbook-v1",
+                "values": {
+                  "ignoreOverrides": false,
+                  "linebreaks": false,
+                  "media": "Links",
+                  "raster": null,
+                  "thinSpaces": false,
+                  "typography": false,
+                  "vector": null
+                }
+              },
+              "diagnostics": [
+                {
+                  "phase": "docbook",
+                  "severity": "info",
+                  "code": "docbook_metadata_removed",
+                  "message": "The wrapper removed Hub info metadata from the derived article",
+                  "part": null,
+                  "locator": null
+                }
+              ]
+            },
+            "versions": {
+              "engineVersion": "0.1.4",
+              "schemaVersion": 1,
+              "protocolVersion": 1,
+              "profileVersion": 1
+            },
+            "diagnostics": [
+              {
+                "phase": "docbook",
+                "severity": "info",
+                "code": "docbook_metadata_removed",
+                "message": "The wrapper removed Hub info metadata from the derived article",
+                "part": null,
+                "locator": null
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

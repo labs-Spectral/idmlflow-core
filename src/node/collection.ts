@@ -1,0 +1,136 @@
+import type { Readable } from 'node:stream'
+import { isAbsolute } from 'node:path'
+import { isContract, type Output } from '../generated/contracts.js'
+import { effectiveBudget } from '../pandoc/budget.js'
+import { qualifyMath, writeProjection } from '../projection.js'
+import type { ResourceHost } from '../resource-host.js'
+import { createSupervisedPort, type NodePandocBudget } from './pandoc-ast-port.js'
+import { positive } from './pandoc-protocol.js'
+
+type ObjectMap = Record<string, unknown>
+function record(value: unknown): value is ObjectMap {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+function fields(value: ObjectMap, keys: string[]) {
+  return Object.keys(value).length === keys.length && keys.every((key) => Object.hasOwn(value, key))
+}
+function protocol(): never {
+  throw new Error('Invalid native helper protocol')
+}
+function bytes(value: unknown, max: number) {
+  if (typeof value !== 'string' || value.length > 4 * Math.ceil(max / 3)) throw new Error('Helper file byte limit')
+  const decoded = Buffer.from(value, 'base64')
+  if (decoded.length > max || decoded.toString('base64') !== value) protocol()
+  return Uint8Array.from(decoded)
+}
+export async function readRequest(stream: Readable, limit: number) {
+  if (!positive(limit)) protocol()
+  let size = 0
+  const chunks: Buffer[] = []
+  for await (const chunk of stream) {
+    size += chunk.length
+    if (size > limit) throw new Error('Native helper protocol byte limit')
+    chunks.push(chunk)
+  }
+  const request: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks, size)))
+  if (
+    !record(request) ||
+    !fields(request, ['version', 'kind', 'data', 'config']) ||
+    request.version !== 1 ||
+    (request.kind !== 'math' && request.kind !== 'write') ||
+    !record(request.data) ||
+    !record(request.config)
+  )
+    protocol()
+  return { kind: request.kind, config: request.config, data: request.data } as const
+}
+
+export async function handleRequest(
+  request: Awaited<ReturnType<typeof readRequest>>,
+  signal: AbortSignal,
+  witnessFd: number,
+) {
+  const { data, config } = request
+  const { timeoutMs, pandocWasmPath } = config
+  if (
+    !fields(config, ['budget', 'timeoutMs', 'pandocWasmPath']) ||
+    !record(config.budget) ||
+    !fields(config.budget, ['maxInputBytes', 'maxOutputBytes', 'maxNodes', 'maxDepth', 'maxFiles', 'maxRssBytes']) ||
+    typeof config.budget.maxRssBytes !== 'number' ||
+    typeof timeoutMs !== 'number' ||
+    !positive(timeoutMs) ||
+    typeof pandocWasmPath !== 'string' ||
+    !isAbsolute(pandocWasmPath)
+  )
+    protocol()
+  const budget = effectiveBudget(config.budget as NodePandocBudget)
+  const port = createSupervisedPort(
+    { budget: { ...budget, maxRssBytes: config.budget.maxRssBytes }, timeoutMs, pandocWasmPath },
+    witnessFd,
+  )
+  try {
+    if (request.kind === 'math') {
+      if (!fields(data, ['id', 'generation', 'modelHash', 'profileHash', 'mathRequests'])) protocol()
+      const { id, generation, modelHash, profileHash, mathRequests } = data
+      if (
+        !isContract('PreparationId', id) ||
+        typeof generation !== 'number' ||
+        !positive(generation) ||
+        typeof modelHash !== 'string' ||
+        typeof profileHash !== 'string' ||
+        !Array.isArray(mathRequests) ||
+        mathRequests.length > budget.maxNodes ||
+        !mathRequests.every((r) => isContract('MathRequest', r))
+      )
+        protocol()
+      return {
+        supplements: await qualifyMath({ id, generation, modelHash, profileHash, mathRequests }, port, budget, signal),
+      }
+    }
+    if (request.kind !== 'write') protocol()
+    const { projection, versions, generation, diagnostics, resources, reference } = data
+    if (
+      !fields(data, ['projection', 'versions', 'generation', 'diagnostics', 'resources', 'reference']) ||
+      !isContract('PandocProjection', projection) ||
+      !isContract('Versions', versions) ||
+      typeof generation !== 'number' ||
+      !positive(generation) ||
+      !Array.isArray(diagnostics) ||
+      !diagnostics.every((d) => isContract('Diagnostic', d)) ||
+      !record(resources)
+    )
+      protocol()
+    const host: ResourceHost = {
+      async read(need, active) {
+        active.throwIfAborted()
+        if (!Object.hasOwn(resources, need.resourceId)) protocol()
+        const owned = bytes(resources[need.resourceId], Math.min(need.maxBytes, budget.maxInputBytes))
+        return { ...need, status: 'ok', ownership: 'transfer', bytes: owned, byteLength: owned.length, release() {} }
+      },
+    }
+    let referenceDoc
+    if (reference !== null) {
+      if (!record(reference) || !fields(reference, ['filename', 'bytes']) || typeof reference.filename !== 'string')
+        protocol()
+      referenceDoc = { filename: reference.filename, bytes: bytes(reference.bytes, budget.maxInputBytes) }
+    }
+    const artifact = await writeProjection(
+      projection.receipt.target,
+      port,
+      host,
+      { budget, signal, referenceDoc },
+      async () => ({ projection, versions, generation, diagnostics: diagnostics as Output.Diagnostic[] }),
+    )
+    const files = Object.fromEntries(
+      Object.entries(artifact.files).map(([name, b]) => [name, Buffer.from(b).toString('base64')]),
+    )
+    return {
+      document: Buffer.from(artifact.bytes).toString('base64'),
+      files,
+      receipt: artifact.receipt,
+      diagnostics: artifact.diagnostics,
+    }
+  } finally {
+    await port.dispose()
+  }
+}

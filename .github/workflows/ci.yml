@@ -1,0 +1,204 @@
+name: CI
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+env:
+  GIT_DEFAULT_HASH: sha256
+defaults:
+  run:
+    shell: bash
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  classify:
+    runs-on: ubuntu-24.04
+    outputs:
+      coverage: ${{ steps.select.outputs.coverage }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - id: select
+        name: Select coverage for the tested commit
+        run: |
+          coverage=$(python3 scripts/ci-policy.py classify)
+          echo "coverage=$coverage" >> "$GITHUB_OUTPUT"
+          echo "Selected coverage: $coverage" >> "$GITHUB_STEP_SUMMARY"
+      - name: Check documentation
+        run: python3 scripts/ci-policy.py docs
+      - name: Check documentation changes for whitespace errors
+        if: steps.select.outputs.coverage == 'docs'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: git diff --check "$BASE" "$GITHUB_SHA" --
+
+  core:
+    needs: classify
+    if: needs.classify.outputs.coverage == 'full'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6.3.0
+        with:
+          node-version: 24.14.1
+          package-manager-cache: false
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        with:
+          python-version: '3.14.3'
+      - uses: actions/cache@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+          key: cargo-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust/rust-toolchain.toml') }}
+      - run: python3 tests/ci-policy.py
+      - run: node --test tests/ci-chromium.test.mjs tests/data-tables.test.mjs
+      - run: node scripts/cargo.mjs test --workspace --exclude idmlflow-cli --locked
+      - run: node scripts/cargo.mjs check --locked -p idmlflow-core --target wasm32-unknown-unknown
+
+  sdk:
+    needs: classify
+    if: needs.classify.outputs.coverage == 'full'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
+      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6.3.0
+        with:
+          node-version: 24.14.1
+          cache: pnpm
+          cache-dependency-path: |
+            package.json
+            pnpm-lock.yaml
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        with:
+          python-version: '3.14.3'
+      - uses: actions/cache/restore@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+          key: cargo-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust/rust-toolchain.toml') }}
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm generate:contracts
+      - run: git diff --exit-code -- src/generated
+      - name: Identify the pinned producer and committed assets
+        id: identity
+        working-directory: rust
+        run: |
+          rustc -vV
+          producer=$(rustc -vV | sha256sum | cut -d' ' -f1)
+          inputs=$(node --input-type=module -e "import {compilerInputsDigest} from '../scripts/wasm-inputs.mjs'; console.log(compilerInputsDigest('..'))")
+          tracked=$(git ls-tree -r HEAD -- Cargo.toml Cargo.lock rust-toolchain.toml crates ../scripts/build-wasm.mjs ../scripts/wasm-inputs.mjs ../scripts/wasm.Dockerfile ../scripts/wasm.Dockerfile.dockerignore | sha256sum | cut -d' ' -f1)
+          {
+            echo "tracked=$tracked"
+            echo "producer=$producer"
+            echo "inputs=$inputs"
+          } >> "$GITHUB_OUTPUT"
+      - name: Restore compiled bindings
+        uses: actions/cache@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
+        id: bindings
+        with:
+          path: |
+            wasm/idmlflow.js
+            wasm/idmlflow.d.ts
+            wasm/idmlflow_bg.wasm
+            wasm/idmlflow_bg.wasm.d.ts
+          key: bindings-v1-ubuntu24-${{ runner.arch }}-${{ steps.identity.outputs.producer }}-${{ steps.identity.outputs.inputs }}-${{ steps.identity.outputs.tracked }}-${{ hashFiles('src/wasm/asset-manifest.json', '.github/workflows/ci.yml') }}
+      - name: Restore the pinned binding generator
+        if: steps.bindings.outputs.cache-hit != 'true'
+        id: generator
+        uses: actions/cache@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
+        with:
+          path: ${{ runner.temp }}/bindgen/bin/wasm-bindgen
+          key: bindgen-v1-ubuntu24-${{ runner.arch }}-${{ steps.identity.outputs.producer }}-0.2.108-${{ hashFiles('.github/workflows/ci.yml') }}
+      - name: Compile the binding generator
+        if: steps.bindings.outputs.cache-hit != 'true' && steps.generator.outputs.cache-hit != 'true'
+        working-directory: rust
+        run: cargo install --locked wasm-bindgen-cli --version 0.2.108 --root "$RUNNER_TEMP/bindgen"
+      - name: Build canonical bindings on a cache miss
+        if: steps.bindings.outputs.cache-hit != 'true'
+        run: |
+          export PATH="$RUNNER_TEMP/bindgen/bin:$PATH"
+          test "$(wasm-bindgen --version)" = 'wasm-bindgen 0.2.108'
+          pnpm build:wasm
+          git diff --exit-code -- src/wasm/asset-manifest.json
+      - name: Verify bindings and build the SDK
+        env:
+          HIT: ${{ steps.bindings.outputs.cache-hit }}
+        run: |
+          echo "Exact compiled binding cache hit: ${HIT:-false}" >> "$GITHUB_STEP_SUMMARY"
+          node --input-type=module -e "
+            import assert from 'node:assert/strict'
+            import assets from './src/wasm/asset-manifest.json' with { type: 'json' }
+            assert.equal(assets.target, 'web')
+            assert.equal(assets.wasmBindgenVersion, '0.2.108')"
+          candidate="$RUNNER_TEMP/sdk"
+          name="idmlflow-sdk-$(node -p 'require("./package.json").version')"
+          pnpm package:sdk "$candidate" --verified-wasm wasm
+          pnpm check:delivery "$candidate/$name.json" "$candidate/$name.tgz"
+          echo "MANIFEST=$candidate/$name.json" >> "$GITHUB_ENV"
+          echo "ARCHIVE=$candidate/$name.tgz" >> "$GITHUB_ENV"
+      - run: pnpm lint
+      - run: pnpm test
+      - run: pnpm test:delivery
+      - run: pnpm download:pandoc
+      - run: pnpm build:node
+      - run: node scripts/cargo.mjs test -p idmlflow-cli --locked
+      - name: Install the native Pandoc reader for writer readback
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl --fail --location --silent --show-error --retry 3 --output pandoc.deb https://github.com/jgm/pandoc/releases/download/3.9/pandoc-3.9-1-amd64.deb
+          echo 'f95d6e280da0daec1297bc2608bd537de563eadc31b56088d258532abcd257f4  pandoc.deb' | sha256sum --check
+          dpkg-deb --extract pandoc.deb pandoc-native
+          echo "$RUNNER_TEMP/pandoc-native/usr/bin" >> "$GITHUB_PATH"
+      - run: pnpm test:node
+      - run: node tests/bindings-package.mjs
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm test:e2e:ci --reporter=line,./scripts/ci-chromium.mjs
+      - run: pnpm test:consumers "$MANIFEST" "$ARCHIVE" "$RUNNER_TEMP/consumer-reports"
+      - name: Retain the verified SDK for a manual run
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: verified-sdk
+          path: |
+            ${{ env.MANIFEST }}
+            ${{ env.ARCHIVE }}
+          if-no-files-found: error
+          retention-days: 1
+
+  required:
+    name: Required checks
+    needs: [classify, core, sdk]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - name: Verify selected results
+        env:
+          CLASSIFIER: ${{ needs.classify.result }}
+          COVERAGE: ${{ needs.classify.outputs.coverage }}
+          CORE: ${{ needs.core.result }}
+          SDK: ${{ needs.sdk.result }}
+        run: |
+          echo "Classifier=$CLASSIFIER coverage=$COVERAGE core=$CORE sdk=$SDK"
+          case "$CLASSIFIER/$COVERAGE/$CORE/$SDK" in
+            success/docs/skipped/skipped|success/full/success/success) exit 0 ;;
+            *) exit 1 ;;
+          esac

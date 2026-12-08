@@ -1,0 +1,45 @@
+<?xml version="1.0"?>
+<?owned styles?>
+<pkg:Styles xmlns:pkg="http://ns.adobe.com/AdobeInDesign/idml/1.0/packaging" xmlns:ext="urn:property">
+  <RootParagraphStyleGroup Self="root-p">
+    <ParagraphStyleGroup Self="group-1" Name="Éditions%3A A">
+      <ParagraphStyle Self="ParagraphStyle/first" Name="A B" PointSize="10" FillColor="Color/Ink">
+        <Properties><Leading type="unit">12</Leading><ext:Leading>native extension</ext:Leading></Properties>
+      </ParagraphStyle>
+      <ParagraphStyle Self="ParagraphStyle/unicode" Name="T%C3%A9%00moin" />
+    </ParagraphStyleGroup>
+    <ParagraphStyleGroup Self="group-2" Name="Other">
+      <ParagraphStyle Self="ParagraphStyle/second" Name="A-B" PointSize="11" Leading="13">
+        <Properties><BasedOn type="object">ParagraphStyle/%66irst</BasedOn><Leading type="unit">15</Leading></Properties>
+      </ParagraphStyle>
+      <ParagraphStyle Self="ParagraphStyle/homonym" Name="A B">
+        <Properties><BasedOn type="object">ParagraphStyle/homonym</BasedOn></Properties>
+      </ParagraphStyle>
+      <ParagraphStyle Self="ParagraphStyle/third" Name="A_B"/>
+    </ParagraphStyleGroup>
+  </RootParagraphStyleGroup>
+  <RootCharacterStyleGroup>
+    <CharacterStyle Self="shared" Name="Emphasis" FontStyle="Regular"/>
+    <CharacterStyle Self="CharacterStyle/child" Name="Child" FontStyle="Italic">
+      <Properties><BasedOn type="string">Emphasis</BasedOn></Properties>
+    </CharacterStyle>
+  </RootCharacterStyleGroup>
+  <RootObjectStyleGroup>
+    <ObjectStyle Self="shared" Name="Object" FillColor="Color/Base"/>
+    <ObjectStyle Self="ObjectStyle/child" Name="Child">
+      <Properties><BasedOn type="object">shared</BasedOn></Properties>
+    </ObjectStyle>
+  </RootObjectStyleGroup>
+  <RootTableStyleGroup>
+    <TableStyle Self="TableStyle/base" Name="Base" TableBorderStrokeWeight="2" BodyRegionCellStyle="CellStyle/child"/>
+    <TableStyle Self="TableStyle/child" Name="Child">
+      <Properties><BasedOn type="string">Base</BasedOn></Properties>
+    </TableStyle>
+  </RootTableStyleGroup>
+  <RootCellStyleGroup>
+    <CellStyle Self="CellStyle/base" Name="Base" TopInset="1"/>
+    <CellStyle Self="CellStyle/child" Name="Child" TopInset="2">
+      <Properties><BasedOn type="object">CellStyle/base</BasedOn></Properties>
+    </CellStyle>
+  </RootCellStyleGroup>
+</pkg:Styles>

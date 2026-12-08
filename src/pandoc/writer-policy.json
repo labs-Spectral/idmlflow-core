@@ -1,0 +1,86 @@
+{
+  "version": 1,
+  "pandoc": "3.9",
+  "api": [
+    1,
+    23,
+    1,
+    1
+  ],
+  "markdown": {
+    "writer": "markdown-smart",
+    "wrap": "none",
+    "standalone": false,
+    "noteKinds": [
+      "footnote"
+    ],
+    "media": "linked",
+    "roles": "classes",
+    "math": "TeX",
+    "metadata": {
+      "standardKeys": [],
+      "valueKind": "MetaString",
+      "namedCustomProperties": false
+    }
+  },
+  "docx": {
+    "writer": "docx",
+    "standalone": true,
+    "noteKinds": [
+      "footnote"
+    ],
+    "media": "embedded",
+    "roles": "named styles, created if absent",
+    "math": "OMML",
+    "metadata": {
+      "standardKeys": [
+        "title",
+        "lang"
+      ],
+      "valueKind": "MetaString",
+      "namedCustomProperties": true
+    }
+  },
+  "odt": {
+    "writer": "odt",
+    "standalone": true,
+    "noteKinds": [
+      "footnote"
+    ],
+    "media": "embedded",
+    "roles": "named paragraph and text styles must exist in the supplied reference",
+    "math": "MathML object",
+    "metadata": {
+      "standardKeys": [
+        "title",
+        "lang"
+      ],
+      "valueKind": "MetaString",
+      "namedCustomProperties": true
+    }
+  },
+  "epub": {
+    "writer": "epub",
+    "standalone": true,
+    "noteKinds": [
+      "footnote"
+    ],
+    "media": "embedded",
+    "roles": "classes",
+    "math": "MathML",
+    "metadata": {
+      "standardKeys": [
+        "title",
+        "lang"
+      ],
+      "valueKind": "MetaString",
+      "namedCustomProperties": false
+    }
+  },
+  "officeRoles": {
+    "paragraphPrefix": "IDML-P-",
+    "characterPrefix": "IDML-C-",
+    "functionalHeading": "native heading",
+    "epigraph": "custom paragraph style on quote contents"
+  }
+}

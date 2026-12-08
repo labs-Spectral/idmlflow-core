@@ -1,0 +1,5 @@
+<PageReference Self="z" ReferencedTopic="TopicnInk"/><Content>Z</Content>
+<PageReference Self="a" ReferencedTopic="TopicnInk"/><Content>A</Content>
+<HiddenText Self="marker"><CharacterStyleRange AppliedCharacterStyle="CharacterStyle/$ID/[No character style]" AppliedConditions="Condition/PageEnd"><Content>folio_12</Content></CharacterStyleRange></HiddenText>
+<PageReference Self="b" ReferencedTopic="TopicnTwin"/><Content>B</Content><PageReference Self="t" ReferencedTopic="TopicnTarget"/>
+<HyperlinkURLDestination Self="HyperlinkURLDestination/endpage_19" DestinationURL="endpage_19"/>

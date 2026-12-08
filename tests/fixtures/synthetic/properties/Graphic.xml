@@ -1,0 +1,3 @@
+<Color Self="Color/C06RGB" Name="Ink" Space="RGB" ColorValue="16 64 128"/>
+<Color Self="Color/C06Spot" Name="PANTONE Yellow C" Space="LAB" ColorValue="1 2 3"/>
+<Tint Self="Tint/C06Tint" BaseColor="Color/C06RGB" TintValue="25"/>

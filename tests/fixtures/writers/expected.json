@@ -1,0 +1,17 @@
+{
+  "nativeModelHash": "8df6fcd12949b4b2a651ba82a543bc050ab92e821eb49c93d287217135144458",
+  "finalMarkdownSidecars": {
+    "r-3c46059c0ef87ee3f2f27cbf834d4bb531ee35356bb0600e5b9c6473d6c93a5f.png": {
+      "byteLength": 112,
+      "sha256": "c9b42e9da543f46f9022144e031c36a9b149ecd511da416e244c5ad1ed69fd53"
+    },
+    "r-b9620d2b112171690b61e3fa1cd8487b421c5a76dece8870930698b2ce335d27.png": {
+      "byteLength": 112,
+      "sha256": "34d31751e5a2388456b44e2361737445cac6f74ed03e98f9080ce1241bfa82dc"
+    }
+  },
+  "markdown": {
+    "profileHash": "b9b2b420d204aaf23e06b4435bf4e39fdf1c5d4b28a1bc46202e7be4e2ae91e2",
+    "sha256": "8adfba51d40fdffcfa79e0d2a6e70f051641991aae8f36415e8a744bf636b8ab"
+  }
+}
