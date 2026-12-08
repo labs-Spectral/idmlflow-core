@@ -158,4 +158,23 @@ gh run watch "$RELEASE_RUN_ID" --repo labs-Spectral/idmlflow-core --exit-status
 
 An expired CI run that GitHub can no longer rerun requires a new qualified artifact from the same protected main source before recovery can continue. Keep the tag and archived bytes fixed. If `latest` already references a newer version, the release journal records the conflict while preserving the verified public version and mirror.
 
+### Clear an empty GitHub upload placeholder
+
+An HTTP 502 during an asset upload can leave an empty GitHub asset in the `starter` state. The publisher records the draft ID, asset ID and expected filename, then stops. After the run has stopped, use those values to inspect the original draft and its assets. Confirm that the release tag is `idmlflow-v0.1.4` and `draft` is `true`. In that draft's assets, locate the reported ID with the exact filename, `size` equal to `0` and `state` equal to `starter`. [GitHub's upload and cleanup guidance](https://docs.github.com/en/rest/releases/assets#upload-a-release-asset)
+
+```sh
+RELEASE_API=repos/labs-Spectral/idmlflow-core/releases
+gh api "$RELEASE_API/$RELEASE_ID" --jq '{id,tag_name,draft}'
+gh api "$RELEASE_API/$RELEASE_ID/assets?per_page=100" --paginate --jq '.[] | {id,name,size,state}'
+gh api "$RELEASE_API/assets/$ASSET_ID" --jq '{id,name,size,state}'
+```
+
+A maintainer with release write access may delete just that confirmed placeholder. Preserve all uploaded assets. Then rerun the original tag workflow after any required CI artifact recovery.
+
+```sh
+gh api --method DELETE "$RELEASE_API/assets/$ASSET_ID"
+gh run rerun "$RELEASE_RUN_ID" --repo labs-Spectral/idmlflow-core
+gh run watch "$RELEASE_RUN_ID" --repo labs-Spectral/idmlflow-core --exit-status
+```
+
 The project is licensed under AGPL-3.0-only. The SDK carries component notices and full third-party license texts. See the [license](LICENSE), [component notices](notices/NOTICE.md) and [contribution guide](CONTRIBUTING.md).

@@ -209,8 +209,16 @@ export async function reconcileRelease({ source, manifest, archive, directory, g
     const assets = new Map()
     const ids = new Set()
     for (const asset of release.assets) {
-      require(names.has(asset.name) && !assets.has(asset.name) && goodId(asset.id) && !ids.has(asset.id) &&
-        asset.state === 'uploaded' && goodId(asset.size) && asset.size <= maxArchive, 'Conflicting GitHub release asset')
+      require(names.has(asset.name) && !assets.has(asset.name) && goodId(asset.id) && !ids.has(asset.id),
+        'Conflicting GitHub release asset')
+      if (release.draft && asset.state === 'starter' && asset.size === 0) {
+        journal.github = { ...journal.github, releaseId: release.id, draft: true,
+          blockedAsset: { name: asset.name, id: asset.id, bytes: 0, state: 'starter' } }
+        save('github-empty-starter')
+        throw Error(`GitHub draft ${release.id} has an empty starter asset ${asset.id} (${asset.name}). See README recovery.`)
+      }
+      require(asset.state === 'uploaded' && goodId(asset.size) && asset.size <= maxArchive,
+        'Conflicting GitHub release asset')
       assets.set(asset.name, asset)
       ids.add(asset.id)
     }

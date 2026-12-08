@@ -180,7 +180,10 @@ export function createRegistry(name, env, fetcher = fetch) {
   } })
   const metadata = async (path, operation, notFound = false) => {
     const data = await npmRead(registry + path, operation, { notFound })
-    return data === null ? null : readJson(data, operation)
+    if (data === null) return null
+    const record = readJson(data, operation)
+    require(record && typeof record === 'object' && !Array.isArray(record), operation + ' returned an invalid object')
+    return record
   }
   const escaped = name.replace('/', '%2f')
   const isolatedNpm = (action, args) => {
@@ -189,7 +192,9 @@ export function createRegistry(name, env, fetcher = fetch) {
     const cleanEnv = Object.fromEntries(Object.entries(env).filter(([key]) =>
       !/^(?:npm_config_|npm_token$|node_auth_token$|github_token$|gh_token$)/i.test(key)))
     return run(process.execPath, [env.IDMLFLOW_NPM_CLI, ...args, '--registry=' + registry,
-      '--userconfig=/dev/null', '--globalconfig=/dev/null', '--fetch-retries=0', '--fetch-timeout=30000', '--ignore-scripts'],
+      '--userconfig=' + join(env.IDMLFLOW_NPM_WORK, 'user.npmrc'),
+      '--globalconfig=' + join(env.IDMLFLOW_NPM_WORK, 'global.npmrc'),
+      '--fetch-retries=0', '--fetch-timeout=30000', '--ignore-scripts'],
     { action, env: cleanEnv, cwd: env.IDMLFLOW_NPM_WORK })
   }
   return {

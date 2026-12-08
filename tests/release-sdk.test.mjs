@@ -431,3 +431,67 @@ test('an existing dist-tag with temporarily missing version metadata cannot star
   await sdk.reconcileRelease(f.options)
   assert.equal(f.seen.includes('npm-public'), false)
 })
+
+test('uses separate empty npm config source files for both registry mutations', async t => {
+  const { createRegistry } = await import('../scripts/release-services.mjs')
+  const { options } = harness(t)
+  const { directory } = options
+  const userConfig = join(directory, 'user.npmrc')
+  const globalConfig = join(directory, 'global.npmrc')
+  writeFileSync(userConfig, '')
+  writeFileSync(globalConfig, '')
+  const cli = join(directory, 'npm-cli.mjs')
+  writeFileSync(cli, 'console.log(JSON.stringify(process.argv.slice(2)))')
+  const service = createRegistry(name, {
+    IDMLFLOW_NPM_CLI: cli,
+    IDMLFLOW_NPM_WORK: directory,
+    ACTIONS_ID_TOKEN_REQUEST_URL: 'fake-oidc-url',
+    ACTIONS_ID_TOKEN_REQUEST_TOKEN: 'fake-oidc-token',
+  })
+  const flags = ['--registry=https://registry.npmjs.org/', '--userconfig=' + userConfig,
+    '--globalconfig=' + globalConfig, '--fetch-retries=0', '--fetch-timeout=30000', '--ignore-scripts']
+  assert.deepEqual(JSON.parse(service.publish(options.archive)),
+    ['publish', options.archive, '--access=public', '--tag=staging', '--provenance', ...flags])
+  assert.deepEqual(JSON.parse(service.promote(version)), ['dist-tag', 'add', name + '@' + version, 'latest', ...flags])
+})
+
+test('malformed successful version metadata never authorizes npm or GitHub mutations', async t => {
+  const { createRegistry } = await import('../scripts/release-services.mjs')
+  for (const invalid of [null, [], 'unexpected text', 1]) {
+    const f = harness(t)
+    const service = createRegistry(name, {}, async () => Response.json(invalid))
+    f.options.npm.version = service.version
+    await assert.rejects(sdk.reconcileRelease(f.options), /Read exact npm version returned an invalid object/)
+    assert.deepEqual(f.seen, [])
+  }
+})
+
+test('a 502 starter placeholder reports the original draft and asset IDs without replacing anything', async t => {
+  const f = harness(t)
+  const upload = f.options.gh.upload
+  f.options.gh.upload = async (id, path, assetName) => {
+    if (assetName === manifestname) {
+      f.state.assets.set(assetName, { id: 555, name: assetName, size: 0, state: 'starter' })
+      throw Error('GitHub upload failed (HTTP 502)')
+    }
+    await upload(id, path, assetName)
+  }
+  const blocked = /GitHub draft 77 has an empty starter asset 555 \(idmlflow-sdk-0\.1\.4\.json\)/
+  await assert.rejects(sdk.reconcileRelease(f.options), blocked)
+  assert.deepEqual([...f.state.assets.keys()], [archivename, manifestname])
+  assert.equal(f.journal.at(-1).phase, 'github-empty-starter')
+  assert.deepEqual(f.journal.at(-1).github.blockedAsset, { id: 555, name: manifestname, bytes: 0, state: 'starter' })
+  f.seen.length = 0
+  await assert.rejects(sdk.reconcileRelease(f.options), blocked)
+  assert.deepEqual(f.seen, [])
+  assert.equal(f.state.release.draft, true)
+  assert.equal(f.state.assets.get(manifestname).state, 'starter')
+
+  // Simulate the maintainer clearing precisely the confirmed empty placeholder.
+  f.state.assets.delete(manifestname)
+  f.options.gh.upload = upload
+  await sdk.reconcileRelease(f.options)
+  assert.deepEqual(f.seen, [
+    'upload:' + manifestname, 'upload:SHA256SUMS', 'mirror-public', 'latest',
+  ])
+})

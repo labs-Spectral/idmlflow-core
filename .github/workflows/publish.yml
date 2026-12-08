@@ -78,15 +78,18 @@ jobs:
           test "$(node --version)" = 'v24.14.1'
           test "$(python3 --version)" = 'Python 3.14.3'
           tool="$RUNNER_TEMP/idmlflow-npm"
-          mkdir "$tool" "$RUNNER_TEMP/idmlflow-npm-work"
+          work="$RUNNER_TEMP/idmlflow-npm-work"
+          mkdir "$tool" "$work"
+          touch "$work/user.npmrc" "$work/global.npmrc"
+          npm_config_flags=("--userconfig=$work/user.npmrc" "--globalconfig=$work/global.npmrc")
           env -u ACTIONS_ID_TOKEN_REQUEST_URL -u ACTIONS_ID_TOKEN_REQUEST_TOKEN \
             npm install --prefix "$tool" --ignore-scripts --no-audit --no-fund --no-package-lock \
-            --registry=https://registry.npmjs.org/ --userconfig=/dev/null --globalconfig=/dev/null npm@11.21.0
+            --registry=https://registry.npmjs.org/ "${npm_config_flags[@]}" npm@11.21.0
           npm_cli="$tool/node_modules/npm/bin/npm-cli.js"
-          test "$(node "$npm_cli" --version)" = '11.21.0'
+          test "$(node "$npm_cli" --version "${npm_config_flags[@]}")" = '11.21.0'
           {
             echo "IDMLFLOW_NPM_CLI=$npm_cli"
-            echo "IDMLFLOW_NPM_WORK=$RUNNER_TEMP/idmlflow-npm-work"
+            echo "IDMLFLOW_NPM_WORK=$work"
           } >> "$GITHUB_ENV"
       - name: Receive the exact same-run candidate
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
