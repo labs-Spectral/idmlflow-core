@@ -7,7 +7,7 @@ use idmlflow_core::{
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     io::{self, Write},
     path::Path,
 };
@@ -152,6 +152,26 @@ fn valid_docx_report(report: &Value) -> bool {
         })
 }
 
+fn valid_derived_locations(item: &Value, format: &str) -> bool {
+    let Some(locations) = item["locations"].as_array() else {
+        return false;
+    };
+    if let [only] = locations.as_slice() {
+        return only.as_str().is_some_and(|path| !path.is_empty())
+            && item["location"] == *only
+            && (format != "markdown" || item["filename"] == *only);
+    }
+    let mut paths = BTreeSet::new();
+    locations.len() > 1
+        && format != "markdown"
+        && item["location"].is_null()
+        && locations.iter().all(|value| {
+            value
+                .as_str()
+                .is_some_and(|path| !path.is_empty() && paths.insert(path))
+        })
+}
+
 // The native core supplies the authoritative receipt, capabilities and media
 // descriptors. Compare against them directly instead of maintaining a second
 // schema for native projection semantics.
@@ -256,10 +276,7 @@ pub(super) fn check_receipt(
                 item["byteLength"] != d.output_byte_length.get()
                     || item["filename"]
                         != format!("r-derivative.{}.{}.png", d.index.get(), d.source_sha256)
-                    || item["locations"].as_array().is_none_or(Vec::is_empty)
-                    || (format == "markdown"
-                        && (item["location"] != item["filename"]
-                            || item["locations"] != serde_json::json!([item["filename"]])))
+                    || !valid_derived_locations(item, format)
             })
             || item["disposition"] != disposition
             || !(item["location"].is_null() || item["location"].is_string())
@@ -278,6 +295,15 @@ mod tests {
     use super::*;
     use serde::{Serialize, ser::SerializeSeq};
     use std::cell::Cell;
+    #[test]
+    fn repeated_office_payloads_can_occupy_distinct_package_locations() {
+        let item = serde_json::json!({
+            "filename": "r-plate.png", "location": null, "locations": ["Pictures/1.png", "Pictures/2.png"]
+        });
+        assert!(valid_derived_locations(&item, "odt"));
+        assert!(!valid_derived_locations(&item, "markdown"));
+    }
+
     #[test]
     fn accepts_docx_style_report_only_with_closed_writer_provenance() {
         use idmlflow_core::{ListAnalysis, ProjectionReceipt};

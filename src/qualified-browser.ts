@@ -29,10 +29,11 @@ type QualifiedBrowserRuntimeConfig = Omit<BrowserRuntimeConfig, 'hostPolicy'> & 
 
 /** Legacy entry point that checks the versioned reference profile. */
 export function createQualifiedBrowserRuntime(config: QualifiedBrowserRuntimeConfig) {
-  const { profile: supplied, ...rest } = config
-  const profile = { ...supplied }
+  const profile = { ...config.profile }
   validateRuntimeProfile(profile)
-  return createBrowserRuntime({ ...rest, hostPolicy: profile })
+  const { limits, assemblyLimits, budget, wasmAssetUrl, maxSharedBytes, loadPandocWasm, loadImageMagickWasm, imageConversionLimits } = config
+  return createBrowserRuntime({ hostPolicy: profile, limits, assemblyLimits, budget, wasmAssetUrl, maxSharedBytes,
+    loadPandocWasm, loadImageMagickWasm, imageConversionLimits })
 }
 
 /** Serialized IDML and Pandoc session with an optional lazy image Worker. */

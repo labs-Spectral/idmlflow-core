@@ -54,19 +54,22 @@ test('local image runtime verifies derived writer media, lazy ownership and canc
     }
     const local = async (url: string, signal?: AbortSignal) => new Uint8Array(await (await fetch(url, { signal })).arrayBuffer())
     let loads = 0, fail = false, block: (() => void) | undefined
-    const create = (maxSharedBytes?: number) => sdk.createQualifiedBrowserRuntime({
-      profile, budget, limits, maxSharedBytes, wasmAssetUrl: new URL('/wasm/idmlflow_bg.wasm', location.href),
-      loadPandocWasm: signal => local('/assets/pandoc/pandoc.wasm', signal),
-      loadImageMagickWasm: async signal => {
-        loads++
-        if (fail) throw Error('required local asset unavailable')
-        if (block) {
-          block()
-          await new Promise<void>((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }))
-        }
-        return local('/assets/images/magick.wasm', signal)
-      },
-    })
+    const create = (maxSharedBytes?: number) => {
+      const config: Parameters<typeof sdk.createQualifiedBrowserRuntime>[0] = {
+        profile, budget, limits, maxSharedBytes, wasmAssetUrl: new URL('/wasm/idmlflow_bg.wasm', location.href),
+        loadPandocWasm: signal => local('/assets/pandoc/pandoc.wasm', signal),
+        loadImageMagickWasm: async signal => {
+          loads++
+          if (fail) throw Error('required local asset unavailable')
+          if (block) {
+            block()
+            await new Promise<void>((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }))
+          }
+          return local('/assets/images/magick.wasm', signal)
+        },
+      }
+      return sdk.createQualifiedBrowserRuntime(Object.create(config))
+    }
     const files = inputs.map(f => ({ relativePath: f.name, file: new Blob([Uint8Array.from(f.bytes)]) }))
     const compatible = [{ relativePath: 'small.idml', file: new Blob([Uint8Array.from(small)]) }]
     const runtime = create()

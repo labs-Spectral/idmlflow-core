@@ -526,7 +526,12 @@ test('Node projection supplies each selected TIFF once and preserves original pl
         else if (media.filename && media.origin.kind === 'manifest') data.resources[media.origin.id] = encoded(out.files[media.filename])
       }
       const config = { budget, timeoutMs: 30000, pandocWasmPath: wasm }
+      const extraReceipt = structuredClone(data)
+      extraReceipt.projection.resources.find(r => r.derivation).derivation.extra = 1
+      const extraOrigin = structuredClone(data)
+      extraOrigin.projection.resources.find(r => r.derivation).origin.extra = 1
       for (const altered of [
+        extraReceipt, extraOrigin,
         { ...data, derivatives: { ...data.derivatives, 999: '' } },
         { ...data, derivatives: {} },
         { ...data, resources: { ...data.resources, [images[0].origin.id]: encoded(plate) } },
@@ -563,6 +568,10 @@ test('native CLI rejects altered image replies, derived provenance and mismatche
       const image = value?.receipt?.media.find(m => m.derivation)
       if (image && change === 'source') image.derivation.sourceSha256 = '0'.repeat(64)
       if (image && change === 'size') image.byteLength++
+      if (image && change === 'office-primary') image.location = 'word/media/other.png'
+      if (image && change === 'office-multiple') image.locations.push('word/media/other.png')
+      if (image && change === 'office-duplicate') { image.locations.push(image.location); image.location = null }
+      if (image && change === 'office-empty') { image.locations = ['']; image.location = '' }
       if (image && change === 'sidecar') value.files[image.filename] = 'AAAA'
       if (image && change === 'alias') {
         delete value.files[image.filename]
@@ -575,11 +584,36 @@ test('native CLI rejects altered image replies, derived provenance and mismatche
     await import(${JSON.stringify(realHelper)})
   `)
   for (const [change, error] of [['unknown', /unknown field/], ['source', /media provenance/],
-    ['size', /media provenance/], ['sidecar', /linked file digest/], ['alias', /linked file|media provenance/i]]) {
+    ['size', /media provenance/], ['sidecar', /linked file digest/], ['alias', /linked file|media provenance/i],
+    ...['office-primary', 'office-multiple', 'office-duplicate', 'office-empty'].map(mode => [mode, /media provenance/])]) {
     await writeFile(join(dir, 'change'), change)
-    const result = await run(dir, [...args(dir), '--image-wasm', join(root, 'assets/images/magick.wasm')], installed).done
+    const format = change.startsWith('office-') ? 'docx' : 'markdown'
+    const result = await run(dir, [...args(dir, format), '--image-wasm', join(root, 'assets/images/magick.wasm')], installed).done
     assert.notEqual(result.code, 0, change)
     assert.match(result.stderr, error)
     assert.deepEqual(await readdir(join(dir, 'out')), [])
+  }
+})
+
+test('image helper rejects extra fields on nested identities before opening the asset', async () => {
+  const { handleRequest } = await import('../../dist/node/collection.js')
+  const { runtimeProfiles } = await import('@spectral_labs/idmlflow')
+  const { createHash } = await import('node:crypto')
+  const source = await readFile(join(root, 'tests/fixtures/images/rgb.tif'))
+  const config = { pandocWasmPath: wasm, budget: runtimeProfiles.cli.pandoc, timeoutMs: 30000 }
+  const data = { id: { session: 1, slot: 0 }, generation: 1, modelHash: 'a'.repeat(64), profileHash: 'b'.repeat(64),
+    imageWasmPath: join(root, 'absent-codec-for-protocol-test.wasm'),
+    request: { index: 0, source: { part: 'Stories/Book.xml', nativeId: null, locator: { line: 1, column: 1, unit: 'unicodeScalar' } },
+      origin: { kind: 'manifest', id: 'plate' }, sourceMediaType: 'image/tiff', sourceSha256: createHash('sha256').update(source).digest('hex'),
+      sourceByteLength: source.length, width: 3, height: 2, orientation: 1, recipe: 'tiff-to-png-v1', sourceData: source.toString('base64') } }
+  const run = data => handleRequest({ kind: 'image', config, data }, new AbortController().signal, 3)
+  await assert.rejects(run(data), /ENOENT/)
+  for (const key of ['id', 'source', 'locator', 'manifest', 'package', 'embedded']) {
+    const malformed = structuredClone(data)
+    if (key === 'id') malformed.id.extra = true
+    else if (key === 'source') malformed.request.source.extra = true
+    else if (key === 'locator') malformed.request.source.locator.extra = true
+    else malformed.request.origin = { kind: key, id: key === 'embedded' ? 0 : 'plate', extra: true }
+    await assert.rejects(run(malformed), /^Error: Invalid native helper protocol$/, key)
   }
 })

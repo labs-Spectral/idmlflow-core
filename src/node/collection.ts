@@ -14,7 +14,7 @@ type ObjectMap = Record<string, unknown>
 function record(value: unknown): value is ObjectMap {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
-function fields(value: ObjectMap, keys: string[]) {
+function fields(value: object, keys: string[]) {
   return Object.keys(value).length === keys.length && keys.every((key) => Object.hasOwn(value, key))
 }
 function protocol(): never {
@@ -95,7 +95,8 @@ export async function handleRequest(
       const { id, generation, modelHash, profileHash, request: image, imageWasmPath } = data
       if (!isContract('PreparationId', id) || typeof generation !== 'number' || !positive(generation) ||
           typeof modelHash !== 'string' || typeof profileHash !== 'string' ||
-          !isContract('ImageConversionRequest', image) || image.sourceByteLength > budget.maxInputBytes ||
+          !isContract('ImageConversionRequest', image) || !fields(image.origin, ['kind', 'id']) ||
+          image.sourceByteLength > budget.maxInputBytes ||
           !positive(image.sourceByteLength) || typeof imageWasmPath !== 'string' || !isAbsolute(imageWasmPath) ||
           Object.keys(image).some(k => !['index', 'source', 'origin', 'sourceMediaType', 'sourceSha256', 'sourceByteLength',
             'width', 'height', 'orientation', 'iccSha256', 'iccByteLength', 'recipe', 'sourceData'].includes(k))) protocol()
@@ -126,7 +127,15 @@ export async function handleRequest(
     const derivatives = new Map<number, Uint8Array<ArrayBuffer>>()
     const encoded = data.derivatives
     if (encoded !== undefined && !record(encoded)) protocol()
-    const expected = new Set(projection.resources.flatMap(r => r.derivation ? [r.derivation.index] : []))
+    const expected = new Set<number>()
+    for (const { derivation, origin } of projection.resources) {
+      if (!derivation) continue
+      if (!origin || !fields(origin, ['kind', 'id']) || !fields(derivation, [
+        'index', 'recipe', 'sourceMediaType', 'sourceSha256', 'sourceByteLength', 'outputMediaType', 'outputSha256',
+        'outputByteLength', 'width', 'height', 'converter', 'converterVersion', 'assetSha256',
+      ])) protocol()
+      expected.add(derivation.index)
+    }
     if (expected.size !== Object.keys(encoded ?? {}).length || expected.size > budget.maxFiles) protocol()
     if (expected.size) {
       const originals = new Set(projection.resources.flatMap(r =>
