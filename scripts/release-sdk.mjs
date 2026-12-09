@@ -168,10 +168,8 @@ export async function reconcileRelease({ source, manifest, archive, directory, g
   const save = (phase = journal.phase) => { journal.phase = phase; record({ ...journal, observedAt: new Date(now()).toISOString() }) }
   save()
 
-  const shortPoll = [0, 1000, 2000, 4000, 8000]
-  const exactVersionPoll = [...shortPoll, ...Array(7).fill(15_000)]
-  async function waitFor(read, intervals = shortPoll) {
-    for (const interval of intervals) {
+  async function waitFor(read) {
+    for (const interval of [0, 1000, 2000, 4000, 8000]) {
       if (interval) await delay(interval)
       const result = await read()
       if (result !== null) return result
@@ -179,8 +177,24 @@ export async function reconcileRelease({ source, manifest, archive, directory, g
     return null
   }
 
+  async function waitForExactVersion(read) {
+    const start = now()
+    const deadline = 120_000
+    let elapsed = 0
+    for (const sample of [0, 1000, 3000, 7000, 15_000, 30_000, 45_000, 60_000, 75_000, 90_000, 105_000, 115_000, 119_000, deadline]) {
+      elapsed = Math.max(elapsed, now() - start)
+      if (sample < elapsed) continue
+      if (sample > elapsed) await delay(sample - elapsed)
+      elapsed = Math.max(sample, now() - start)
+      if (elapsed >= deadline) break
+      const observed = await read(deadline - elapsed)
+      if (observed !== null) return observed
+    }
+    return null
+  }
+
   let checkedBeforeMutation = false
-  async function mutateOnce(phase, write, read, intervals) {
+  async function mutateOnce(phase, write, read, observe = waitFor) {
     if (!checkedBeforeMutation) {
       await verifySource()
       checkedBeforeMutation = true
@@ -188,7 +202,7 @@ export async function reconcileRelease({ source, manifest, archive, directory, g
     save(phase)
     let failure
     try { await write() } catch (error) { failure = error }
-    const observed = await waitFor(read, intervals)
+    const observed = await observe(read)
     if (observed !== null) return observed
     throw failure ?? Error('Could not observe completion of ' + phase)
   }
@@ -244,8 +258,8 @@ export async function reconcileRelease({ source, manifest, archive, directory, g
   }
 
   let mirror = await readMirror()
-  function readVersion() {
-    return npm.version(source.version)
+  function readVersion(timeoutMs) {
+    return npm.version(source.version, timeoutMs)
   }
   function checkVersion(metadata) {
     require(metadata?.name === name && metadata.version === source.version &&
@@ -259,12 +273,12 @@ export async function reconcileRelease({ source, manifest, archive, directory, g
     const { latest, staging } = await readTags()
     const expected = latest === source.version || staging === source.version || mirror
     if (ownerBootstrap || expected) {
-      metadata = await waitFor(readVersion, expected ? exactVersionPoll : shortPoll)
+      metadata = await (expected ? waitForExactVersion : waitFor)(readVersion)
       require(metadata !== null, 'Expected existing public npm version is not visible')
     }
   }
   const existing = metadata !== null
-  if (!existing) metadata = await mutateOnce('npm-publish-requested', () => npm.publish(archive), readVersion, exactVersionPoll)
+  if (!existing) metadata = await mutateOnce('npm-publish-requested', () => npm.publish(archive), readVersion, waitForExactVersion)
   checkVersion(metadata)
   const tarball = canonicalTarball(metadata.dist.tarball, source.version)
   const downloaded = await npm.download(tarball, archivePin.bytes)

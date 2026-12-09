@@ -270,7 +270,7 @@ function delayedVersion(t, visibleAfter) {
     }
     return version(requested)
   }
-  return { ...f, reads }
+  return { ...f, reads, elapsed: () => elapsed }
 }
 
 for (const ackLost of [false, true]) {
@@ -288,7 +288,8 @@ test('stops exact-version polling after 120 seconds and recovers the same releas
   const f = delayedVersion(t, Infinity)
   f.state.ackLost = true
   await assert.rejects(sdk.reconcileRelease(f.options), /Acknowledgment lost/)
-  assert.equal(f.reads.at(-1), 120_000)
+  assert.equal(f.elapsed(), 120_000)
+  assert.ok(f.reads.at(-1) < 120_000)
   assert.deepEqual(f.seen, ['npm-public'])
   assert.equal(f.state.latest, '0.2.0')
   f.options.npm.version = async () => f.state.version
@@ -297,6 +298,26 @@ test('stops exact-version polling after 120 seconds and recovers the same releas
   assert.equal(f.seen.filter(operation => operation === 'npm-public').length, 1)
   assert.equal(evidence.npm.provenance.attempt, 1)
   assert.equal(evidence.tags.latest, '0.3.0')
+})
+
+test('slow exact-version reads use the remaining deadline and never cause a second npm write', async t => {
+  const f = delayedVersion(t, Infinity)
+  const read = f.options.npm.version
+  const budgets = []
+  f.options.npm.version = async (version, timeoutMs) => {
+    const result = await read(version)
+    if (f.seen.includes('npm-public')) {
+      budgets.push(timeoutMs)
+      await f.options.delay(timeoutMs === undefined ? 19_000 : Math.min(timeoutMs, 19_000))
+    }
+    return result
+  }
+  await assert.rejects(sdk.reconcileRelease(f.options), /completion of npm-publish-requested/)
+  assert.equal(f.elapsed(), 120_000)
+  assert.equal(budgets.at(-1), 120_000 - f.reads.at(-1))
+  assert.ok(budgets.at(-1) < 19_000)
+  assert.deepEqual(f.seen, ['npm-public'])
+  assert.equal(f.state.latest, '0.2.0')
 })
 
 test('missing provenance after an OIDC write remains an incomplete public staging result', async t => {

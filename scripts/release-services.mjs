@@ -30,10 +30,10 @@ function readJson(bytes, action) {
   catch { throw Error(action + ' returned invalid JSON') }
 }
 
-async function request(url, { operation, maximum = jsonLimit, init = {}, notFound = false, fetcher = fetch }) {
+async function request(url, { operation, maximum = jsonLimit, init = {}, notFound = false, fetcher = fetch, timeoutMs = requestTimeout }) {
   let response
   try {
-    response = await fetcher(url, { redirect: 'error', signal: AbortSignal.timeout(requestTimeout), ...init })
+    response = await fetcher(url, { redirect: 'error', signal: AbortSignal.timeout(Math.min(requestTimeout, timeoutMs)), ...init })
   } catch { throw Error(operation + ' network request failed') }
   if (response.status === 404 && notFound) {
     await response.body?.cancel()
@@ -179,8 +179,8 @@ export function createRegistry(name, env, fetcher = fetch) {
   const npmRead = (url, operation, options = {}) => request(url, { operation, fetcher, ...options, init: {
     headers: { 'cache-control': 'no-cache' }, cache: 'no-store',
   } })
-  const metadata = async (path, operation, notFound = false) => {
-    const data = await npmRead(registry + path, operation, { notFound })
+  const metadata = async (path, operation, notFound = false, timeoutMs) => {
+    const data = await npmRead(registry + path, operation, { notFound, timeoutMs })
     if (data === null) return null
     const record = readJson(data, operation)
     require(record && typeof record === 'object' && !Array.isArray(record), operation + ' returned an invalid object')
@@ -199,7 +199,7 @@ export function createRegistry(name, env, fetcher = fetch) {
     { action, env: cleanEnv, cwd: env.IDMLFLOW_NPM_WORK })
   }
   return {
-    version: version => metadata(escaped + '/' + version, 'Read exact npm version', true),
+    version: (version, timeoutMs) => metadata(escaped + '/' + version, 'Read exact npm version', true, timeoutMs),
     tags: () => metadata('-/package/' + escaped + '/dist-tags', 'Read public npm dist-tags'),
     download: (url, size) => npmRead(url, 'Download public registry tarball', { maximum: size }),
     provenance: async (version, source, archive) => {
