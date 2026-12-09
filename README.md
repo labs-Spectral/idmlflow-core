@@ -64,6 +64,15 @@ npm install --save-exact ./idmlflow-release/idmlflow-sdk-0.1.4.tgz
 
 A browser host passes selected files, a mapping profile, finite memory budgets and URLs for the two programs. The SDK returns document bytes with a receipt that describes the actual artifact and media dispositions. Check diagnostics and refusals when importing books with unsupported structures or resources. Full conversion parity has not been established.
 
+For a DOCX export, the SDK can give a mapped paragraph or character style its primary name in Word. For example, a publisher can bind the `epigraph` role to its reference document's `PressQuote` style and retain the template formatting.
+
+```js
+const artifact = await runtime.convert(files, mapping, { format: 'docx' }, {
+  referenceDoc: { filename: 'Press.docx', bytes: referenceBytes },
+  wordStyleNames: [{ family: 'paragraph', roles: ['epigraph'], name: 'Opening Quotation', referenceStyleId: 'PressQuote' }],
+})
+```
+
 Version 0.1.4 reports `idmlflow-docbook-v1` in `effectiveOptions.entrypoint` for DocBook conversion. This metadata identifies the option profile. The XML namespace, element names and option defaults retain their format meanings. See the [browser, Node and CLI API guide](docs/api.md).
 
 ## Test and package

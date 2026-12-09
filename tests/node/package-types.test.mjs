@@ -31,9 +31,15 @@ test('built SDK declarations work in a strict ESM consumer', async (t) => {
   }
   writeFileSync(join(consumer, 'package.json'), JSON.stringify({ type: 'module' }))
   writeFileSync(join(consumer, 'index.ts'), `
-import { projectDocument, type ProjectedArtifact } from ${JSON.stringify(pkg.name)}
+import { createBrowserRuntime, projectDocument, type ProjectedArtifact, type WordStyleName } from ${JSON.stringify(pkg.name)}
 import { createNodeIdmlWorkerFactory } from ${JSON.stringify(pkg.name + '/node')}
 
+declare const program: Parameters<typeof projectDocument>
+declare const runtime: ReturnType<typeof createBrowserRuntime>
+declare const selection: Parameters<typeof runtime.convert>
+const names: readonly WordStyleName[] = [{family:'paragraph',roles:['quote'],name:'Quotation',referenceStyleId:'House'}]
+projectDocument(program[0],program[1],{format:'docx'},program[3],program[4],{...program[5],wordStyleNames:names})
+runtime.convert(selection[0],selection[1],{format:'docx'},{wordStyleNames:names})
 declare const artifact: ProjectedArtifact
 const writer = artifact.receipt.options.writer
 const notes: string[] = writer.noteKinds

@@ -72,6 +72,26 @@ Pass a semantic mapping from source paragraph or character styles to editorial r
 
 DOCX places the native footnote marker in the first authored paragraph, including paragraphs wrapped by a role or identifier. The writer keeps later paragraphs and source tabs. Note paragraphs use Word’s Footnote Text unless their role matches a paragraph style in the supplied reference. That style retains its ID, formatting and links to other styles. Body paragraphs can use the same role independently. A note starting with an empty paragraph or structural block produces a writer diagnostic.
 
+### Word style names
+
+Both `projectDocument` and browser `runtime.convert` accept `wordStyleNames?: readonly WordStyleName[]` for DOCX. The SDK exports the entry type at the package root. Each entry supplies a `family` of `paragraph` or `character`, a nonempty ordered `roles` array, a primary `name`, and an optional exact `referenceStyleId`. Applications can save the returned bytes directly. The same mapping schema and role identifiers serve all output formats.
+
+| Family | Role | Default primary name in Word |
+| --- | --- | --- |
+| Paragraph | `first-paragraph` | First Paragraph |
+| Paragraph | `epigraph` | Epigraph |
+| Paragraph | `figure-caption` | Figure Caption |
+| Paragraph | `ordered-list-abc` | Ordered List ABC |
+| Character | `largecaps` | Large Capitals |
+
+An entry overrides exactly one family and case-sensitive ordered tuple. Other tuples use their technical `IDML-P-` or `IDML-C-` name. Inactive entries can be included in a reusable table without requiring or creating styles. List numbering comes from the mapped source list, independently of its Word style name.
+
+A `referenceStyleId` on an active tuple requires a supplied template with that ID and family. Otherwise the SDK looks for the conventional technical ID or an exact historical technical primary in the reference. It gives Pandoc the matched definition’s current primary so paragraphs and runs use its actual ID and preserve its formatting and links. A readable primary under a different ID requires an explicit binding. A reference-bound paragraph role can intentionally retain template formatting in a native note. The implicit stock first-paragraph binding alone leaves note paragraphs in Footnote Text.
+
+With the stock writer, mapped `first-paragraph` passages and automatic first paragraphs share `FirstParagraph`. Editing this style in Word affects both. With the stock template, the generated ID for this role changes from `IDML-P-first-paragraph` in 0.1.4 to `FirstParagraph` in 0.2.0. An unchanged stock helper in a customized template can also be shared. A customized helper requires explicit `referenceStyleId: 'FirstParagraph'` and its existing primary. For independent formatting, choose another name for the tuple and bind a separate reference definition if needed.
+
+Names retain their supplied spelling and must contain non-whitespace text legal in an XML attribute. The SDK compares an active primary with other primary names and comma-separated aliases across families using NFKC normalization, trimmed and collapsed whitespace, uppercase conversion and a final NFKC normalization. A name collision, ambiguous reference binding, duplicate style ID or tuple, wrong family, or missing required binding produces a diagnostic. The writer verifies the final primary, ID and paragraph or run use. The receipt records each resolved family, role tuple, primary name and style ID in `receipt.options.docx.styles`, and the policy identifier in `receipt.options.docx.policy`. The reference receipt hashes the original template bytes. Passing the option for another output format fails validation.
+
 The `@spectral_labs/idmlflow/contracts` export contains the Rust-derived engine types, options and request/result validation. `createIdmlClient` exposes individual engine operations, including inspection, Hub and DocBook transformations, style export, editing and release of document handles. An injected `PandocAstPort` can serve projections when it implements `exportAst`, `convertMathMl` and `dispose` for Pandoc 3.9 and JSON API `[1, 23, 1, 1]`.
 
 ## Node and CLI

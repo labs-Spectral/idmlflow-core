@@ -8,14 +8,26 @@ import { snapshotPandocAst, validateOwnedPandocAst } from './pandoc/validate.js'
 import { writerMimeTypes } from './pandoc/types.js'
 import type { RuntimeAccounting, RuntimeLease } from './runtime-accounting.js'
 import { fixedByteView } from './wasm/bytes.js'
-import { prepareWriterDocument, projectionFiles, sha256, verifyPackage, verifyReference, type ProjectedMedia } from './projection-files.js'
+import { prepareWriterDocument, projectionFiles, sha256, verifyPackage, verifyReference } from './projection-files.js'
 import { prepareDocxNotes, finalizeDocxNotes } from './docx/notes.js'
-import type { DocxReference } from './docx/styles.js'
+import { finalizeWordStyles, WordStylePlan, type DocxReference } from './docx/styles.js'
+import { captureWordStyleNames, type WordStyleName, type WordStyleReceipt } from './docx/style-names.js'
 import { editDocxPackage } from './docx/package.js'
 import capabilities from './pandoc/writer-policy.json' with { type: 'json' }
 import type WriterPolicy from './pandoc/writer-policy.json'
 
+export type ProjectedMedia = Omit<Output.ProjectionResource, 'bytes'> & {
+  originalPath: string | null
+  filename: string | null
+  byteLength: number
+  location: string | null
+  /** All package entries containing these verified bytes. A unique location is also available above. */
+  locations: string[]
+  disposition: 'linked' | 'embedded' | 'placeholder'
+}
+
 export interface ProjectionOptions {
+  wordStyleNames?: readonly WordStyleName[]
   budget: PandocAstBudget
   accounting?: RuntimeAccounting
   /** Internal handoff across the composed runtime’s final native release. */
@@ -28,7 +40,12 @@ type Receipt = Output.ProjectionReceipt & {
   media: ProjectedMedia[]
   artifact: { sha256: string; byteLength: number }
   writerStderr: string
-  options: { budget: PandocAstBudget; writer: typeof WriterPolicy[PandocAstFormat]; reference: { originalPath: string; filename: string; sha256: string } | null }
+  options: {
+    budget: PandocAstBudget
+    writer: typeof WriterPolicy[PandocAstFormat]
+    reference: { originalPath: string; filename: string; sha256: string } | null
+    docx?: WordStyleReceipt
+  }
   capabilities: Output.ProjectionCapability[]
 }
 export interface ProjectedArtifact {
@@ -98,12 +115,17 @@ async function qualifiedProjection(client: IdmlClient, mapped: MappedId, target:
   }
 }
 
-export async function projectDocument(client: IdmlClient, mapped: MappedId, target: ProjectionTarget, port: PandocAstPort,
+export function projectDocument(client: IdmlClient, mapped: MappedId, target: ProjectionTarget, port: PandocAstPort,
   resources: ResourceHost, options: ProjectionOptions): Promise<ProjectedArtifact> {
+  return projectWithCapturedStyles(client, mapped, target, port, resources, options)
+}
+
+export async function projectWithCapturedStyles(client: IdmlClient, mapped: MappedId, target: ProjectionTarget, port: PandocAstPort,
+  resources: ResourceHost, options: ProjectionOptions, captured?: ReadonlyMap<string, WordStyleName>): Promise<ProjectedArtifact> {
   const leases: ResponseLease[] = []
   try {
     return await writeProjection(target, port, resources, options, (budget, signal) =>
-      qualifiedProjection(client, mapped, target, port, budget, signal, lease => leases.push(lease), options.accounting))
+      qualifiedProjection(client, mapped, target, port, budget, signal, lease => leases.push(lease), options.accounting), captured)
   } finally {
     for (const lease of leases) lease.release()
   }
@@ -111,7 +133,7 @@ export async function projectDocument(client: IdmlClient, mapped: MappedId, targ
 
 // Both hosts finish native preparation before exporting this qualified projection.
 export async function writeProjection(target: ProjectionTarget, port: PandocAstPort, resources: ResourceHost, options: ProjectionOptions,
-  finish: (budget: PandocAstBudget, signal: AbortSignal) => Promise<Awaited<ReturnType<typeof qualifiedProjection>>>): Promise<ProjectedArtifact> {
+  finish: (budget: PandocAstBudget, signal: AbortSignal) => Promise<Awaited<ReturnType<typeof qualifiedProjection>>>, captured?: ReadonlyMap<string, WordStyleName>): Promise<ProjectedArtifact> {
   const format = target.format
   if (!format || !['markdown', 'docx', 'odt', 'epub'].includes(format) || format === 'ast') throw failure('unsupported_rule', 'pandoc.export', 'Select an editorial writer')
   const budget = Object.freeze(effectiveBudget(options.budget, port.budget && effectiveBudget(port.budget)))
@@ -124,6 +146,7 @@ export async function writeProjection(target: ProjectionTarget, port: PandocAstP
   let returned: RuntimeLease | undefined
   let handedOff = false
   try {
+    const wordNames = captured ?? captureWordStyleNames(options.wordStyleNames, format, budget, verification)
     const input = options.referenceDoc
     let docxReference: DocxReference | undefined
     let referenceDoc: PandocAstOptions['referenceDoc']
@@ -171,7 +194,8 @@ export async function writeProjection(target: ProjectionTarget, port: PandocAstP
     if (snapshot.bytes > remaining) throw failure('limit_exceeded', 'pandoc.export', 'Final AST and reference exceed input budget')
     const { files, paths, media } = await projectionFiles(projection.resources, resources, generation, format,
       remaining - snapshot.bytes, budget.maxFiles - (referenceDoc ? 1 : 0), signal, writerInput, accounting, verification)
-    const styles = prepareWriterDocument(snapshot.document, paths, format, format === 'markdown' ? writerInput : verification, docxReference?.paragraphs)
+    const wordStyles = format === 'docx' ? new WordStylePlan(wordNames, docxReference, verification) : undefined
+    const styles = prepareWriterDocument(snapshot.document, paths, format, format === 'markdown' ? writerInput : verification, wordStyles)
     const notes = format === 'docx' ? prepareDocxNotes(snapshot.document, verification, docxReference) : undefined
     if (format === 'odt' && styles.size && !referenceDoc) throw failure('unsupported_rule', 'pandoc.export', 'Named ODT styles require a matching reference document')
     for (const bytes of Object.values(files)) remaining -= bytes.length
@@ -201,13 +225,16 @@ export async function writeProjection(target: ProjectionTarget, port: PandocAstP
     writerInput?.release()
     verification?.grow('retained writer stderr', 2 * stderr.length)
     let bytes: Uint8Array<ArrayBuffer>
-    if (notes?.count) {
+    if (wordStyles) {
       const raw = accounting?.reserve({ 'owned DOCX writer result': length })
       try {
         const original = new Uint8Array(view)
         returned?.release()
         bytes = await editDocxPackage(original, budget, signal, accounting, publication,
-          parts => finalizeDocxNotes(parts, notes, verification))
+          async parts => {
+            if (notes?.count) await finalizeDocxNotes(parts, notes, verification)
+            await finalizeWordStyles(parts, wordStyles)
+          })
       } finally { raw?.release() }
     } else {
       publication?.grow('published artifact copy', length)
@@ -217,13 +244,13 @@ export async function writeProjection(target: ProjectionTarget, port: PandocAstP
     const finalLength = bytes.length
     if (utf8Length(stderr) > budget.maxOutputBytes - finalLength - sidecarBytes)
       throw failure('limit_exceeded', 'pandoc.export', 'Final writer output and stderr exceed budget')
-    await verifyPackage(bytes, format, media, styles, budget, signal, metadata, accounting, verification)
+    await verifyPackage(bytes, format, media, styles, budget, signal, metadata, accounting, verification, wordStyles)
     const artifact = { sha256: await sha256(bytes, accounting), byteLength: finalLength }
     signal.throwIfAborted()
     if (verification) measureJson(policy, { ...budget, maxInputBytes: budget.maxOutputBytes }, chargeSnapshot(verification)!)
     const receipt = {
       ...projection.receipt, runtime: { pandoc: runtimeVersion, engine: versions },
-      media, artifact, writerStderr: stderr, options: { budget, writer: structuredClone(policy), reference }, capabilities: projection.capabilities
+      media, artifact, writerStderr: stderr, options: { budget, writer: structuredClone(policy), reference, ...(wordStyles && { docx: wordStyles.receipt() }) }, capabilities: projection.capabilities
     }
     const envelope = { receipt, diagnostics }
     const metaBudget = { ...budget, maxInputBytes: budget.maxOutputBytes - finalLength - sidecarBytes }

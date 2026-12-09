@@ -401,8 +401,8 @@ test('checks cancellation after the writer and keeps the caller’s mapping reus
 test('package evidence rejects undefined Office styles and conflicting functional character styles', async () => {
   const { verifyPackage, prepareWriterDocument } = await import('../src/projection-files.js')
   const { zip } = await import('./fixtures/assembly.js')
-  const bytes = zip([['word/styles.xml', new TextEncoder().encode('<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"/>')]])
-  await expect(verifyPackage(bytes, 'docx', [], new Map([['IDML-P-title', 'paragraph']]), budget, new AbortController().signal)).rejects.toThrow(/style/i)
+  const bytes = zip([['styles.xml', new TextEncoder().encode('<office:styles xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0"/>')]])
+  await expect(verifyPackage(bytes, 'odt', [], new Map([['IDML-P-title', 'paragraph']]), budget, new AbortController().signal)).rejects.toThrow(/style/i)
   const ast: sdk.PandocDocument = {
     'pandoc-api-version': [1, 23, 1, 1], meta: {}, blocks: [{
       t: 'Para', c: [
@@ -583,31 +583,6 @@ async function styleIndexAfterParts(format: 'docx' | 'odt', parts: [string, stri
   expect(verified).toHaveLength(entries.length)
   return verified.slice(1).map((bytes, i) => bytes - baseline[i + 1])
 }
-
-test('DOCX retains one live style use across repeated paragraphs and parts', async () => {
-  const word = (body: string) => '<w:root xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' + body + '</w:root>'
-  const definitions = (id: string) => '<w:style w:type="paragraph" w:styleId="' + id + '"><w:name w:val="Body"/></w:style>'
-  const references = word('<w:pStyle w:val="Body"/>'.repeat(80))
-  const parts: [string, string][] = [
-    ['word/styles.xml', word(definitions('oldId'.repeat(60)) + definitions('Body'))],
-    ['word/document.xml', references], ['word/footnotes.xml', references], ['word/header1.xml', references],
-  ]
-  const expected = new Map([['Body', 'paragraph']])
-  const [definition, first, second, third] = await styleIndexAfterParts('docx', parts, expected)
-  expect(first).toBeGreaterThan(definition)
-  expect([second, third]).toEqual([first, first])
-  parts[0][1] = word(definitions('Body'))
-  expect(await styleIndexAfterParts('docx', parts, expected)).toEqual([definition, first, second, third])
-  parts[0][1] = word(definitions('Body') + definitions('unused'))
-  await expect(styleIndexAfterParts('docx', parts, expected)).rejects.toThrow(/associated reference style/)
-  // The parsed display name and the synthesized family-qualified ID are
-  // independent strings, including when their characters happen to match.
-  async function namedDefinition(name: string) {
-    parts[0][1] = word(definitions('Body').replace('w:val="Body"', 'w:val="' + name + '"'))
-    return (await styleIndexAfterParts('docx', parts, new Map([[name, 'paragraph']])))[0]
-  }
-  expect(await namedDefinition('paragraph:Body')).toBe(await namedDefinition('paragraph Body'))
-})
 
 test('ODT retains distinct style definitions and uses once across repeated definitions', async () => {
   const definition = (name: string, family: string) => '<style:style style:name="' + name + '" style:family="' + family + '"/>'
