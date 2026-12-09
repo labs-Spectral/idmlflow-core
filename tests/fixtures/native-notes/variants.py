@@ -44,13 +44,17 @@ with ZipFile(folder / "base.docx") as archive, ZipFile(folder / "house.docx", "w
             ET.fromstring(data)
         target.writestr(entry, data)
 
-for variant in ["alternate", "header"]:
+for variant in ["alternate", "default-family", "header"]:
     with ZipFile(folder / "house.docx") as archive, ZipFile(folder / (variant + ".docx"), "w") as target:
         for entry in archive.infolist():
             data = archive.read(entry)
-            if variant == "alternate" and entry.filename.endswith(".xml"):
+            if variant in ["alternate", "default-family"] and entry.filename.endswith(".xml"):
                 data = data.replace(b'"FootnoteText"', b'"HouseFootnoteBody"')
                 data = data.replace(b'"FootnoteReference"', b'"HouseFootnoteMarker"')
+            if variant == "default-family" and entry.filename == "word/styles.xml":
+                typed = b'<w:style w:type="paragraph" w:styleId="HouseFootnoteBody">'
+                assert typed in data
+                data = data.replace(typed, b'<w:style w:styleId="HouseFootnoteBody">')
             if variant == "header":
                 if entry.filename == "word/document.xml":
                     data = data.replace(b"<w:sectPr>", b'<w:sectPr><w:headerReference w:type="default" r:id="rId99"/>')

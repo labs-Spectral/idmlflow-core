@@ -29,8 +29,8 @@ test('saved native DOCX notes preserve real paragraphs, references, formatting a
       if (result) return result
     }
   }
-  for (const name of ['neutral', 'wrapped', 'shared', 'identifier', 'identified-role', 'reference', 'nested', 'alternate', 'header']) await t.test(name, async () => {
-    const identified = ['identifier', 'identified-role', 'nested', 'alternate'].includes(name), wrapped = ['wrapped', 'shared', 'identified-role', 'reference', 'header'].includes(name)
+  for (const name of ['neutral', 'wrapped', 'shared', 'identifier', 'identified-role', 'reference', 'nested', 'alternate', 'default-family', 'header']) await t.test(name, async () => {
+    const identified = ['identifier', 'identified-role', 'nested', 'alternate', 'default-family'].includes(name), wrapped = ['wrapped', 'shared', 'identified-role', 'reference', 'header'].includes(name)
     const bytes = await readFile(identified ? join(folder, 'derived.idml') : join(fixture, 'Archive-notes.idml'))
     if (!identified) assert.equal(sha256(bytes), '65df0d57aefba992ffd21186ee510d8e843f1f1938f687f86a1f2940bd8ae7c6')
     const opened = (await client.open({ bytes: new Uint8Array(bytes), manifest: [] })).value
@@ -43,7 +43,7 @@ test('saved native DOCX notes preserve real paragraphs, references, formatting a
         ...(name === 'neutral' ? [] : [rule('character', 'Appel de note', 'Neutral')]),
         rule('character', 'Annotation', 'Span', ['annotation']), rule('character', 'Stress', 'Emph'),
       ] })).value
-      const refName = ['alternate', 'header'].includes(name) ? name + '.docx' : 'house.docx'
+      const refName = ['alternate', 'default-family', 'header'].includes(name) ? name + '.docx' : 'house.docx'
       const referenceDoc = identified || name === 'reference' || name === 'header'
         ? { filename: refName, bytes: new Uint8Array(await readFile(join(folder, refName))) } : undefined
       client.toPandoc = async (...args) => {
@@ -70,10 +70,11 @@ test('saved native DOCX notes preserve real paragraphs, references, formatting a
       const facts = JSON.parse(execFileSync('python3', [join(fixture, 'inspect-notes.py'), path]))
       assert.deepEqual(facts.counts, [1, 2])
       assert.deepEqual(facts.markers, [[1], [1, 0]])
-      const nativeBody = name === 'alternate' ? 'HouseFootnoteBody' : 'FootnoteText'
-      const nativeMarker = name === 'alternate' ? 'HouseFootnoteMarker' : 'FootnoteReference'
+      const nativeBody = ['alternate', 'default-family'].includes(name) ? 'HouseFootnoteBody' : 'FootnoteText'
+      const nativeMarker = ['alternate', 'default-family'].includes(name) ? 'HouseFootnoteMarker' : 'FootnoteReference'
       assert.deepEqual(facts.markerStyles, Array(4).fill(nativeMarker))
       assert.deepEqual(facts.styles, Array(3).fill(referenceDoc && wrapped ? 'HouseNote' : nativeBody))
+      if (name === 'default-family') assert.equal(facts.nativeBodyType, 'paragraph')
       if (name === 'header') assert.deepEqual(facts.headerBookmarks, ['IdmlNote0'])
       assert.equal(facts.text[0][0], name === 'nested' ? ' \tHarbourentry.Indented.Map' : identified ? ' \tHarbourentry.Indented.' : ' \tHarbour entry.')
       assert.equal(facts.text[1][0], ' First bearing.')

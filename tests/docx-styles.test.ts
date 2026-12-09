@@ -6,6 +6,7 @@ import { createRuntimeBudget } from '../src/runtime-accounting.js'
 import { zip } from './fixtures/assembly.js'
 import { budget } from './fixtures/projection-book.js'
 import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 
 const enc = new TextEncoder()
 const p = 'paragraph', c = 'character'
@@ -24,11 +25,11 @@ function packageBytes(defs: string, uses = '<x:p><x:pPr><x:pStyle x:val="' + tec
 }
 const entry = (roles: string[], name: string, referenceStyleId?: string) => ({ family: p, roles, name, ...(referenceStyleId ? { referenceStyleId } : {}) })
 function run({ options = {}, reference, defs = definition(technical), effects, uses, roles = [['epigraph']], format = 'docx', observe, output }:
-  { options?: object; output?: Uint8Array; reference?: Uint8Array; defs?: string; effects?: string; uses?: string; roles?: string[][]; format?: 'docx' | 'markdown'; observe?: (ast: unknown, reference?: Uint8Array) => void } = {}) {
+  { options?: object; output?: Uint8Array; reference?: Uint8Array; defs?: string; effects?: string; uses?: string; roles?: string[][]; format?: 'docx' | 'markdown'; observe?: (ast: unknown, reference?: Uint8Array, filename?: string) => void } = {}) {
   const projection = { ast: { 'pandoc-api-version': [1, 23, 1, 1], meta: {}, blocks: roles.map(div) }, resources: [], capabilities: [], receipt: { paragraphs: [], target: { format, metadata: {} } } }
   const port = {
-    async exportAst(ast: unknown, _format: string, options: { referenceDoc?: { bytes: Uint8Array } }) {
-      observe?.(ast, options.referenceDoc?.bytes); return {
+    async exportAst(ast: unknown, _format: string, options: { referenceDoc?: { bytes: Uint8Array; filename: string } }) {
+      observe?.(ast, options.referenceDoc?.bytes, options.referenceDoc?.filename); return {
         bytes: output ?? packageBytes(defs, uses, effects), runtimeVersion: '3.9',
         mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', stderr: ''
       }
@@ -361,4 +362,21 @@ test('writer receives a typed copy for active defaulted paragraphs while the cal
   })).rejects.toMatchObject({ name: 'AbortError' })
   expect(reference).toEqual(original)
   expect(ledger.ownedBytes).toBe(0)
+})
+
+test('distinct active sets name each writer reference by its bytes and keep the original receipt identity', async () => {
+  const ids = [technical, 'IDML-P-aside']
+  const defs = ids.map(id => withoutType(definition(id))).join('')
+  const reference = packageBytes(defs)
+  const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex')
+  const filenames = new Set<string>()
+  for (const [index, role] of ['epigraph', 'aside'].entries()) {
+    const result = await run({ reference, defs, roles: [[role]], uses: '<x:p><x:pPr><x:pStyle x:val="' + ids[index] + '"/></x:pPr></x:p>',
+      observe: (_ast, bytes, filename) => {
+        expect(filename).toBe('ref-' + hash(bytes!) + '.docx')
+        filenames.add(filename!)
+      } })
+    expect(result.receipt.options.reference).toEqual({ originalPath: 'house.docx', filename: 'ref-' + hash(reference) + '.docx', sha256: hash(reference) })
+  }
+  expect(filenames.size).toBe(2)
 })

@@ -199,10 +199,12 @@ export async function writeProjection(target: ProjectionTarget, port: PandocAstP
     const styles = prepareWriterDocument(snapshot.document, paths, format, format === 'markdown' ? writerInput : verification, wordStyles)
     const notes = format === 'docx' ? prepareDocxNotes(snapshot.document, verification, docxReference) : undefined
     if (referenceDoc && docxReference && wordStyles && notes) {
-      const originalSize = referenceDoc.bytes.length
-      referenceDoc.bytes = await prepareWordReference(referenceDoc.bytes, docxReference, wordStyles,
+      const adapted = await prepareWordReference(referenceDoc.bytes, docxReference, wordStyles,
         notes.count ? notes.nativeParagraph : undefined, budget, signal, accounting, writerInput)
-      remaining += originalSize - referenceDoc.bytes.length
+      if (adapted !== referenceDoc.bytes) {
+        remaining += referenceDoc.bytes.length - adapted.length
+        referenceDoc = { filename: 'ref-' + await sha256(adapted, accounting) + '.docx', bytes: adapted }
+      }
     }
     if (format === 'odt' && styles.size && !referenceDoc) throw failure('unsupported_rule', 'pandoc.export', 'Named ODT styles require a matching reference document')
     for (const bytes of Object.values(files)) remaining -= bytes.length

@@ -43,6 +43,7 @@ with ZipFile(sys.argv[1]) as archive:
         facts["house"] = [value(house.find(W + prop)) for prop in ["name", "basedOn", "next", "link"]]
         facts["indent"] = value(house.find(W + "pPr/" + W + "ind"), "left")
         native = {value(s.find(W + "name")): s for s in styles}
+        facts["nativeBodyType"] = value(native["Footnote Text"], "type")
         facts["tab"] = value(native["Footnote Text"].find(".//" + W + "tab"), "pos")
         facts["markerColor"] = value(native["Footnote Reference"].find(".//" + W + "color"))
     facts["headerBookmarks"] = []
