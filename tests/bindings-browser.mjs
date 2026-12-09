@@ -25,9 +25,9 @@ let server
 try {
   await writeFile(join(dir, 'index.html'), '<script type="module" src="./probe.js"></script>')
   await writeFile(join(dir, 'probe.js'), `
-    import { collectAssembly, createIdmlClient, loadIdmlWasm } from '@labs-spectral/idmlflow'
-    import { isContract } from '@labs-spectral/idmlflow/contracts'
-    import { defaultIdmlWasmUrl } from '@labs-spectral/idmlflow/wasm-url'
+    import { collectAssembly, createIdmlClient, loadIdmlWasm } from '@spectral_labs/idmlflow'
+    import { isContract } from '@spectral_labs/idmlflow/contracts'
+    import { defaultIdmlWasmUrl } from '@spectral_labs/idmlflow/wasm-url'
     window.assemblyFixture = async (raw, limits) => {
       const source = await collectAssembly([{ relativePath: 'export.zip', file: new Blob([Uint8Array.from(raw)]) }], { limits })
       const client = createIdmlClient({ limits, wasmAssetUrl: defaultIdmlWasmUrl })

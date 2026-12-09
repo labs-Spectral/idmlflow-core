@@ -2,10 +2,16 @@
 import assert from 'node:assert/strict'
 import { readFile, writeFile } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
-import { createIdmlClient, projectDocument } from '@labs-spectral/idmlflow'
-import { createNodeIdmlWorkerFactory, createNodePandocAstPort } from '@labs-spectral/idmlflow/node'
+import { createIdmlClient, projectDocument } from '@spectral_labs/idmlflow'
+import { createNodeIdmlWorkerFactory, createNodePandocAstPort } from '@spectral_labs/idmlflow/node'
+import init, { RawEngine } from '@spectral_labs/idmlflow/wasm'
+import { defaultIdmlWasmUrl } from '@spectral_labs/idmlflow/wasm-url'
 
 const [asset, out] = process.argv.slice(2)
+const idmlWasm = new Uint8Array(await readFile(defaultIdmlWasmUrl))
+await init({ module_or_path: idmlWasm })
+new RawEngine().free()
+
 const { engine: limits, pandoc: budget, timeoutMs } = JSON.parse(await readFile('profile.json'))
 const bytes = new Uint8Array(await readFile('Book.idml')),
   reference = new Uint8Array(await readFile('house.docx'))
@@ -71,6 +77,7 @@ await writeFile(
       hostRssAfterDispose: process.memoryUsage.rss(),
       node: process.version,
       platform: process.platform,
+      idmlWasm: { bytes: idmlWasm.length, sha256: hash(idmlWasm) },
       input: hash(bytes),
       reference: hash(reference),
       mapping: hash(JSON.stringify(mapping)),

@@ -1,0 +1,59 @@
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
+
+const root = fileURLToPath(new URL('../../', import.meta.url))
+const require = createRequire(import.meta.url)
+
+test('built SDK declarations work in a strict ESM consumer', async (t) => {
+  const consumer = mkdtempSync(join(tmpdir(), 'idmlflow-package-types-'))
+  t.after(() => rmSync(consumer, { recursive: true, force: true }))
+  const metadata = join(root, 'package.json')
+  const pkg = JSON.parse(readFileSync(metadata, 'utf8'))
+  const modules = join(consumer, 'node_modules')
+  const installed = join(modules, pkg.name)
+
+  mkdirSync(join(installed, 'wasm'), { recursive: true })
+  copyFileSync(metadata, join(installed, 'package.json'))
+  cpSync(join(root, 'dist'), join(installed, 'dist'), { recursive: true })
+  for (const path of pkg.files.filter((path) => path.endsWith('.d.ts'))) {
+    copyFileSync(join(root, path), join(installed, path))
+  }
+  for (const name of [...Object.keys(pkg.dependencies), '@types/node']) {
+    const dest = join(modules, name)
+    mkdirSync(dirname(dest), { recursive: true })
+    symlinkSync(realpathSync(join(root, 'node_modules', name)), dest, 'junction')
+  }
+  writeFileSync(join(consumer, 'package.json'), JSON.stringify({ type: 'module' }))
+  writeFileSync(join(consumer, 'index.ts'), `
+import { projectDocument, type ProjectedArtifact } from ${JSON.stringify(pkg.name)}
+import { createNodeIdmlWorkerFactory } from ${JSON.stringify(pkg.name + '/node')}
+
+declare const artifact: ProjectedArtifact
+const writer = artifact.receipt.options.writer
+const notes: string[] = writer.noteKinds
+const namedCustomProperties: boolean = writer.metadata.namedCustomProperties
+const wrap: string | undefined = 'wrap' in writer ? writer.wrap : undefined
+// @ts-expect-error Named custom properties are recorded as a boolean.
+const invalid: string = writer.metadata.namedCustomProperties
+
+export { createNodeIdmlWorkerFactory, projectDocument, notes, namedCustomProperties, wrap }
+`)
+
+  for (const [resolution, module] of [['NodeNext', 'NodeNext'], ['Bundler', 'ESNext']]) {
+    await t.test(resolution, () => {
+      const result = spawnSync(process.execPath, [
+        require.resolve('typescript/bin/tsc'), '--noEmit', '--strict', '--skipLibCheck', 'false',
+        '--moduleResolution', resolution, '--module', module, '--target', 'ES2022',
+        '--lib', 'ES2022,DOM,DOM.Iterable', '--types', 'node', '--resolveJsonModule', 'index.ts',
+      ], { cwd: consumer, encoding: 'utf8' })
+      assert.ifError(result.error)
+      assert.equal(result.status, 0, result.stdout + result.stderr)
+    })
+  }
+})

@@ -83,15 +83,22 @@ test('checked binding directories require the current compiler inputs and all fo
 })
 
 test('delivery check binds package identity and each WASM member to the source', async () => {
-  const { checkPackagedSource } = await import('../scripts/check-delivery.mjs')
+  const { checkPackagedSource, sdkPackage } = await import('../scripts/check-delivery.mjs')
   const pkg = json('package.json')
   const assets = json('src/wasm/asset-manifest.json')
   const input = { path: 'README.md', sha256: hash('readme') }
-  const copy = { name: pkg.name, version: pkg.version, private: true, type: pkg.type,
-    license: pkg.license, engines: pkg.engines, exports: pkg.exports, dependencies: pkg.dependencies }
-  const verified = { source: { inputs: [input] }, package: copy, wasmBindgenVersion: assets.wasmBindgenVersion,
+  const copy = {
+    name: '@spectral_labs/idmlflow', version: '0.1.4', type: 'module', license: 'AGPL-3.0-only',
+    engines: { node: '>=22' }, exports: pkg.exports, dependencies: pkg.dependencies,
+    repository: { type: 'git', url: 'git+https://github.com/labs-Spectral/idmlflow-core.git' },
+    publishConfig: { access: 'public', registry: 'https://registry.npmjs.org/' },
+  }
+  const verified = { schemaVersion: 2, source: { inputs: [input] }, package: copy, wasmBindgenVersion: assets.wasmBindgenVersion,
     inventory: [{ ...input }, ...Object.entries(assets.files).map(([name, pin]) => ({ path: 'wasm/' + name, ...pin }))] }
   checkPackagedSource(verified, pkg, assets)
+  const unguarded = { ...pkg, private: false }
+  assert.throws(() => checkPackagedSource(verified, unguarded, assets), /source.*private/i)
+  assert.throws(() => sdkPackage(unguarded), /source.*private/i)
   for (const row of verified.inventory) {
     const changed = structuredClone(verified)
     changed.inventory.find(item => item.path === row.path).sha256 = hash('changed')
@@ -113,9 +120,15 @@ test('delivery check binds package identity and each WASM member to the source',
   const extra = structuredClone(verified)
   extra.inventory.push({ path: 'dist/unlisted.js', sha256: hash('surplus'), role: 'javascript' })
   assert.throws(() => checkPackagedSource(extra, pkg, assets), /unexpected SDK member/i)
-  const changed = structuredClone(verified)
-  changed.package.dependencies = {}
-  assert.throws(() => checkPackagedSource(changed, pkg, assets), /package/i)
+  for (const patch of [
+    { private: true },
+    { dependencies: {} },
+    { exports: { ...copy.exports, './wasm': copy.exports['./node'] } },
+    { repository: { ...copy.repository, url: 'git+https://github.com/other/repo.git' } },
+    { publishConfig: { ...copy.publishConfig, access: 'restricted' } },
+  ]) {
+    assert.throws(() => checkPackagedSource({ ...verified, package: { ...copy, ...patch } }, pkg, assets), /package metadata/i)
+  }
 })
 
 test('delivery checker dispatches through a preserved file symlink', t => {

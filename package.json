@@ -1,11 +1,19 @@
 {
-  "name": "@labs-spectral/idmlflow",
+  "name": "@spectral_labs/idmlflow",
   "version": "0.1.4",
   "private": true,
   "type": "module",
   "packageManager": "pnpm@10.33.0",
   "engines": {
     "node": ">=22"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/labs-Spectral/idmlflow-core.git"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
   },
   "exports": {
     ".": {
@@ -19,6 +27,10 @@
     "./wasm-url": {
       "types": "./dist/wasm/url.d.ts",
       "import": "./dist/wasm/url.js"
+    },
+    "./wasm": {
+      "types": "./wasm/idmlflow.d.ts",
+      "import": "./wasm/idmlflow.js"
     },
     "./worker": {
       "types": "./dist/worker/runtime.d.ts",

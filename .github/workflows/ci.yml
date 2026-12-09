@@ -64,7 +64,7 @@ jobs:
             ~/.cargo/registry/cache
           key: cargo-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust/rust-toolchain.toml') }}
       - run: python3 tests/ci-policy.py
-      - run: node --test tests/ci-chromium.test.mjs tests/data-tables.test.mjs
+      - run: node --test tests/ci-chromium.test.mjs tests/data-tables.test.mjs tests/release-sdk.test.mjs
       - run: node scripts/cargo.mjs test --workspace --exclude idmlflow-cli --locked
       - run: node scripts/cargo.mjs check --locked -p idmlflow-core --target wasm32-unknown-unknown
 
@@ -171,16 +171,16 @@ jobs:
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm test:e2e:ci --reporter=line,./scripts/ci-chromium.mjs
       - run: pnpm test:consumers "$MANIFEST" "$ARCHIVE" "$RUNNER_TEMP/consumer-reports"
-      - name: Retain the verified SDK for a manual run
-        if: github.event_name == 'workflow_dispatch'
+      - name: Retain the verified SDK for release and manual download
+        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main' && github.ref_protected)
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
-          name: verified-sdk
+          name: verified-sdk-${{ github.run_attempt }}
           path: |
             ${{ env.MANIFEST }}
             ${{ env.ARCHIVE }}
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 14
 
   required:
     name: Required checks

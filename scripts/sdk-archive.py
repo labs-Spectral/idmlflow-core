@@ -1,5 +1,6 @@
 """Deterministic regular-file SDK tarballs, verified from one immutable byte snapshot."""
 import argparse
+import base64
 import gzip
 import hashlib
 import io
@@ -24,6 +25,28 @@ REQUIRED = {
 }
 VERSION = r"[0-9]+\.[0-9]+\.[0-9]+"
 DIGEST = r"[0-9a-f]{64}"
+NPM_NAME = "@spectral_labs/idmlflow"
+NPM_REGISTRY = "https://registry.npmjs.org/"
+NPM_REPOSITORY = {"type": "git", "url": "git+https://github.com/labs-Spectral/idmlflow-core.git"}
+NPM_DEPENDENCIES = {
+    "@bjorn3/browser_wasi_shim": "0.3.0",
+    "@cfworker/json-schema": "4.1.1",
+    "@zip.js/zip.js": "2.25.1",
+    "parse5": "7.3.0",
+    "saxes": "6.0.0",
+}
+EXPORT_STEMS = {
+    ".": "./dist/index",
+    "./contracts": "./dist/generated/contracts",
+    "./wasm-url": "./dist/wasm/url",
+    "./worker": "./dist/worker/runtime",
+    "./pandoc": "./dist/pandoc/port",
+    "./node": "./dist/node/index",
+}
+NPM_EXPORTS = {
+    key: {"types": stem + ".d.ts", "import": stem + ".js"}
+    for key, stem in {**EXPORT_STEMS, "./wasm": "./wasm/idmlflow"}.items()
+}
 # Release-specific notice pins, independent of the manifest being verified.
 # Each dependency entry is also bound by its complete relative path and digest.
 NOTICE_FILES = {
@@ -102,18 +125,31 @@ def role(path):
 
 def package_contract(data, meta):
     pkg = json.loads(data, object_pairs_hook=unique)
-    require(pkg.get("name") == "@labs-spectral/idmlflow" and pkg.get("version") == meta["sdkVersion"],
+    modern = meta["schemaVersion"] == 2
+    name = NPM_NAME if modern else "@labs-spectral/idmlflow"
+    require(isinstance(pkg, dict) and pkg.get("name") == name and pkg.get("version") == meta["sdkVersion"],
             "unexpected SDK package identity")
     require(pkg.get("license") == "AGPL-3.0-only", "unexpected public SDK package license")
     exports = pkg.get("exports", {})
-    required = {".", "./contracts", "./wasm-url", "./worker", "./pandoc", "./node"}
-    require(required <= exports.keys(), "missing required SDK export")
+    if modern:
+        require(pkg.keys() == {"name", "version", "type", "license", "engines", "repository",
+                              "publishConfig", "exports", "dependencies"}, "unexpected public SDK package fields")
+        require(pkg["type"] == "module" and pkg["engines"] == {"node": ">=22"},
+                "unexpected public SDK module or host contract")
+        require(pkg["repository"] == NPM_REPOSITORY, "unexpected public SDK repository")
+        require(pkg["publishConfig"] == {"access": "public", "registry": NPM_REGISTRY},
+                "unexpected public SDK publishConfig")
+        require(pkg["dependencies"] == NPM_DEPENDENCIES, "unexpected public SDK dependencies")
+        require(exports == NPM_EXPORTS, "unexpected public SDK exports")
+    else:
+        require(EXPORT_STEMS.keys() <= exports.keys(), "missing required SDK export")
     paths = {row["path"] for row in meta["inventory"]}
-    for entry in exports.values():
+    for name, entry in exports.items():
         require(isinstance(entry, dict) and entry.keys() == {"import", "types"}, "invalid export contract")
+        directory = "./wasm/" if modern and name == "./wasm" else "./dist/"
         for key, extension in (("import", ".js"), ("types", ".d.ts")):
             path = entry[key]
-            require(isinstance(path, str) and path.startswith("./dist/") and path.endswith(extension)
+            require(isinstance(path, str) and path.startswith(directory) and path.endswith(extension)
                     and path.removeprefix("./") in paths, "missing declared SDK export member")
     for key in ("dependencies", "optionalDependencies", "peerDependencies"):
         for name, pin in pkg.get(key, {}).items():
@@ -151,9 +187,33 @@ def pack(root, target):
     return entries
 
 
+def publication_contract(meta, published):
+    arc = meta["archive"]
+    modern = meta["schemaVersion"] == 2
+    candidate = not published and meta["channel"] == "unpublished"
+    if not candidate:
+        release_channel = "npm+github-release" if modern else "github-release"
+        require(meta["channel"] == release_channel and type(arc["assetId"]) is int and arc["assetId"] > 0,
+                "missing published release asset")
+    else:
+        require(arc["assetId"] is None, "unpublished candidate must not identify a release asset")
+    if modern:
+        require(arc.keys() == {"name", "assetId", "bytes", "sha256", "integrity"}
+                and isinstance(arc["integrity"], str), "invalid archive integrity pin")
+        if candidate:
+            require("npm" in meta and meta["npm"] is None, "unpublished candidate must have null npm observations")
+        else:
+            require(arc["assetId"] <= 2**53 - 1, "invalid published release asset ID")
+            require(meta.get("npm") == {"registry": NPM_REGISTRY, "name": NPM_NAME,
+                                      "version": meta["sdkVersion"], "integrity": arc["integrity"]},
+                    "missing or inconsistent npm observations")
+
+
 def positions(meta, published):
-    require(meta.get("schemaVersion") == 1 and all(re.fullmatch(VERSION, meta[k]) for k in
-            ("sdkVersion", "engineVersion", "wasmBindgenVersion")), "invalid versions")
+    schema = meta.get("schemaVersion")
+    require(type(schema) is int and schema in (1, 2) and all(
+            isinstance(meta.get(key), str) and re.fullmatch(VERSION, meta[key])
+            for key in ("sdkVersion", "engineVersion", "wasmBindgenVersion")), "invalid versions")
     require(meta["wasmBindgenVersion"] == "0.2.108", "unsupported binding generator version")
     version = meta["engineVersion"]
     require(version == "0.1.4", "unsupported SDK release")
@@ -166,7 +226,7 @@ def positions(meta, published):
     require(isinstance(inputs, list) and 0 < len(inputs) <= 4096, "missing build source inventory")
     for row in inputs:
         require(isinstance(row, dict) and row.keys() == {"path", "sha256"}, "invalid source inventory row")
-        if row["path"] not in SOURCE_ONLY:
+        if row["path"] not in SOURCE_ONLY and (schema != 2 or row["path"] != ".github/workflows/publish.yml"):
             safe_name(row["path"])
         require(re.fullmatch(DIGEST, row["sha256"]), "invalid source digest")
     require([r["path"] for r in inputs] == sorted({r["path"] for r in inputs}), "unordered build sources")
@@ -176,11 +236,7 @@ def positions(meta, published):
     require(arc["name"] == f'idmlflow-sdk-{meta["engineVersion"]}.tgz' and
             type(arc["bytes"]) is int and 0 < arc["bytes"] <= MAX_ARCHIVE and re.fullmatch(DIGEST, arc["sha256"]),
             "invalid archive pin")
-    if published or meta["channel"] != "unpublished":
-        require(meta["channel"] == "github-release" and type(arc["assetId"]) is int and arc["assetId"] > 0,
-                "missing published release asset")
-    else:
-        require(arc["assetId"] is None, "unpublished candidate must not identify a release asset")
+    publication_contract(meta, published)
     entries = meta["inventory"]
     require(isinstance(entries, list) and 0 < len(entries) <= 2048, "invalid inventory")
     expected = {}
@@ -231,6 +287,9 @@ def verify(args):
     pin = meta["archive"]
     data = captured_file(args.archive, pin["bytes"])
     require(len(data) == pin["bytes"] and hash_bytes(data) == pin["sha256"], "archive digest differs")
+    if meta["schemaVersion"] == 2:
+        integrity = "sha512-" + base64.b64encode(hashlib.sha512(data).digest()).decode("ascii")
+        require(pin["integrity"] == integrity, "archive integrity differs")
     # Bound decompression to regular payload + per-entry header/padding + final tar block.
     bound = sum(r["bytes"] + 1024 for r in expected.values()) + 10240
     with gzip.GzipFile(fileobj=io.BytesIO(data)) as gz:
@@ -284,7 +343,8 @@ def verify(args):
         args.pair.mkdir(mode=0o700)
         (args.pair / pin["name"]).write_bytes(data)
         (args.pair / (pin["name"][:-4] + ".json")).write_bytes(metadata)
-    result = dict(archive=pin, verifiedMembers=len(members), source=meta["source"], inventory=meta["inventory"],
+    result = dict(schemaVersion=meta["schemaVersion"], channel=meta["channel"], archive=pin,
+                verifiedMembers=len(members), source=meta["source"], inventory=meta["inventory"],
                 package=json.loads(members["package.json"]), wasmBindgenVersion=meta["wasmBindgenVersion"])
     if args.metadata:
         result["metadata"] = {name: json.loads(raw, object_pairs_hook=unique) for name, raw in members.items()

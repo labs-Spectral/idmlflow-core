@@ -7,6 +7,9 @@ import { createHash } from 'node:crypto'
 import { gzipSync, gunzipSync } from 'node:zlib'
 
 const sha = (bytes: Buffer | string) => createHash('sha256').update(bytes).digest('hex')
+const sri = (bytes: Buffer | string) => 'sha512-' + createHash('sha512').update(bytes).digest('base64')
+const publicName = '@spectral_labs/idmlflow'
+const registry = 'https://registry.npmjs.org/'
 const cli = (args: string[]) =>
   execFileSync(process.execPath, ['scripts/verify-sdk.mjs', ...args], { stdio: 'pipe' })
 const notices = mkdtempSync(join(tmpdir(), 'sdk-notices-'))
@@ -23,7 +26,10 @@ beforeAll(async () => {
 }, 60_000)
 afterAll(() => rmSync(notices, { recursive: true, force: true }))
 
-function fixture(brokenExport = false, license = 'AGPL-3.0-only') {
+function fixture({
+  brokenExport = false, license = 'AGPL-3.0-only', schema = 1, changes = {},
+  exportChanges = {}, extraPath = '',
+} = {}) {
   const root = mkdtempSync(join(tmpdir(), 'sdk-check-'))
   const manifest = join(root, 'idmlflow-sdk-0.1.4.json'),
     archive = join(root, 'idmlflow-sdk-0.1.4.tgz')
@@ -43,7 +49,7 @@ function fixture(brokenExport = false, license = 'AGPL-3.0-only') {
     ]),
   )
   if (brokenExport) exports['./node'].types = './dist/missing-node.d.ts'
-  const deps = {
+  const legacy = {
     name: '@labs-spectral/idmlflow',
     version: '0.1.4',
     type: 'module',
@@ -52,6 +58,21 @@ function fixture(brokenExport = false, license = 'AGPL-3.0-only') {
     engines: { node: '>=22' },
     dependencies: {},
     exports,
+  }
+  const deps = schema === 1 ? legacy : {
+    name: publicName,
+    version: '0.1.4',
+    type: 'module',
+    license,
+    engines: { node: '>=22' },
+    repository: { type: 'git', url: 'git+https://github.com/labs-Spectral/idmlflow-core.git' },
+    publishConfig: { access: 'public', registry },
+    exports: { ...exports, './wasm': { types: './wasm/idmlflow.d.ts', import: './wasm/idmlflow.js' }, ...exportChanges },
+    dependencies: {
+      '@bjorn3/browser_wasi_shim': '0.3.0', '@cfworker/json-schema': '4.1.1', '@zip.js/zip.js': '2.25.1',
+      parse5: '7.3.0', saxes: '6.0.0',
+    },
+    ...changes,
   }
   const files: Record<string, [string, string]> = {
     'package.json': ['package', JSON.stringify(deps)],
@@ -85,9 +106,24 @@ function fixture(brokenExport = false, license = 'AGPL-3.0-only') {
   }
   const inventory: { path: string; role: string; bytes: number; sha256: string }[] =
     JSON.parse(execFileSync('python3', ['scripts/sdk-archive.py', 'pack', pkg, archive], { encoding: 'utf8' }))
-  const contents = readFileSync(archive)
+  if (extraPath) {
+    // Add an otherwise valid-looking member without asking the packer's path policy to admit it.
+    const extra = join(root, 'extra.tgz')
+    execFileSync('python3', ['-c', `
+import io, sys, tarfile
+with tarfile.open(sys.argv[1]) as source, tarfile.open(sys.argv[2], 'w:gz', format=tarfile.USTAR_FORMAT) as target:
+    for member in source:
+        target.addfile(member, source.extractfile(member))
+    member = tarfile.TarInfo('package/' + sys.argv[3])
+    member.size = len(b'export {}')
+    target.addfile(member, io.BytesIO(b'export {}'))
+`, archive, extra, extraPath])
+    writeFileSync(archive, readFileSync(extra))
+    inventory.push({ path: extraPath, bytes: 9, sha256: sha('export {}'), role: 'javascript' })
+  }
+  const bytes = readFileSync(archive)
   const meta = {
-    schemaVersion: 1,
+    schemaVersion: schema,
     sdkVersion: '0.1.4',
     engineVersion: '0.1.4',
     wasmBindgenVersion: '0.2.108',
@@ -97,13 +133,25 @@ function fixture(brokenExport = false, license = 'AGPL-3.0-only') {
       sha256: sha(JSON.stringify([{ path: 'src/index.ts', sha256: sha('source') }])),
     },
     channel: 'unpublished',
-    archive: { name: 'idmlflow-sdk-0.1.4.tgz', assetId: null, bytes: contents.length, sha256: sha(contents) },
+    archive: { name: 'idmlflow-sdk-0.1.4.tgz', assetId: null, bytes: bytes.length, sha256: sha(bytes),
+      ...(schema === 2 ? { integrity: sri(bytes) } : {}) },
+    ...(schema === 2 ? { npm: null } : {}),
     inventory,
     textSnapshot: inventory.map((f) => f.path).filter((p) => p !== 'wasm/idmlflow_bg.wasm').sort(),
     binary: 'wasm/idmlflow_bg.wasm',
   }
   writeFileSync(manifest, JSON.stringify(meta))
   return { root, archive, manifest, meta, pkg, args: [manifest, archive] }
+}
+
+function published(f: ReturnType<typeof fixture>, assetId = 42) {
+  const modern = f.meta.schemaVersion === 2
+  return {
+    ...f.meta,
+    channel: modern ? 'npm+github-release' : 'github-release',
+    archive: { ...f.meta.archive, assetId },
+    ...(modern ? { npm: { registry, name: publicName, version: '0.1.4', integrity: f.meta.archive.integrity } } : {}),
+  }
 }
 
 describe('SDK archive and existing cache', () => {
@@ -142,16 +190,21 @@ describe('SDK archive and existing cache', () => {
       rmSync(f.root, { recursive: true, force: true })
     }
   })
-  test('verified_release_extracts_reproducible_text_and_a_separate_host_binary', () => {
-    const f = fixture()
+  test.each([1, 2])('schema %i extracts full, binary and reproducible text deliveries', (schema) => {
+    const f = fixture({ schema })
     try {
       const text = join(f.root, 'vendor'),
         assets = join(f.root, 'public')
       cli([...f.args, '--snapshot', text])
       cli([...f.args, '--binary', assets])
+      const full = join(f.root, 'full')
+      const verified = JSON.parse(cli([...f.args, '--full', full]).toString())
+      expect(verified.package.name).toBe(schema === 1 ? '@labs-spectral/idmlflow' : publicName)
+      expect(verified).toMatchObject({ schemaVersion: schema, channel: 'unpublished' })
       expect(readFileSync(join(text, 'wasm/idmlflow.js'), 'utf8')).toBe('export {}')
       expect(() => readFileSync(join(text, 'wasm/idmlflow_bg.wasm'))).toThrow()
       expect(readFileSync(join(assets, 'idmlflow_bg.wasm'), 'utf8')).toBe('binary')
+      expect(readFileSync(join(full, 'wasm/idmlflow_bg.wasm'))).toEqual(readFileSync(join(assets, 'idmlflow_bg.wasm')))
       const repeat = join(f.root, 'repeat')
       cli([...f.args, '--snapshot', repeat])
       for (const member of f.meta.textSnapshot)
@@ -162,15 +215,99 @@ describe('SDK archive and existing cache', () => {
   })
 })
 
-test('requires matching release inventory and rechecks an acquired cached archive', async () => {
+test('schema-2 archives and legacy archives cannot exchange schema or release channel', () => {
+  const legacy = fixture()
+  const modern = fixture({ schema: 2 })
+  try {
+    writeFileSync(modern.manifest, JSON.stringify({ ...modern.meta, schemaVersion: 1 }))
+    expect(() => cli(modern.args)).toThrow(/SDK package identity/)
+    const record = { ...legacy.meta, schemaVersion: 2, npm: null,
+      archive: { ...legacy.meta.archive, integrity: sri(readFileSync(legacy.archive)) } }
+    writeFileSync(legacy.manifest, JSON.stringify(record))
+    expect(() => cli(legacy.args)).toThrow(/SDK package identity/)
+    writeFileSync(modern.manifest, JSON.stringify({ ...published(modern), channel: 'github-release' }))
+    expect(() => cli([...modern.args, '--published'])).toThrow(/published release asset/)
+  } finally {
+    for (const { root } of [legacy, modern]) rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test.each([
+  ['private package', { private: true }, /public SDK package fields/],
+  ['different repository', { repository: { type: 'git', url: 'git+https://github.com/other/idmlflow-core.git' } }, /public SDK repository/],
+  ['restricted access', { publishConfig: { access: 'restricted', registry } }, /publishConfig/],
+  ['different registry', { publishConfig: { access: 'public', registry: 'https://registry.invalid/' } }, /publishConfig/],
+  ['extra publication settings', { publishConfig: { access: 'public', registry, tag: 'latest' } }, /publishConfig/],
+] as const)('rejects a validly repacked schema-2 archive with %s', (_, changes, diagnostic) => {
+  const f = fixture({ schema: 2, changes })
+  try { expect(() => cli(f.args)).toThrow(diagnostic) }
+  finally { rmSync(f.root, { recursive: true, force: true }) }
+})
+
+test.each([
+  { './wasm': { types: './wasm/idmlflow_bg.wasm.d.ts', import: './wasm/idmlflow.js' } },
+  { './wasm': { types: './wasm/idmlflow.d.ts', import: './dist/index.js' } },
+  { './node': { types: './wasm/idmlflow.d.ts', import: './wasm/idmlflow.js' } },
+])('rejects a public export pointing at the wrong required member (%j)', (exportChanges) => {
+  const f = fixture({ schema: 2, exportChanges })
+  try { expect(() => cli(f.args)).toThrow(/public SDK exports/) }
+  finally { rmSync(f.root, { recursive: true, force: true }) }
+})
+
+test('rejects unrelated JavaScript outside dist even in a consistently pinned public archive', () => {
+  const f = fixture({ schema: 2, extraPath: 'wasm/other.js' })
+  try { expect(() => cli(f.args)).toThrow(/unexpected package path: wasm\/other.js/) }
+  finally { rmSync(f.root, { recursive: true, force: true }) }
+})
+
+test('requires canonical SRI of the same archive bytes and npm receipt on a published manifest', () => {
+  const f = fixture({ schema: 2 })
+  try {
+    expect(() => cli([...f.args, '--published'])).toThrow(/published release asset/)
+    const release = published(f)
+    const verifyRecord = (record: object, diagnostic: RegExp) => {
+      const data = JSON.stringify(record)
+      writeFileSync(f.manifest, data)
+      const target = join(f.root, 'unverified')
+      expect(() => cli([...f.args, '--published', '--manifest-sha256', sha(data), '--full', target]))
+        .toThrow(diagnostic)
+      expect(() => readFileSync(join(target, 'package.json'))).toThrow(/ENOENT/)
+    }
+    verifyRecord(published(f, 0), /published release asset/)
+    verifyRecord({ ...release, npm: undefined }, /npm observations/)
+    verifyRecord({ ...release, npm: { ...release.npm, version: '0.1.3' } }, /npm observations/)
+    verifyRecord({ ...release, npm: { ...release.npm, integrity: sri('unrelated') } }, /npm observations/)
+    const integrity = sri('different bytes')
+    verifyRecord({ ...release, npm: { ...release.npm, integrity }, archive: { ...release.archive, integrity } },
+      /archive integrity differs/)
+    writeFileSync(f.manifest, JSON.stringify(release))
+    expect(JSON.parse(cli([...f.args, '--published']).toString()).channel).toBe('npm+github-release')
+  } finally { rmSync(f.root, { recursive: true, force: true }) }
+})
+
+test.each([1, 2])('schema %i admits the publication workflow as a source input only when publishable', (schema) => {
+  const f = fixture({ schema })
+  try {
+    const putSource = (path: string) => {
+      const inputs = [{ path, sha256: sha('source') }]
+      writeFileSync(f.manifest, JSON.stringify({ ...f.meta,
+        source: { ...f.meta.source, inputs, sha256: sha(JSON.stringify(inputs)) } }))
+    }
+    putSource('.github/workflows/publish.yml')
+    if (schema === 2) expect(() => cli(f.args)).not.toThrow()
+    else expect(() => cli(f.args)).toThrow(/invalid SDK path component/)
+    putSource('.github/workflows/publish-preview.yml')
+    expect(() => cli(f.args)).toThrow(/invalid SDK path component/)
+  } finally { rmSync(f.root, { recursive: true, force: true }) }
+})
+
+test.each([1, 2])('schema %i acquires a pinned release and rechecks the shared cache', async (schema) => {
   const script = '../scripts/verify-sdk.mjs'
   const { acquireSdk } = await import(new URL(script, import.meta.url).href)
-  const f = fixture()
+  const f = fixture({ schema })
   const directories: string[] = []
   try {
-    const manifestData = Buffer.from(
-      JSON.stringify({ ...f.meta, channel: 'github-release', archive: { ...f.meta.archive, assetId: 42 } }),
-    )
+    const manifestData = Buffer.from(JSON.stringify(published(f)))
     const manifestAsset = {
       id: 41,
       name: 'idmlflow-sdk-0.1.4.json',
@@ -195,6 +332,10 @@ test('requires matching release inventory and rechecks an acquired cached archiv
     await expect(
       acquireSdk({ ...config, release: async () => ({ ...release, assets: [manifestAsset] }) }),
     ).rejects.toThrow(/asset/)
+    await expect(acquireSdk({ ...config, manifestSha256: sha('another manifest') })).rejects.toThrow(/digest/)
+    await expect(acquireSdk({ ...config, release: async () => ({
+      ...release, assets: [manifestAsset, { ...archiveAsset, id: 43 }],
+    }) })).rejects.toThrow(/asset and manifest disagree/)
     const acquired = await acquireSdk(config)
     directories.push(acquired.directory)
     const first = loads
@@ -266,7 +407,7 @@ path.write_bytes(gzip.compress(gzip.decompress(path.read_bytes())[:end+1024],mti
 )
 
 test('refuses an SDK whose declared public entry lacks its installed types', () => {
-  const f = fixture(true)
+  const f = fixture({ brokenExport: true })
   try {
     expect(() => cli(f.args)).toThrow(/export/)
   } finally {
@@ -480,6 +621,28 @@ test('accepts the named UTF-8 source fixture and rejects hidden or traversing ar
   } finally { rmSync(f.root, { recursive: true, force: true }) }
 })
 
+test('rejects an actual archive containing the schema 2 source-only release workflow', () => {
+  const f = fixture({ schema: 2 })
+  try {
+    const original = join(f.root, 'original.tgz')
+    writeFileSync(original, readFileSync(f.archive))
+    execFileSync('python3', ['-c', [
+      'import io, sys, tarfile',
+      'with tarfile.open(sys.argv[1], "r:gz") as original, tarfile.open(sys.argv[2], "w:gz", format=tarfile.USTAR_FORMAT) as archive:',
+      '    for item in original: archive.addfile(item, original.extractfile(item))',
+      '    member = tarfile.TarInfo("package/.github/workflows/publish.yml")',
+      '    member.size = 5',
+      '    archive.addfile(member, io.BytesIO(b"bad!!"))',
+    ].join('\n'), original, f.archive])
+    const bytes = readFileSync(f.archive)
+    writeFileSync(f.manifest, JSON.stringify({
+      ...f.meta, archive: { ...f.meta.archive, bytes: bytes.length, sha256: sha(bytes),
+        integrity: sri(bytes) },
+    }))
+    expect(() => cli(f.args)).toThrow(/unexpected tar member: package\/\.github\/workflows\/publish.yml/)
+  } finally { rmSync(f.root, { recursive: true, force: true }) }
+})
+
 test('archive admission rejects empty, oversized and nonregular manifests before decoding', () => {
   const f = fixture()
   try {
@@ -508,7 +671,7 @@ test('archive admission checks SDK, engine and generator versions independently'
 })
 
 test('changing the package grant fails even when the tarball and manifest agree', () => {
-  const f = fixture(false, 'MIT')
+  const f = fixture({ license: 'MIT' })
   try { expect(() => cli(f.args)).toThrow(/package license/) }
   finally { rmSync(f.root, { recursive: true, force: true }) }
 })

@@ -94,14 +94,40 @@ await test('clean_consumer_build_needs_no_rust', async () => {
         type: 'module',
         packageManager: pkg.packageManager,
         dependencies: { [pkg.name]: dependency },
-        devDependencies: { typescript: pkg.devDependencies.typescript, vite: pkg.devDependencies.vite },
+        devDependencies: {
+          '@types/node': pkg.devDependencies['@types/node'],
+          typescript: pkg.devDependencies.typescript,
+          vite: pkg.devDependencies.vite,
+        },
       }
       writeFileSync(join(cwd, 'package.json'), JSON.stringify(consumer))
       assert.ok(!existsSync(cache) && !existsSync(join(cwd, 'node_modules')))
       assert.equal(run('sh', ['-c', 'command -v cargo']).toString().trim(), join(masked, 'cargo'))
       run('pnpm', ['install', '--store-dir', cache, '--registry', 'https://registry.npmjs.org'])
-      const installed = join(cwd, 'node_modules/@labs-spectral/idmlflow')
-      if (mode === 'full') verifySdk(manifest, local, '--cache', realpathSync(installed))
+      const installed = join(cwd, 'node_modules', pkg.name)
+      if (mode === 'full') {
+        verifySdk(manifest, local, '--cache', realpathSync(installed))
+        writeFileSync(join(cwd, 'installed.ts'), `
+import { readFile } from 'node:fs/promises'
+export { createIdmlClient } from '@spectral_labs/idmlflow'
+export { createNodeIdmlWorkerFactory } from '@spectral_labs/idmlflow/node'
+import init, { RawEngine } from '@spectral_labs/idmlflow/wasm'
+import { defaultIdmlWasmUrl } from '@spectral_labs/idmlflow/wasm-url'
+
+export async function openRawEngine(): Promise<RawEngine> {
+  const bytes = new Uint8Array(await readFile(defaultIdmlWasmUrl))
+  await init({ module_or_path: bytes })
+  return new RawEngine()
+}
+`)
+        for (const [resolution, module] of [['NodeNext', 'NodeNext'], ['Bundler', 'ESNext']]) {
+          run('pnpm', [
+            'exec', 'tsc', '--noEmit', '--strict', '--skipLibCheck', 'false',
+            '--moduleResolution', resolution, '--module', module, '--target', 'ES2022',
+            '--lib', 'ES2022,DOM,DOM.Iterable', '--types', 'node', '--resolveJsonModule', 'installed.ts',
+          ])
+        }
+      }
       const immutable = inventory(join(cwd, 'node_modules'))
       let afterHydration = null
       if (mode === 'snapshot') {
@@ -124,10 +150,10 @@ await test('clean_consumer_build_needs_no_rust', async () => {
       writeFileSync(join(cwd, 'mapping.json'), JSON.stringify(mapping))
       const wasmUrl =
         mode === 'full'
-          ? 'import {defaultIdmlWasmUrl as wasm} from "@labs-spectral/idmlflow/wasm-url"'
+          ? 'import {defaultIdmlWasmUrl as wasm} from "@spectral_labs/idmlflow/wasm-url"'
           : 'const wasm=new URL("/' + versioned + '/idmlflow_bg.wasm",location.href)'
-      const src = `import {createQualifiedBrowserRuntime,runtimeProfiles} from "@labs-spectral/idmlflow"
-import type {Limits,MappingProfile} from "@labs-spectral/idmlflow/contracts"
+      const src = `import {createQualifiedBrowserRuntime,runtimeProfiles} from "@spectral_labs/idmlflow"
+import type {Limits,MappingProfile} from "@spectral_labs/idmlflow/contracts"
 ${wasmUrl}
 const limits: Limits=runtimeProfiles.cli.engine, mapping: MappingProfile=${JSON.stringify(mapping)}
 const bytes=async (url:string,signal?:AbortSignal)=>new Uint8Array(await (await fetch(url,{signal})).arrayBuffer())
@@ -203,6 +229,7 @@ Object.assign(window,{proof:proof()})`
         copyFileSync(join(root, 'tests/consumer/installed.mjs'), join(cwd, 'proof.mjs'))
         run(process.execPath, ['proof.mjs', asset, join(reportDir, 'node-installed.json')])
         node = JSON.parse(readFileSync(join(reportDir, 'node-installed.json')))
+        assert.deepEqual(node.idmlWasm, { bytes: expected.bytes, sha256: expected.sha256 })
         const args = [
           'convert',
           '--input',

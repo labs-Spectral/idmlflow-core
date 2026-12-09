@@ -3,11 +3,11 @@
 import assert from 'node:assert/strict'
 import { access, open, readFile, writeFile } from 'node:fs/promises'
 import { projectBook } from './project-book.mjs'
-import { createNodePandocAstPort } from '@labs-spectral/idmlflow/node'
+import { createNodePandocAstPort } from '@spectral_labs/idmlflow/node'
 
 const fixture = JSON.parse(await readFile('fixture.json'))
 const filename = process.argv[2]
-for (const dir of ['assets/pandoc', 'node_modules/@labs-spectral/idmlflow/assets/pandoc']) {
+for (const dir of ['assets/pandoc', 'node_modules/@spectral_labs/idmlflow/assets/pandoc']) {
   await assert.rejects(access(dir), { code: 'ENOENT' })
 }
 await projectBook(fixture, filename, ['docx-reference'], async (out, key, input) => {

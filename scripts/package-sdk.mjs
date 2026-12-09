@@ -27,6 +27,7 @@ if (option !== undefined && (option !== '--verified-wasm' || !provided || extra.
     outputPath?.startsWith('--')) throw Error('Usage: package-sdk.mjs [OUTPUT [--verified-wasm DIRECTORY]]')
 const pkg = json('package.json'),
   manifest = json('src/wasm/asset-manifest.json')
+const stagedPackage = sdkPackage(pkg)
 const engineVersion = /^version = "(\d+\.\d+\.\d+)"/m.exec(
   readFileSync(join(root, 'rust/crates/wasm/Cargo.toml'), 'utf8'),
 )[1]
@@ -63,7 +64,7 @@ const check = createSdkOutput(root, output, filenames, stage => {
   for (const file of ['README.md', 'LICENSE', 'CONTRIBUTING.md', 'legal', 'docs/api.md'])
     cpSync(join(root, file), join(packaged, file), { recursive: true })
   const { version } = pkg
-  writeFileSync(join(packaged, 'package.json'), JSON.stringify(sdkPackage(pkg), null, 2) + '\n')
+  writeFileSync(join(packaged, 'package.json'), JSON.stringify(stagedPackage, null, 2) + '\n')
   run('python3', ['scripts/sdk-notices.py', join(packaged, 'notices')])
   const [filename, manifestName] = filenames
   const archive = join(stage, filename), external = join(stage, manifestName)
@@ -71,13 +72,15 @@ const check = createSdkOutput(root, output, filenames, stage => {
   const data = readFileSync(archive),
     binary = 'wasm/idmlflow_bg.wasm'
   const record = {
-    schemaVersion: 1,
+    schemaVersion: 2,
     sdkVersion: version,
     engineVersion,
     wasmBindgenVersion: manifest.wasmBindgenVersion,
     source,
     channel: 'unpublished',
-    archive: { name: filename, assetId: null, bytes: data.length, sha256: sha(data) },
+    archive: { name: filename, assetId: null, bytes: data.length, sha256: sha(data),
+      integrity: 'sha512-' + createHash('sha512').update(data).digest('base64') },
+    npm: null,
     inventory,
     textSnapshot: inventory
       .map((f) => f.path)

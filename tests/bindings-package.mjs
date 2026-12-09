@@ -10,7 +10,7 @@ import { build, createLogger } from 'vite'
 const root = fileURLToPath(new URL('../', import.meta.url))
 const consumer = await mkdtemp(join(root, 'wasm/text-consumer-'))
 try {
-  const pkg = join(consumer, 'node_modules/@labs-spectral/idmlflow')
+  const pkg = join(consumer, 'node_modules/@spectral_labs/idmlflow')
   await mkdir(join(pkg, 'wasm'), { recursive: true })
   await cp(join(root, 'dist'), join(pkg, 'dist'), { recursive: true })
   await cp(join(root, 'package.json'), join(pkg, 'package.json'))
@@ -18,12 +18,12 @@ try {
     await cp(join(root, 'wasm', file), join(pkg, 'wasm', file))
   }
   await writeFile(join(consumer, 'package.json'), JSON.stringify({ name: 'text-snapshot-consumer', type: 'module' }))
-  await writeFile(join(consumer, 'index.js'), "export { loadIdmlWasm, createIdmlClient, collectAssembly } from '@labs-spectral/idmlflow'\nexport { createPandocAstPort } from '@labs-spectral/idmlflow/pandoc'")
+  await writeFile(join(consumer, 'index.js'), "export { loadIdmlWasm, createIdmlClient, collectAssembly } from '@spectral_labs/idmlflow'\nexport { createPandocAstPort } from '@spectral_labs/idmlflow/pandoc'")
   await writeFile(join(consumer, 'use.ts'), `
-    import { loadIdmlWasm, createIdmlClient, collectAssembly, type AssemblyFile } from '@labs-spectral/idmlflow'
-    import type { Limits, ResourceManifest } from '@labs-spectral/idmlflow/contracts'
-    import { installIdmlWorker, type TrustedModule } from '@labs-spectral/idmlflow/worker'
-    import { createPandocAstPort, validatePandocAst, type BrowserPandocAstConfig, type PandocDocument } from '@labs-spectral/idmlflow/pandoc'
+    import { loadIdmlWasm, createIdmlClient, collectAssembly, type AssemblyFile } from '@spectral_labs/idmlflow'
+    import type { Limits, ResourceManifest } from '@spectral_labs/idmlflow/contracts'
+    import { installIdmlWorker, type TrustedModule } from '@spectral_labs/idmlflow/worker'
+    import { createPandocAstPort, validatePandocAst, type BrowserPandocAstConfig, type PandocDocument } from '@spectral_labs/idmlflow/pandoc'
     export async function writeMarkdown(config: BrowserPandocAstConfig, ast: PandocDocument) {
       validatePandocAst(ast, config.budget)
       const port = createPandocAstPort(config)

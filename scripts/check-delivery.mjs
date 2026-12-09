@@ -11,13 +11,18 @@ const { bindingNames, compilerInputsDigest } = await import(new URL('./wasm-inpu
 const { verifySdk } = await import(new URL('./verify-sdk.mjs', scriptUrl))
 const { existingOutputPaths, withExternalTemp } = await import(new URL('./sdk-output.mjs', scriptUrl))
 
-export function sdkPackage(pkg) {
+export function sdkPackage(pkg, schemaVersion = 2) {
+  assert.equal(pkg.private, true, 'Source package must set private: true')
   const { name, version, type, license, engines, exports: entries, dependencies } = pkg
-  return { name, version, private: true, type, license, engines, exports: entries, dependencies }
+  const common = { name, version, type, license, engines, exports: entries, dependencies }
+  if (schemaVersion === 1) return { ...common, private: true }
+  assert.equal(schemaVersion, 2, 'Unsupported SDK package schema')
+  const { repository, publishConfig } = pkg
+  return { ...common, repository, publishConfig }
 }
 
 export function checkPackagedSource(verified, pkg, assets, root) {
-  assert.deepEqual(verified.package, sdkPackage(pkg), 'SDK package metadata differs from source')
+  assert.deepEqual(verified.package, sdkPackage(pkg, verified.schemaVersion), 'SDK package metadata differs from source')
   assert.equal(verified.wasmBindgenVersion, assets.wasmBindgenVersion, 'Binding generator version differs')
   const members = new Map(verified.inventory.map(row => [row.path, row]))
   const allowed = new Set(['package.json', 'dist/pandoc/pandoc.worker.js'])
