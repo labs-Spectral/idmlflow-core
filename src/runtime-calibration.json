@@ -2,7 +2,7 @@
   "asset": "a7d6fa6eadf46d429751c13d5ccebc5e47f8284b31d732675718256df87c99f9",
   "browser": {
     "schemaVersion": 1,
-    "evidence": "sha256:93ca468579fb4ed611cf01f7bcb26c10ca3abf152cb884470922183f4183e5cd",
+    "evidence": "sha256:85bb1b4f5d3ede195335135728fd1f87c886333094511e405a82b581fd0b23d9",
     "idmlHeapBytes": 738197504,
     "pandocHeapBytes": 872415232,
     "maxSharedBytes": 3623878656,
