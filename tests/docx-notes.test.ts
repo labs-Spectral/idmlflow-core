@@ -169,3 +169,31 @@ test('reference bookmarks use declared story types with the manifest last', asyn
   const writer = prepareDocxNotes(structuredClone(input), undefined, reference)
   expect([...writer.bookmarks.keys()]).toEqual(['IdmlNote1'])
 })
+
+test('an undeclared canonical header cannot retain a private bookmark', async () => {
+  const story = '<x:hdr xmlns:x="' + word + '">' + sentinel + '<x:bookmarkEnd x:id="4"/></x:hdr>'
+  const rows = packageParts(one(fallback + target))
+  rows.push(['word/header1.xml', new TextEncoder().encode(story)])
+  await expect(editDocxPackage(zip(rows), budget, new AbortController().signal, undefined, undefined,
+    parts => finalizeDocxNotes(parts, plan()))).rejects.toThrow(/bookmark/)
+})
+
+test.each([
+  ['header', 'header1.xml', 'word/header1.xml'],
+  ['header', '../stories/folio.xml', 'stories/folio.xml'],
+  ['footer', '/word/layout/even.xml', 'word/layout/even.xml'],
+])('a relationship-linked %s at %s cannot retain a private bookmark under the generic XML default', async (kind, targetPath, path) => {
+  const rows = packageParts(one(fallback + target))
+  const encoder = new TextEncoder(), decoder = new TextDecoder()
+  const rewrite = (index: number, before: string, replacement: string) => {
+    rows[index][1] = encoder.encode(decoder.decode(rows[index][1]).replace(before, replacement))
+  }
+  const relNs = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
+  rewrite(0, '</x:body>', '<x:sectPr><x:' + kind + 'Reference xmlns:r="' + relNs + '" x:type="default" r:id="r2"/></x:sectPr></x:body>')
+  rewrite(1, '</Relationships>', '<Relationship Id="r2" Type="' + relNs + '/' + kind + '" Target="' + targetPath + '"/></Relationships>')
+  rewrite(2, '</Types>', '<Default Extension="xml" ContentType="application/xml"/></Types>')
+  const tag = kind === 'header' ? 'hdr' : 'ftr'
+  rows.push([path, encoder.encode('<x:' + tag + ' xmlns:x="' + word + '"><x:p>' + sentinel + '<x:r><x:t>folio</x:t></x:r><x:bookmarkEnd x:id="4"/></x:p></x:' + tag + '>')])
+  await expect(editDocxPackage(zip(rows), budget, new AbortController().signal, undefined, undefined,
+    parts => finalizeDocxNotes(parts, plan()))).rejects.toThrow(/bookmark|story content type/i)
+})

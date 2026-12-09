@@ -240,17 +240,23 @@ export async function finalizeDocxNotes(parts: DocxParts, plan: NotePlan, owner?
       calls.add(id)
     }
   })
-  await parts.xml('word/_rels/document.xml.rels', checkFootnoteRelationship)
-  const stories: string[] = []
+  const stories = new Set<string>()
+  function rememberStory(path: string) {
+    if (path === 'word/document.xml' || stories.has(path)) return
+    owner?.grow('DOCX story path for private bookmark verification', 128 + 2 * path.length)
+    stories.add(path)
+  }
+  await parts.xml('word/_rels/document.xml.rels', (part, scratch) =>
+    checkFootnoteRelationship(part, scratch, plan.bookmarks.size ? rememberStory : undefined))
   await parts.xml('[Content_Types].xml', (part, scratch) => {
     const manifest = readContentTypes(part, scratch)
     requireShape(manifest.typeOf(footnotes) === 'application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml',
       'Unexpected footnotes content type', part.path)
     if (plan.bookmarks.size) for (const path of parts.paths()) {
-      if (path !== 'word/document.xml' && manifest.isStory(path)) {
-        owner?.grow('DOCX story path for private bookmark verification', 32)
-        stories.push(path)
-      }
+      // Keep the canonical guard for orphan writer members. Declared types
+      // and internal story relationships independently identify alternate paths.
+      if (manifest.isStory(path) || /^word\/(footnotes|endnotes|comments|header\d+|footer\d+)\.xml$/.test(path))
+        rememberStory(path)
     }
   })
   await parts.xml(footnotes, (part, scratch) => inspectNotes(part, plan, calls, scratch))
