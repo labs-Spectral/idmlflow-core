@@ -1,0 +1,214 @@
+import type { RuntimeAccounting, RuntimeAllowance, RuntimeLease } from '../runtime-accounting.js'
+import { sha256 } from '../sha256.js'
+import { fixedByteView } from '../wasm/bytes.js'
+import { imageMagickAsset, verifyImageWasm } from './asset.js'
+import { imageLimits } from './limits.js'
+import type { ImageWorker, ImageWorkerReply, ImageWorkerRequest } from './protocol.js'
+import { inspectTiff } from './tiff.js'
+import type { ImageConversionConfig, ImageConversionPort } from './types.js'
+
+function exchange(worker: ImageWorker, request: ImageWorkerRequest, signal: AbortSignal) {
+  const transfers = [request.bytes.buffer]
+  if (request.wasm) transfers.push(request.wasm.buffer)
+  return new Promise<Extract<ImageWorkerReply, { ok: true }>>((resolve, reject) => {
+    const cleanup = () => {
+      worker.removeEventListener('message', receive)
+      worker.removeEventListener('error', failed)
+      worker.removeEventListener('messageerror', failed)
+      signal.removeEventListener('abort', aborted)
+    }
+    const receive = (event: Event) => {
+      const { data } = event as MessageEvent<ImageWorkerReply>
+      cleanup()
+      if (data?.id !== request.id) reject(new Error('Invalid image Worker response'))
+      else if (data.ok === true) resolve(data)
+      else reject(new Error(data.message || 'Image Worker refused the conversion'))
+    }
+    const failed = (event: Event) => {
+      event.preventDefault()
+      cleanup()
+      reject(new Error('Image Worker failed'))
+    }
+    const aborted = () => {
+      cleanup()
+      reject(signal.reason)
+    }
+    worker.addEventListener('message', receive)
+    worker.addEventListener('error', failed)
+    worker.addEventListener('messageerror', failed)
+    signal.addEventListener('abort', aborted, { once: true })
+    try {
+      signal.throwIfAborted()
+      worker.postMessage(request, transfers)
+    } catch (error) {
+      cleanup()
+      reject(error)
+    }
+  })
+}
+
+type Generation = { worker: ImageWorker; accounting?: RuntimeAccounting; persistent?: RuntimeLease }
+
+export function createImageConversionPort(config: ImageConversionConfig, createWorker: () => ImageWorker): ImageConversionPort {
+  if (typeof config?.loadWasm !== 'function') throw new Error('Expected an ImageMagick WASM asset loader')
+  const loadWasm = config.loadWasm
+  const limits = imageLimits(config.limits)
+  const wasmBytes = imageMagickAsset.wasm.bytes
+  let generation: Generation | undefined
+  let retiring: Promise<void> | undefined
+  let pending: Promise<unknown> | undefined
+  let cancel: (() => void) | undefined
+  let closing: Promise<void> | undefined
+  let nextId = 0
+
+  function retire(): Promise<void> | undefined {
+    if (retiring || !generation) return retiring
+    const owned = generation
+    generation = undefined
+    retiring = Promise.resolve().then(() => owned.worker.terminate()).then(() => {
+      owned.persistent?.release()
+      retiring = undefined
+    })
+    // An unconfirmed termination keeps its reservation and prevents another generation.
+    void retiring.catch(() => {})
+    return retiring
+  }
+
+  return {
+    async convert(input, signal, context) {
+      if (closing) throw new Error('Image conversion port is disposed')
+      if (pending || cancel) throw new Error('Image conversion port has an active conversion')
+      const observed = AbortSignal.any([signal])
+      if (observed.aborted) throw new DOMException('Image conversion cancelled', 'AbortError')
+      const { bytes: source, sourceByteLength, sourceSha256, recipe } = input
+      const view = fixedByteView(source)
+      if (!view?.byteLength || view.byteLength !== sourceByteLength) throw new Error('Invalid TIFF source length')
+      if (view.byteLength > limits.maxInputBytes) throw new Error('TIFF source exceeds the image input limit')
+      if (recipe !== 'tiff-to-png-v1' || typeof sourceSha256 !== 'string' || !/^[a-f0-9]{64}$/.test(sourceSha256))
+        throw new Error('Invalid image recipe or source SHA-256')
+
+      const accounting = context?.accounting
+      const sourceLease = accounting?.reserve({ 'TIFF snapshot and digest': 2 * view.byteLength, 'Image Worker controls': 8192 })
+      const controller = new AbortController()
+      let returned: RuntimeLease | undefined
+      let rejectCancellation!: (reason: unknown) => void
+      const cancellation = new Promise<never>((_, reject) => { rejectCancellation = reject })
+      function stop(reason: DOMException) {
+        if (controller.signal.aborted) return
+        controller.abort(reason)
+        retire()
+        rejectCancellation(reason)
+      }
+      cancel = () => stop(new DOMException('Image conversion cancelled', 'AbortError'))
+      const cancelled = cancel
+      observed.addEventListener('abort', cancelled, { once: true })
+      if (observed.aborted) cancelled()
+      const timeout = setTimeout(() => stop(new DOMException('Image conversion timed out', 'TimeoutError')), limits.timeoutMs)
+
+      async function run() {
+        let initialization: RuntimeLease | undefined
+        let output: RuntimeAllowance | undefined
+        let inWorker = false
+        try {
+          controller.signal.throwIfAborted()
+          const snapshot = new Uint8Array(view!)
+          const { width, height, orientation } = inspectTiff(snapshot, limits)
+          if (await sha256(snapshot) !== sourceSha256) throw new Error('TIFF source SHA-256 differs from the conversion request')
+          controller.signal.throwIfAborted()
+
+          if (generation && generation.accounting !== accounting) await retire()
+          if (retiring) await retiring
+          controller.signal.throwIfAborted()
+          let wasm: Uint8Array<ArrayBuffer> | undefined
+          if (!generation) {
+            initialization = accounting?.reserve({ 'ImageMagick supplier, verification and bounded compilation': 3 * wasmBytes })
+            const supplied = fixedByteView(await loadWasm.call(config, controller.signal))
+            controller.signal.throwIfAborted()
+            if (supplied?.byteLength !== wasmBytes) throw new Error('ImageMagick WASM length differs from the pinned asset')
+            wasm = new Uint8Array(supplied)
+            await verifyImageWasm(wasm)
+            controller.signal.throwIfAborted()
+            const persistent = accounting?.reserve({
+              'ImageMagick linear memory cap': limits.maxHeapBytes,
+              'ImageMagick compiled program': wasmBytes,
+            })
+            try {
+              generation = { worker: createWorker(), accounting, persistent }
+            } catch (error) {
+              persistent?.release()
+              throw error
+            }
+          }
+
+          const resultCapacity = 2 * limits.maxOutputBytes + limits.maxProfileBytes
+          output = accounting?.offer('Image Worker PNG, hash and profile', resultCapacity)
+          inWorker = true
+          const result = await exchange(generation.worker, { id: ++nextId, bytes: snapshot, wasm, limits }, controller.signal)
+          inWorker = false
+          const expectedWidth = orientation >= 5 ? height : width
+          const expectedHeight = orientation >= 5 ? width : height
+          if (result.width !== expectedWidth || result.height !== expectedHeight || !(result.bytes instanceof Uint8Array) ||
+              !(result.bytes.buffer instanceof ArrayBuffer) || result.bytes.byteOffset !== 0 ||
+              result.bytes.byteLength !== result.bytes.buffer.byteLength ||
+              !result.bytes.length || result.bytes.length > limits.maxOutputBytes)
+            throw new Error('Invalid image Worker output')
+          const outputSha256 = await sha256(result.bytes)
+          controller.signal.throwIfAborted()
+          const outputByteLength = result.bytes.length
+          if (output) {
+            returned = output.finish(resultCapacity, outputByteLength)
+            output = undefined
+            context!.retain(returned)
+            controller.signal.throwIfAborted()
+          }
+          return {
+            bytes: result.bytes, width: result.width, height: result.height, sourceSha256, outputSha256, outputByteLength,
+            recipe, converter: 'imagemagick-wasm' as const, converterVersion: '0.0.46' as const,
+            assetSha256: imageMagickAsset.wasm.sha256,
+          }
+        } catch (error) {
+          await retire()
+          inWorker = false
+          throw error
+        } finally {
+          if (!inWorker) {
+            output?.release()
+            initialization?.release()
+            sourceLease?.release()
+          }
+        }
+      }
+
+      function finish() {
+        clearTimeout(timeout)
+        observed.removeEventListener('abort', cancelled)
+        pending = undefined
+        cancel = undefined
+      }
+      const work = run().then(result => {
+        finish()
+        if (controller.signal.aborted) {
+          returned?.release()
+          throw controller.signal.reason
+        }
+        return result
+      }, error => {
+        finish()
+        returned?.release()
+        throw error
+      })
+      pending = work
+      return Promise.race([work, cancellation])
+    },
+    dispose() {
+      if (!closing) {
+        closing = (async () => {
+          await Promise.allSettled(pending ? [pending] : [])
+          await retire()
+        })()
+        cancel?.()
+      }
+      return closing
+    },
+  }
+}

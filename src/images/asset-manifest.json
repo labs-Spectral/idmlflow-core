@@ -1,0 +1,40 @@
+{
+  "converter": "imagemagick-wasm",
+  "converterVersion": "0.0.46",
+  "runtimeVersion": "ImageMagick 7.1.2-35 Q8 wasm32",
+  "recipe": "tiff-to-png-v1",
+  "package": "@imagemagick/magick-wasm",
+  "repository": "https://github.com/dlemstra/magick-wasm",
+  "commit": "137a421b5d5f87747fb2d411c6c7d6db95e6065f",
+  "nativePackage": "@dlemstra/magick-native@2026.1101.825",
+  "nativePackageIntegrity": "sha512-5zPeVJ14otNYbSDWPWbcziXMxhmlYm4dXBJCOEsFYP1ufuVLu7ETNx3Iq5csr9GWlITG8c+kBBAgrpVg/7WSJg==",
+  "archive": {
+    "url": "https://registry.npmjs.org/@imagemagick/magick-wasm/-/magick-wasm-0.0.46.tgz",
+    "bytes": 11313997,
+    "sha256": "959331244616d7970cb494233e1dcfb2bb524faeda910b3d6f856b09808700a8",
+    "integrity": "sha512-0HKJmmqUTFwXm6Z/1lGtOx7JE/FpZiJg8sXBnAho1NgzunEOkgUILU7rskUnYbtdG/hJiFe9viVatWuWDZ9S0g=="
+  },
+  "wasm": {
+    "filename": "magick.wasm",
+    "member": "package/dist/x86/magick.wasm",
+    "bytes": 15488888,
+    "sha256": "9d4d47d8cce4317c8dd2c05a57d896d71d99af454ac5d2ab51b43058cee417ae",
+    "initialMemoryPages": 256,
+    "maximumMemoryPages": 65536
+  },
+  "glue": {
+    "member": "package/dist/index.js",
+    "bytes": 420784,
+    "sha256": "7106d329c5b70dc7028f259804a4cf451e51752d20bc4d0daaa83d6712452931"
+  },
+  "license": {
+    "member": "package/LICENSE",
+    "bytes": 11358,
+    "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+  },
+  "notice": {
+    "member": "package/NOTICE",
+    "bytes": 221910,
+    "sha256": "253997f509bd6a2397b4cb33a4e6ecd671feec8c09117b03fd698e6e824e2e68"
+  }
+}

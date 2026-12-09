@@ -1,3 +1,7 @@
 # Byte-identical upstream notices at the commit pinned in the Pandoc manifest.
 src/pandoc/upstream/LICENSE -text
 src/pandoc/upstream/PANDOC-COPYING.md -text -whitespace
+
+# Byte-identical upstream ImageMagick license and notice.
+src/images/upstream/LICENSE -text -whitespace
+src/images/upstream/NOTICE -text -whitespace

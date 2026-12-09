@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { readVerifiedBindings } from './wasm-inputs.mjs'
+import { buildImageWorkers } from './build-image-workers.mjs'
 import { cpSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { resolve, join } from 'node:path'
@@ -34,3 +35,4 @@ for (const [directory, source, filename] of [
   })
 }
 cpSync(new URL('src/pandoc/upstream/', root), join(dist, 'pandoc/upstream'), { recursive: true })
+await buildImageWorkers(dist)
