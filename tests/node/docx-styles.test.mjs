@@ -24,14 +24,13 @@ test('saved mapped IDML uses the resolved primary Word styles and source numberi
   const opened = (await client.open({ bytes: new Uint8Array(await readFile(join(folder, 'roles.idml'))), manifest: [] })).value
   const editorial = (await client.buildEditorial(opened, {})).value
   const roles = ['first-paragraph', 'epigraph', 'figure-caption', 'ordered-list-abc', 'largecaps']
-  const mapped = (await client.applyMapping(editorial, {
-    name: 'Word styles', roles, rules: [
-      { ...paragraph('Chapter', 'Header'), target: { kind: 'Header', level: 1 } }, paragraph('Body', 'Para'), paragraph('First', 'Para', roles[0]),
-      paragraph('Quote', 'BlockQuote', roles[1]), paragraph('Caption', 'Para', roles[2]), paragraph('Items', 'NativeList', roles[3]),
-      paragraph('Footnote', 'Para', roles[0]), { source: { category: 'character', name: 'Term' }, target: { kind: 'Span' }, roles: [roles[4]] },
-      { source: { category: 'character', name: 'Appel de note' }, target: { kind: 'Neutral' } }
-    ]
-  })).value
+  const rules = [
+    { ...paragraph('Chapter', 'Header'), target: { kind: 'Header', level: 1 } }, paragraph('Body', 'Para'), paragraph('First', 'Para', roles[0]),
+    paragraph('Quote', 'BlockQuote', roles[1]), paragraph('Caption', 'Para', roles[2]), paragraph('Items', 'NativeList', roles[3]),
+    paragraph('Footnote', 'Para', roles[0]), { source: { category: 'character', name: 'Term' }, target: { kind: 'Span' }, roles: [roles[4]] },
+    { source: { category: 'character', name: 'Appel de note' }, target: { kind: 'Neutral' } }
+  ]
+  const mapped = (await client.applyMapping(editorial, { name: 'Word styles', roles, rules })).value
   for (const variant of ['default', 'stock', 'unnamed', 'explicit', 'independent', 'unbound-custom']) await t.test(variant, async () => {
     const custom = !['default', 'stock', 'unnamed'].includes(variant)
     const ref = variant === 'default' ? undefined : { filename: 'reference.docx', bytes: new Uint8Array(await readFile(join(folder, custom ? 'house.docx' : variant + '.docx'))) }
@@ -70,5 +69,45 @@ test('saved mapped IDML uses the resolved primary Word styles and source numberi
     const resolved = artifact.receipt.options.docx.styles
     assert.equal(resolved.length, 5)
     for (const style of resolved) assert.deepEqual(styles[style.styleId].slice(0, 2), [style.family, style.name])
+  })
+  const longRole = 'é'.repeat(42)
+  const longMapped = (await client.applyMapping(editorial, {
+    name: 'Long identity', roles: [longRole], rules: rules.map(rule => ({ ...rule, roles: rule.source.name === 'Quote' ? [longRole] : [] }))
+  })).value
+  const referenceDoc = { filename: 'reference.docx', bytes: new Uint8Array(await readFile(join(folder, 'optional.docx'))) }
+  const save = async (label, mapping, wordStyleNames, reference) => {
+    const artifact = await projectDocument(client, mapping, { format: 'docx' }, port, { read: assert.fail },
+      { budget, referenceDoc: reference, wordStyleNames })
+    const path = join(folder, label + '-saved.docx')
+    await writeFile(path, artifact.bytes)
+    const bytes = await readFile(path)
+    assert.deepEqual(artifact.receipt.artifact, { byteLength: bytes.length, sha256: hash(bytes) })
+    if (reference) assert.equal(artifact.receipt.options.reference.sha256, hash(reference.bytes))
+    return { path, artifact }
+  }
+  await t.test('optional definitions and a short reference ID preserve a long role', async () => {
+    const name = 'X'.repeat(253)
+    const { path, artifact } = await save('optional', longMapped, [
+      { family: 'paragraph', roles: [longRole], referenceStyleId: 'HouseQuote', name }
+    ], referenceDoc)
+    const facts = JSON.parse(execFileSync('python3', [join(fixtures, 'inspect-optional.py'), path]))
+    assert.deepEqual(facts.unidentified, [['paragraph', 'House draft'], [null, 'House review']])
+    assert.deepEqual(facts.quote, ['paragraph', name, 'BodyText'])
+    assert.deepEqual(facts.idOnly, [null, 'House index'])
+    assert.equal(facts.use, 'HouseQuote')
+    assert.deepEqual(artifact.receipt.options.docx.styles, [{ family: 'paragraph', roles: [longRole], name, styleId: 'HouseQuote' }])
+  })
+  await t.test('a saved character style uses a reserved same-family name with its serialized whitespace', async () => {
+    const { path } = await save('book-title', mapped, [{ family: 'character', roles: ['largecaps'], name: ' Book Title ' }])
+    const { styles, noteRuns } = JSON.parse(execFileSync('python3', [join(fixtures, 'inspect-styles.py'), path]))
+    assert.deepEqual(styles['IDML-C-largecaps'].slice(0, 2), ['character', ' Book Title '])
+    assert.deepEqual(noteRuns, ['IDML-C-largecaps'])
+  })
+  for (const [label, mapping, role, name, expected] of [
+    ['generated ID exceeds the Word limit', longMapped, longRole, 'Short', /style ID.*253/i],
+    ['primary exceeds the Word limit', mapped, 'epigraph', 'X'.repeat(254), /253.*UTF-16/i],
+    ['paragraph conflicts with Book Title', mapped, 'epigraph', 'Book Title', /reserved.*character/i]
+  ]) await t.test(label, async () => {
+    await assert.rejects(save('rejected', mapping, [{ family: 'paragraph', roles: [role], name }]), expected)
   })
 })

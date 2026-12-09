@@ -3,7 +3,7 @@ import type { MappedId, MathSupplement, Output, ProjectionTarget } from './gener
 import type { ResourceHost } from './resource-host.js'
 import { effectiveBudget, chargeSnapshot, measureJson, utf8Length } from './pandoc/budget.js'
 import { failure } from './pandoc/error.js'
-import type { PandocAstBudget, PandocAstFormat, PandocAstOptions, PandocAstPort } from './pandoc/port.js'
+import type { PandocAstBudget, PandocAstFormat, PandocAstPort } from './pandoc/port.js'
 import { snapshotPandocAst, validateOwnedPandocAst } from './pandoc/validate.js'
 import { writerMimeTypes } from './pandoc/types.js'
 import type { RuntimeAccounting, RuntimeLease } from './runtime-accounting.js'
@@ -12,6 +12,7 @@ import { prepareWriterDocument, projectionFiles, sha256, verifyPackage, verifyRe
 import { prepareDocxNotes, finalizeDocxNotes } from './docx/notes.js'
 import { finalizeWordStyles, WordStylePlan, type DocxReference } from './docx/styles.js'
 import { captureWordStyleNames, type WordStyleName, type WordStyleReceipt } from './docx/style-names.js'
+import { prepareWordReference } from './docx/writer-reference.js'
 import { editDocxPackage } from './docx/package.js'
 import capabilities from './pandoc/writer-policy.json' with { type: 'json' }
 import type WriterPolicy from './pandoc/writer-policy.json'
@@ -149,7 +150,7 @@ export async function writeProjection(target: ProjectionTarget, port: PandocAstP
     const wordNames = captured ?? captureWordStyleNames(options.wordStyleNames, format, budget, verification)
     const input = options.referenceDoc
     let docxReference: DocxReference | undefined
-    let referenceDoc: PandocAstOptions['referenceDoc']
+    let referenceDoc: { filename: string; bytes: Uint8Array<ArrayBuffer> } | undefined
     let reference: Receipt['options']['reference'] = null
     if (input) {
       const view = fixedByteView(input.bytes)
@@ -197,8 +198,15 @@ export async function writeProjection(target: ProjectionTarget, port: PandocAstP
     const wordStyles = format === 'docx' ? new WordStylePlan(wordNames, docxReference, verification) : undefined
     const styles = prepareWriterDocument(snapshot.document, paths, format, format === 'markdown' ? writerInput : verification, wordStyles)
     const notes = format === 'docx' ? prepareDocxNotes(snapshot.document, verification, docxReference) : undefined
+    if (referenceDoc && docxReference && wordStyles && notes) {
+      const originalSize = referenceDoc.bytes.length
+      referenceDoc.bytes = await prepareWordReference(referenceDoc.bytes, docxReference, wordStyles,
+        notes.count ? notes.nativeParagraph : undefined, budget, signal, accounting, writerInput)
+      remaining += originalSize - referenceDoc.bytes.length
+    }
     if (format === 'odt' && styles.size && !referenceDoc) throw failure('unsupported_rule', 'pandoc.export', 'Named ODT styles require a matching reference document')
     for (const bytes of Object.values(files)) remaining -= bytes.length
+    if (remaining < 1) throw failure('limit_exceeded', 'pandoc.export', 'No input budget left for final AST')
     validateOwnedPandocAst(snapshot.document, { ...budget, maxInputBytes: remaining })
     signal.throwIfAborted()
     // Markdown uses textual file links. Its sidecars stay private until publication,

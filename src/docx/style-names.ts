@@ -1,3 +1,4 @@
+import { nameLengthMessage, wordStyleLimit } from './word-compatibility.js'
 import { chargeSnapshot, snapshotJson } from '../pandoc/budget.js'
 import { failure } from '../pandoc/error.js'
 import type { PandocAstBudget } from '../pandoc/types.js'
@@ -43,6 +44,7 @@ export function captureWordStyleNames(input: unknown, format: string | undefined
     if (!row || typeof row !== 'object' || Object.keys(row).some(k => !fields.has(k)) ||
       !['paragraph', 'character'].includes(row.family) || !Array.isArray(row.roles) || !row.roles.length ||
       !row.roles.every(validRole) || !validWordPrimary(row.name) || (row.referenceStyleId !== undefined && !validText(row.referenceStyleId))) throw invalid()
+    if (row.name.length > wordStyleLimit) throw failure('invalid_contract', 'pandoc.validate', nameLengthMessage)
     owner?.grow('Word option index', 256 + row.roles.reduce((sum, role) => sum + 16 + 8 * role.length, 0))
     if (new Set(row.roles).size !== row.roles.length) throw invalid()
     const key = roleKey(row.family, row.roles)

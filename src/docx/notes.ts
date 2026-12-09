@@ -2,6 +2,7 @@ import { failure } from '../pandoc/error.js'
 import type { PandocDocument } from '../pandoc/types.js'
 import type { RuntimeLease } from '../runtime-accounting.js'
 import { checkFootnoteRelationship, readContentTypes } from './opc.js'
+import { idLengthMessage, wordStyleLimit } from './word-compatibility.js'
 import { privateBookmarkName, type DocxReference } from './styles.js'
 import type { DocxParts } from './package.js'
 import { applyXmlEdits, attribute, invalidDocx, isElement, type XmlEdit, type XmlElement, type XmlPart } from './xml.js'
@@ -13,7 +14,7 @@ export interface NotePlan { nativeParagraph: string; nativeMarker: string; count
 // Record the expected native paragraph style IDs independently of Word's
 // numbering and traversal order. Structural later blocks keep their own writer
 // semantics; only the contiguous authored paragraph prefix is counted there.
-function paragraphPrefix(note: AstNode, nativeParagraph: string, refs?: ReadonlyMap<string, string>, owner?: RuntimeLease): Paragraphs {
+function paragraphPrefix(note: AstNode, nativeParagraph: string, refs?: ReadonlyMap<string, string | null>, owner?: RuntimeLease): Paragraphs {
   const styles: string[] = []
   function append(blocks: AstNode[], style: string): boolean {
     for (const block of blocks) {
@@ -52,6 +53,12 @@ export function prepareDocxNotes(document: PandocDocument, owner?: RuntimeLease,
     }
   }
   visit(document)
+  if (notes.length) {
+    if (refs?.paragraphs.get('Footnote Text') === null || refs?.marker === null)
+      throw invalidDocx('Native note style requires a stable Word style ID', 'word/styles.xml')
+    if (nativeParagraph.length > wordStyleLimit || nativeMarker.length > wordStyleLimit)
+      throw invalidDocx(idLengthMessage, 'word/styles.xml')
+  }
   let serial = 0
   const bookmarks = new Map<string, Paragraphs>(), directCounts = new Map<number, number>()
   for (const note of notes) {

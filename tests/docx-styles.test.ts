@@ -24,11 +24,11 @@ function packageBytes(defs: string, uses = '<x:p><x:pPr><x:pStyle x:val="' + tec
 }
 const entry = (roles: string[], name: string, referenceStyleId?: string) => ({ family: p, roles, name, ...(referenceStyleId ? { referenceStyleId } : {}) })
 function run({ options = {}, reference, defs = definition(technical), effects, uses, roles = [['epigraph']], format = 'docx', observe, output }:
-  { options?: object; output?: Uint8Array; reference?: Uint8Array; defs?: string; effects?: string; uses?: string; roles?: string[][]; format?: 'docx' | 'markdown'; observe?: (ast: unknown) => void } = {}) {
+  { options?: object; output?: Uint8Array; reference?: Uint8Array; defs?: string; effects?: string; uses?: string; roles?: string[][]; format?: 'docx' | 'markdown'; observe?: (ast: unknown, reference?: Uint8Array) => void } = {}) {
   const projection = { ast: { 'pandoc-api-version': [1, 23, 1, 1], meta: {}, blocks: roles.map(div) }, resources: [], capabilities: [], receipt: { paragraphs: [], target: { format, metadata: {} } } }
   const port = {
-    async exportAst(ast: unknown) {
-      observe?.(ast); return {
+    async exportAst(ast: unknown, _format: string, options: { referenceDoc?: { bytes: Uint8Array } }) {
+      observe?.(ast, options.referenceDoc?.bytes); return {
         bytes: output ?? packageBytes(defs, uses, effects), runtimeVersion: '3.9',
         mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', stderr: ''
       }
@@ -247,4 +247,118 @@ test('canonical linked primary and effects parts are qualified together', async 
     override('word/styles.xml', ordinaryType) + override('word/stylesWithEffects.xml', effectsType))
   const result = await run({ output: raw, reference: raw })
   for (const path of ['word/styles.xml', 'word/stylesWithEffects.xml']) expect(readStyles(result.bytes, path)).toContain("x:val='Epigraph'")
+})
+
+const withoutId = (style: string) => style.replace(/ x:styleId="[^"]*"/, '')
+const withoutType = (style: string) => style.replace(/ x:type="[^"]*"/, '')
+const aliases = (value: string) => '<x:aliases x:val="' + value + '"/>'
+
+test('optional style attributes survive reference and final verification in both style parts', async () => {
+  const unrelated = withoutId(definition('X', 'Draft')) + withoutType(withoutId(definition('Y', 'Review')))
+  const defs = withoutType(definition(technical)) + unrelated
+  const out = await run({ reference: packageBytes(defs, undefined, defs), defs, effects: defs })
+  for (const path of ['word/styles.xml', 'word/stylesWithEffects.xml']) {
+    const xml = readStyles(out.bytes, path)
+    expect(xml).toContain(unrelated)
+    expect(xml).toContain(withoutType(definition(technical, 'Epigraph')))
+  }
+})
+
+test.each([
+  ['active technical primary', withoutId(definition('X', technical)), /stable.*ID/i],
+  ['claimed display primary', withoutId(definition('X', 'Epigraph')), /collision/i],
+  ['claimed alias', withoutId(definition('X', 'House', c, aliases('epigraph'))), /collision/i],
+  ['global ID with omitted type', withoutType(definition(technical)) + definition(technical, 'Other', c), /duplicate.*ID/i]
+] as const)('optional style attributes diagnose %s', async (_label, defs, expected) => {
+  await expect(run({ reference: packageBytes(defs) })).rejects.toThrow(expected)
+})
+
+test.each([['X'.repeat(254)], ['😀'.repeat(127)]])('capture enforces the 253 UTF-16 unit primary limit', async name => {
+  await expect(run({ options: { wordStyleNames: [entry(['unused'], name)] } })).rejects.toMatchObject({
+    diagnostic: { phase: 'pandoc.validate', message: expect.stringMatching(/253.*UTF-16/i) }
+  })
+})
+
+test.each(['reference', 'output', 'reference-effects', 'output-effects'])('final primary and preserved alias separators are bounded in %s', async stage => {
+  const name = 'X'.repeat(249), defs = definition(technical), over = definition(technical, technical, p, aliases('a,bc'))
+  const options = { wordStyleNames: [entry(['epigraph'], name)] }
+  if (stage === 'reference' || stage === 'reference-effects') {
+    const effects = stage.endsWith('effects')
+    await expect(run({ options, reference: packageBytes(effects ? defs : over, undefined, effects ? over : undefined) }))
+      .rejects.toMatchObject({ diagnostic: { part: effects ? 'word/stylesWithEffects.xml' : 'word/styles.xml', message: expect.stringMatching(/aliases.*253/i) } })
+  } else {
+    const effects = stage.endsWith('effects')
+    await expect(run({ options, defs: effects ? defs : over, effects: effects ? over : undefined }))
+      .rejects.toMatchObject({ diagnostic: { part: effects ? 'word/stylesWithEffects.xml' : 'word/styles.xml', message: expect.stringMatching(/aliases.*253/i) } })
+  }
+  const boundary = definition(technical, technical, p, aliases('a,b'))
+  const result = await run({ options, defs: boundary, effects: boundary })
+  expect(readStyles(result.bytes)).toContain(aliases('a,b'))
+})
+
+test('active actual style ID is bounded independently of the role and primary', async () => {
+  const role = 'é'.repeat(42)
+  const name = 'X'.repeat(253)
+  const options = { wordStyleNames: [entry([role], name)] }
+  await expect(run({ roles: [[role]], options })).rejects.toThrow(/style ID.*253/i)
+  const short = 'S'.repeat(253), defs = custom(definition(short, 'House'))
+  const result = await run({ roles: [[role]], options: { wordStyleNames: [entry([role], name, short)] }, defs, reference: packageBytes(defs),
+    uses: '<x:p><x:pPr><x:pStyle x:val="' + short + '"/></x:pPr></x:p>' })
+  expect(readStyles(result.bytes)).toContain(name)
+})
+
+test.each([
+  ['paragraph', ' Ｂook　Title ', 'character'], ['character', 'Heading 9', 'paragraph'],
+  ['character', 'Medium Grid 3 Accent 6', 'table'], ['paragraph', 'Outline List 2', 'numbering']
+] as const)('active %s name %s respects its reserved %s family', async (family, name, reserved) => {
+  const { WordStylePlan } = await import('../src/docx/styles.js')
+  const row = { family, name, roles: ['epigraph'] }
+  const plan = new WordStylePlan(new Map([[JSON.stringify([family, ...row.roles]), row]]))
+  expect(() => plan.writerName(family, row.roles, 'IDML-P-epigraph', false)).toThrow(new RegExp('reserved.*' + reserved, 'i'))
+})
+
+test('native notes use the effective paragraph family and require IDs only for active note bindings', async () => {
+  const { prepareDocxNotes } = await import('../src/docx/notes.js')
+  const { verifyReference } = await import('../src/projection-files.js')
+  const note = { t: 'Note', c: [{ t: 'Para', c: [{ t: 'Str', c: 'note' }] }] }
+  const document = { 'pandoc-api-version': [1,23,1,1] as const, meta: {}, blocks: [{ t: 'Para', c: [note] }] }
+  const style = withoutType(definition('HouseFootnote', 'Footnote Text'))
+  const read = (defs: string) => verifyReference(packageBytes(defs) as Uint8Array<ArrayBuffer>, 'docx', budget, new AbortController().signal, 'note.docx')
+  const reference = await read(style)
+  expect(prepareDocxNotes(document, undefined, reference).nativeParagraph).toBe('HouseFootnote')
+  for (const defs of [withoutId(style), withoutId(definition('Marker', 'Footnote Reference', c))]) {
+    const ref = await read(defs)
+    expect(prepareDocxNotes({ ...document, blocks: [] }, undefined, ref).count).toBe(0)
+    expect(() => prepareDocxNotes(document, undefined, ref)).toThrow(/stable.*ID/i)
+  }
+})
+
+test('a writer cannot drop the aliases of an active bound reference style', async () => {
+  const defs = definition(technical, technical, p, aliases('Other,Another'))
+  await expect(run({ reference: packageBytes(defs) })).rejects.toThrow(/changed.*aliases/i)
+})
+
+test('an output-only ID-less active definition diagnoses the missing stable ID', async () => {
+  await expect(run({ defs: withoutId(definition(technical)) })).rejects.toThrow(/stable.*ID/i)
+})
+
+test('writer receives a typed copy for active defaulted paragraphs while the caller reference stays intact', async () => {
+  const active = withoutType(definition(technical)), idle = withoutType(definition('Draft'))
+  const defs = active + idle
+  const reference = packageBytes(defs, undefined, defs)
+  const original = reference.slice()
+  const ledger = createRuntimeBudget(8_000_000)
+  const controller = new AbortController()
+  await expect(run({ reference, defs, effects: defs, options: { accounting: ledger, signal: controller.signal },
+    observe: (_ast, writerReference) => {
+      for (const path of ['word/styles.xml', 'word/stylesWithEffects.xml']) {
+        const xml = readStyles(writerReference!, path)
+        expect(xml).toContain(idle)
+        expect(xml).toMatch(/<x:style[^>]*x:type="paragraph"[^>]*><x:name foreign:val="unchanged" x:val='IDML-P-epigraph'/)
+      }
+      controller.abort()
+    }
+  })).rejects.toMatchObject({ name: 'AbortError' })
+  expect(reference).toEqual(original)
+  expect(ledger.ownedBytes).toBe(0)
 })

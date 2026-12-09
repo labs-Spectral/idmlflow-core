@@ -1,3 +1,4 @@
+import { idLengthMessage, nameLengthMessage, reservedWordFamily, wordStyleLimit } from './word-compatibility.js'
 import { applyXmlEdits, attribute, invalidDocx, isElement, word, type XmlEdit, type XmlElement, type XmlPart } from './xml.js'
 import { defaultPrimary, displayKey, roleKey, validWordPrimary, type ResolvedWordStyle, type StyleFamily, type WordStyleName, type WordStyleReceipt } from './style-names.js'
 import { failure } from '../pandoc/error.js'
@@ -7,8 +8,10 @@ import { checkStyleRelationships, effectsPath, mainRelationships, readContentTyp
 export const privateBookmarkName = /^IdmlNote[0-9]+$/i
 
 interface Definition {
-  id: string
+  id?: string
+  aliases: string[]
   family: string
+  defaultedFamily: boolean
   primary?: string
   stockFirst: boolean
   custom: boolean
@@ -21,10 +24,10 @@ interface Property {
   children: number
   attributes: { uri: string; local: string; value: string }[]
 }
-interface Index { ids: Map<string, Definition>; names: Map<string, string | null> }
+interface Index { ids: Map<string, Definition>; names: Map<string, Definition | null> }
 export interface DocxReference {
-  paragraphs: Map<string, string>
-  marker?: string
+  paragraphs: Map<string, string | null>
+  marker?: string | null
   bookmarks: Set<string>
   styles?: Index
   effects?: Index
@@ -106,33 +109,35 @@ function knownNativeId(id: string) {
 
 function indexStyles(part: XmlPart, owner?: RuntimeLease, visit?: (definition: Definition, name: XmlElement | undefined) => void, retainFormatting = false): Index {
   if (!isElement(part.root, 'styles')) throw invalidDocx('Invalid Word styles root', part.path)
-  const ids = new Map<string, Definition>(), names = new Map<string, string | null>()
+  const ids = new Map<string, Definition>(), names = new Map<string, Definition | null>()
   for (const style of part.root.children) {
     if (!isElement(style, 'style')) continue
-    const id = attribute(style, 'styleId'), family = attribute(style, 'type')
+    const id = attribute(style, 'styleId'), declaredFamily = attribute(style, 'type')
+    const family = declaredFamily ?? 'paragraph'
     const nameNodes = style.children.filter(child => isElement(child, 'name'))
     const primary = attribute(nameNodes[0], 'val')
-    if (!id || !family || nameNodes.length > 1 || (nameNodes.length && primary === undefined)) throw invalidDocx('Invalid Word style definition or primary name: ' + id, part.path)
-    if (ids.has(id)) throw invalidDocx('Duplicate Word style ID: ' + id, part.path)
-    owner?.grow('Word style identities', 384 + 4 * (id.length + family.length + (primary?.length ?? 0)))
-    const definition = {
-      id, family, primary, stockFirst: id === 'FirstParagraph' && stockFirst(style, part),
+    if (id === '' || !family || nameNodes.length > 1 || (nameNodes.length && primary === undefined)) throw invalidDocx('Invalid Word style definition or primary name: ' + id, part.path)
+    if (id !== undefined && ids.has(id)) throw invalidDocx('Duplicate Word style ID: ' + id, part.path)
+    owner?.grow('Word style identities', 384 + 4 * ((id?.length ?? 0) + family.length + (primary?.length ?? 0)))
+    const definition: Definition = {
+      id, aliases: [], family, defaultedFamily: declaredFamily === undefined, primary, stockFirst: id === 'FirstParagraph' && stockFirst(style, part),
       custom: ['true', '1', 'on'].includes(attribute(style, 'customStyle') ?? ''),
-      native: knownNativeId(id) || ['true', '1', 'on'].includes(attribute(style, 'default') ?? '') ||
+      native: (id !== undefined && knownNativeId(id)) || ['true', '1', 'on'].includes(attribute(style, 'default') ?? '') ||
         ['false', '0', 'off'].includes(attribute(style, 'customStyle') ?? ''),
-      formatting: retainFormatting ? styleFormatting(style, owner) : undefined
+      formatting: id && retainFormatting ? styleFormatting(style, owner) : undefined
     }
-    ids.set(id, definition)
+    if (id !== undefined) ids.set(id, definition)
     const register = (name: string) => {
       // NFKC and case conversion can expand a single Unicode scalar.
       owner?.grow('Word normalized name index', 160 + 64 * name.length)
       const key = displayKey(name)
-      if (key) names.set(key, !names.has(key) || names.get(key) === id ? id : null)
+      if (key) names.set(key, !names.has(key) || names.get(key) === definition ? definition : null)
     }
     if (primary) register(primary)
     for (const aliases of style.children.filter(child => isElement(child, 'aliases'))) {
       const values = attribute(aliases, 'val') ?? ''
       owner?.grow('Word aliases', 64 + 32 * values.length)
+      definition.aliases.push(values)
       for (const value of values.split(',')) register(value)
     }
     visit?.(definition, nameNodes[0])
@@ -146,10 +151,10 @@ export function readReferenceStyles(part: XmlPart, refs: DocxReference, owner?: 
     if (primary && family === 'paragraph') {
       if (primary === 'Footnote Text' && refs.paragraphs.has(primary)) throw invalidDocx('Ambiguous native note paragraph style', part.path)
       owner?.grow('DOCX reference paragraph style name', 128)
-      refs.paragraphs.set(primary, id)
+      refs.paragraphs.set(primary, id ?? null)
     } else if (family === 'character' && primary === 'Footnote Reference') {
-      if (refs.marker) throw invalidDocx('Ambiguous native note marker style', part.path)
-      refs.marker = id
+      if (refs.marker !== undefined) throw invalidDocx('Ambiguous native note marker style', part.path)
+      refs.marker = id ?? null
     }
   }, true)
 }
@@ -176,14 +181,20 @@ interface Binding extends ResolvedWordStyle {
 }
 function available(index: Index | undefined, name: string, id: string, path: string) {
   const owner = index?.names.get(displayKey(name))
-  if (owner !== undefined && owner !== id)
-    throw invalidDocx('Word style name or alias collision for ' + name + ' (' + id + ', ' + (owner ?? 'multiple IDs') + ')', path)
+  if (owner !== undefined && owner?.id !== id)
+    throw invalidDocx('Word style name or alias collision for ' + name + ' (' + id + ', ' + (owner ? owner.id ?? 'style without a stable ID' : 'multiple definitions') + ')', path)
+}
+function checkWordLengths(name: string, id: string, def: Definition | undefined, path: string) {
+  if (id.length > wordStyleLimit) throw invalidDocx(idLengthMessage, path)
+  const aliases = def?.aliases.reduce((sum, value) => sum + (value ? 1 + value.length : 0), 0) ?? 0
+  if (name.length + aliases > wordStyleLimit) throw invalidDocx(nameLengthMessage, path)
 }
 function checkEffects(index: Index | undefined, binding: Binding) {
   if (!index) return
   const alt = index.ids.get(binding.styleId)
   if (alt && (alt.family !== binding.family || alt.primary !== binding.writerName || (binding.stockFirst && !alt.stockFirst)))
     throw invalidDocx('Contradictory stylesWithEffects definition for ' + binding.styleId, effectsPath)
+  if (alt) checkWordLengths(binding.name, binding.styleId, alt, effectsPath)
   available(index, binding.writerName, binding.styleId, effectsPath)
   available(index, binding.name, binding.styleId, effectsPath)
 }
@@ -213,10 +224,10 @@ export class WordStylePlan {
       if (!def) throw invalidDocx('Missing required reference style ID: ' + required, stylesPath)
     } else {
       def = index?.ids.get(technical)
-      const candidate = index?.names.get(displayKey(technical))
-      if (candidate === null) throw invalidDocx('Ambiguous reference primary or alias for ' + technical, stylesPath)
-      const legacy = candidate === undefined ? undefined : index?.ids.get(candidate)
+      const legacy = index?.names.get(displayKey(technical))
+      if (legacy === null) throw invalidDocx('Ambiguous reference primary or alias for ' + technical, stylesPath)
       if (legacy?.primary === technical) {
+        if (!legacy.id) throw invalidDocx('Reference style requires a stable Word style ID: ' + technical, stylesPath)
         if (def && def !== legacy) throw invalidDocx('Conflicting reference IDs for ' + technical + ': ' + def.id + ', ' + legacy.id, stylesPath)
         def = legacy
       }
@@ -243,10 +254,13 @@ export class WordStylePlan {
     if (def && name !== def.primary && !def.custom && def.id !== technical && def.primary !== technical)
       throw invalidDocx('Ambiguous Word style identity for rename: ' + def.id, stylesPath)
     this.owner?.grow('Word active role binding and normalized keys', 640 + 80 * (name.length + writerName.length + styleId.length))
+    checkWordLengths(name, styleId, def, stylesPath)
+    const key = displayKey(name)
+    const reserved = reservedWordFamily(key)
+    if (reserved && reserved !== family) throw invalidDocx('Word primary name ' + name + ' is reserved for the ' + reserved + ' family', stylesPath)
     available(index, name, styleId, stylesPath)
     available(index, writerName, styleId, stylesPath)
     if (this.byId.has(styleId)) throw invalidDocx('Multiple tuples bind Word style ' + styleId, stylesPath)
-    const key = displayKey(name)
     const previous = this.byName.get(key)
     if (previous) throw invalidDocx('Requested Word style name collision for ' + name + ' (' + previous + ', ' + styleId + ')', stylesPath)
     const binding = {
@@ -267,7 +281,7 @@ export class WordStylePlan {
         const binding = this.byId.get(attribute(style, 'styleId') ?? '')
         if (!binding) continue
         const primary = attribute(style.children.find(child => isElement(child, 'name')), 'val')
-        if (binding.defined || attribute(style, 'type') !== binding.family || primary !== binding.name)
+        if (binding.defined || (attribute(style, 'type') ?? 'paragraph') !== binding.family || primary !== binding.name)
           throw invalidDocx('Changed final Word style definition for ' + binding.styleId, part.path)
         binding.defined = true
       }
@@ -293,8 +307,10 @@ export class WordStylePlan {
     }
   }
 
-  verifyFormatting(id: string, style: XmlElement, path: string, scratch?: RuntimeLease) {
+  verifyFormatting(id: string, aliases: readonly string[], style: XmlElement, path: string, scratch?: RuntimeLease) {
     const original = (path === effectsPath ? this.reference?.effects : this.reference?.styles)?.ids.get(id)
+    if (original && (original.aliases.length !== aliases.length || original.aliases.some((value, i) => value !== aliases[i])))
+      throw invalidDocx('Writer changed reference aliases for ' + id, path)
     if (original?.formatting && !sameFormatting(original.formatting, styleFormatting(style, scratch)))
       throw invalidDocx('Writer changed reference formatting or style links for ' + id, path)
   }
@@ -344,13 +360,15 @@ export async function finalizeWordStyles(parts: DocxParts, plan: WordStylePlan) 
     await parts.xml(path, (part, scratch) => {
       const edits: XmlEdit[] = []
       const index = indexStyles(part, scratch, (def, node) => {
+        if (!def.id) return
         const binding = plan.byId.get(def.id)
         if (!binding) return
         if (!node || !validWordPrimary(def.primary))
           throw invalidDocx('Writer style ' + def.id + ' requires a usable primary name', path)
         if (def.family !== binding.family || def.primary !== binding.writerName || (binding.stockFirst && !def.stockFirst))
           throw invalidDocx('Contradictory writer ' + (effects ? 'stylesWithEffects' : 'style') + ' definition for ' + def.id, path)
-        plan.verifyFormatting(def.id, node.parent!, path, scratch)
+        checkWordLengths(binding.name, def.id, def, path)
+        plan.verifyFormatting(def.id, def.aliases, node.parent!, path, scratch)
         if (def.primary !== binding.name) {
           if (def.native) throw invalidDocx('Cannot rename a native Word style: ' + def.id, path)
           scratch?.grow('Word style primary edit', 128 + 16 * binding.name.length)
@@ -360,6 +378,9 @@ export async function finalizeWordStyles(parts: DocxParts, plan: WordStylePlan) 
       for (const binding of plan.byId.values()) {
         if (effects && plan.expectsEffects(binding.styleId) && !index.ids.has(binding.styleId))
           throw invalidDocx('Missing writer stylesWithEffects definition for ' + binding.styleId, path)
+        const named = index.names.get(displayKey(binding.writerName))
+        if (named && !named.id && named.primary === binding.writerName)
+          throw invalidDocx('Writer style requires a stable Word style ID: ' + binding.writerName, path)
         if (!effects && !index.ids.has(binding.styleId)) throw invalidDocx('Missing writer style definition for ' + binding.styleId, path)
         available(index, binding.name, binding.styleId, path)
         available(index, binding.writerName, binding.styleId, path)

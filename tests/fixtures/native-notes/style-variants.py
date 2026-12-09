@@ -36,3 +36,10 @@ def unnamed(path, data):
         return data.replace(b"</w:styles>", b'<w:style w:type="paragraph" w:styleId="UnusedHouse"><w:basedOn w:val="BodyText"/></w:style></w:styles>')
     return data
 transform(folder / "stock.docx", folder / "unnamed.docx", unnamed)
+
+def optional_styles(path, data):
+    if path == "word/styles.xml":
+        styles = b'<w:style w:type="paragraph"><w:name w:val="House draft"/></w:style><w:style><w:name w:val="House review"/></w:style><w:style w:styleId="HouseIndex"><w:name w:val="House index"/></w:style><w:style w:styleId="HouseQuote" w:customStyle="1"><w:name w:val="House quotation"/><w:basedOn w:val="BodyText"/></w:style>'
+        return data.replace(b"</w:styles>", styles + b"</w:styles>")
+    return data
+transform(folder / "stock.docx", folder / "optional.docx", optional_styles)
