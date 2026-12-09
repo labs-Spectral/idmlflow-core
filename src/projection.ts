@@ -9,6 +9,8 @@ import { writerMimeTypes } from './pandoc/types.js'
 import type { RuntimeAccounting, RuntimeLease } from './runtime-accounting.js'
 import { fixedByteView } from './wasm/bytes.js'
 import { prepareWriterDocument, projectionFiles, sha256, verifyPackage, verifyReference, type ProjectedMedia } from './projection-files.js'
+import { prepareDocxNotes, finalizeDocxNotes } from './docx/notes.js'
+import { editDocxPackage } from './docx/package.js'
 import capabilities from './pandoc/writer-policy.json' with { type: 'json' }
 import type WriterPolicy from './pandoc/writer-policy.json'
 
@@ -122,6 +124,7 @@ export async function writeProjection(target: ProjectionTarget, port: PandocAstP
   let handedOff = false
   try {
     const input = options.referenceDoc
+    let referenceParagraphs: ReadonlyMap<string, string> | undefined
     let referenceDoc: PandocAstOptions['referenceDoc']
     let reference: Receipt['options']['reference'] = null
     if (input) {
@@ -136,7 +139,7 @@ export async function writeProjection(target: ProjectionTarget, port: PandocAstP
       const bytes = new Uint8Array(view)
       const hash = await sha256(bytes, accounting)
       if (expectedHash !== undefined && expectedHash !== hash) throw failure('asset_integrity', 'pandoc.resources', 'Reference document hash mismatch')
-      await verifyReference(bytes, format, budget, signal, originalPath, accounting)
+      referenceParagraphs = await verifyReference(bytes, format, budget, signal, originalPath, accounting, verification)
       const filename = 'ref-' + hash + '.' + format
       reference = { originalPath, filename, sha256: hash }
       referenceDoc = { filename, bytes }
@@ -167,7 +170,8 @@ export async function writeProjection(target: ProjectionTarget, port: PandocAstP
     if (snapshot.bytes > remaining) throw failure('limit_exceeded', 'pandoc.export', 'Final AST and reference exceed input budget')
     const { files, paths, media } = await projectionFiles(projection.resources, resources, generation, format,
       remaining - snapshot.bytes, budget.maxFiles - (referenceDoc ? 1 : 0), signal, writerInput, accounting, verification)
-    const styles = prepareWriterDocument(snapshot.document, paths, format, format === 'markdown' ? writerInput : verification)
+    const styles = prepareWriterDocument(snapshot.document, paths, format, format === 'markdown' ? writerInput : verification, referenceParagraphs)
+    const notes = format === 'docx' ? prepareDocxNotes(snapshot.document, verification, referenceParagraphs) : undefined
     if (format === 'odt' && styles.size && !referenceDoc) throw failure('unsupported_rule', 'pandoc.export', 'Named ODT styles require a matching reference document')
     for (const bytes of Object.values(files)) remaining -= bytes.length
     validateOwnedPandocAst(snapshot.document, { ...budget, maxInputBytes: remaining })
@@ -194,12 +198,26 @@ export async function writeProjection(target: ProjectionTarget, port: PandocAstP
     // Injected providers transfer their result to this boundary through their structural DTO.
     if (accounting && !returned) returned = accounting.reserve({ 'supplied writer result': length + 2 * stderr.length })
     writerInput?.release()
-    publication?.grow('published artifact copy', length)
-    const bytes = new Uint8Array(view)
     verification?.grow('retained writer stderr', 2 * stderr.length)
-    returned?.release()
+    let bytes: Uint8Array<ArrayBuffer>
+    if (notes?.count) {
+      const raw = accounting?.reserve({ 'owned DOCX writer result': length })
+      try {
+        const original = new Uint8Array(view)
+        returned?.release()
+        bytes = await editDocxPackage(original, budget, signal, accounting, publication,
+          parts => finalizeDocxNotes(parts, notes, verification))
+      } finally { raw?.release() }
+    } else {
+      publication?.grow('published artifact copy', length)
+      bytes = new Uint8Array(view)
+      returned?.release()
+    }
+    const finalLength = bytes.length
+    if (utf8Length(stderr) > budget.maxOutputBytes - finalLength - sidecarBytes)
+      throw failure('limit_exceeded', 'pandoc.export', 'Final writer output and stderr exceed budget')
     await verifyPackage(bytes, format, media, styles, budget, signal, metadata, accounting, verification)
-    const artifact = { sha256: await sha256(bytes, accounting), byteLength: length }
+    const artifact = { sha256: await sha256(bytes, accounting), byteLength: finalLength }
     signal.throwIfAborted()
     if (verification) measureJson(policy, { ...budget, maxInputBytes: budget.maxOutputBytes }, chargeSnapshot(verification)!)
     const receipt = {
@@ -207,7 +225,7 @@ export async function writeProjection(target: ProjectionTarget, port: PandocAstP
       media, artifact, writerStderr: stderr, options: { budget, writer: structuredClone(policy), reference }, capabilities: projection.capabilities
     }
     const envelope = { receipt, diagnostics }
-    const metaBudget = { ...budget, maxInputBytes: budget.maxOutputBytes - length - sidecarBytes }
+    const metaBudget = { ...budget, maxInputBytes: budget.maxOutputBytes - finalLength - sidecarBytes }
     // Publish an independent graph and pre-admit both the structured serializer
     // and its result. Native reply owners may then retire prior to document cleanup.
     const serializer = accounting?.reserve({})

@@ -70,6 +70,8 @@ The host supplies `loadPandocWasm`. For the pinned Pandoc 3.9 asset, preallocate
 
 Pass a semantic mapping from source paragraph or character styles to editorial roles. Supply `referenceDoc: {filename, bytes}` for a reference DOCX or ODT. The returned `bytes`, `files` and `receipt` describe the main output, sidecars and observed media handling. Markdown links sidecars. DOCX and ODT can embed supported media. Callers should inspect each media disposition before reporting a complete export. Named styles for ODT must exist in the supplied reference.
 
+DOCX places the native footnote marker in the first authored paragraph, including paragraphs wrapped by a role or identifier. The writer keeps later paragraphs and source tabs. Note paragraphs use Word’s Footnote Text unless their role matches a paragraph style in the supplied reference. That style retains its ID, formatting and links to other styles. Body paragraphs can use the same role independently. A note starting with an empty paragraph or structural block produces a writer diagnostic.
+
 The `@spectral_labs/idmlflow/contracts` export contains the Rust-derived engine types, options and request/result validation. `createIdmlClient` exposes individual engine operations, including inspection, Hub and DocBook transformations, style export, editing and release of document handles. An injected `PandocAstPort` can serve projections when it implements `exportAst`, `convertMathMl` and `dispose` for Pandoc 3.9 and JSON API `[1, 23, 1, 1]`.
 
 ## Node and CLI

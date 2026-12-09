@@ -1,0 +1,54 @@
+{
+  "fixtures": [
+    {
+      "file": "Archive-text.idml",
+      "bytes": 1758,
+      "sha256": "254fce6e59e7fe20951b4af328fd7ab0ed43c0c58da8bee200e2e811dc371504",
+      "sourceRevision": "4285db214ce6492cda21a05523ac8b2bd3d0bd60",
+      "sourceGenerator": "qualification/writers/fixtures/repeated-logo.py",
+      "generatorArgument": "0",
+      "expectedText": "Archive register",
+      "kind": "deterministic owned synthetic IDML; no user source"
+    },
+    {
+      "file": "Archive-logo.idml",
+      "bytes": 2596,
+      "sha256": "1ce7e98e1c5c6efe1eb467f9512d7694515cb2ce63d0c257e7330afd66913c81",
+      "sourceRevision": "4285db214ce6492cda21a05523ac8b2bd3d0bd60",
+      "sourceGenerator": "qualification/writers/fixtures/repeated-logo.py",
+      "generatorArgument": "2",
+      "expectedText": "Archive register",
+      "kind": "deterministic owned synthetic IDML; no user source",
+      "embeddedPngSha256": "5e3d382db4dd83d59aa5742793ad6b7903409e865c83bcbc54835049f043bc15"
+    },
+    {
+      "file": "Archive-missing.idml",
+      "bytes": 1982,
+      "sha256": "9662143906bf893ab03c2a6e48f831f2b744eb3bf1b9b9822184d4b95ac8215f",
+      "sourceRevision": "4285db214ce6492cda21a05523ac8b2bd3d0bd60",
+      "sourceGenerator": "missing-image.py",
+      "generatorArgument": "",
+      "expectedText": "Archive register",
+      "kind": "deterministic owned synthetic IDML; no user source",
+      "adaptation": "Local missing Links/absent.png paragraph added to the pinned Archive-text.idml fixture."
+    },
+    {
+      "file": "Archive-notes.idml",
+      "bytes": 2750,
+      "sha256": "65df0d57aefba992ffd21186ee510d8e843f1f1938f687f86a1f2940bd8ae7c6",
+      "sourceGenerator": "native-notes.py",
+      "generatorArgument": "",
+      "expectedText": "Archive register",
+      "kind": "deterministic owned synthetic IDML; no user source",
+      "adaptation": "Two native Footnote elements added to the pinned Archive-text.idml, with a literal leading content tab and a two-paragraph note."
+    }
+  ],
+  "license": "Generator source retains AGPL-3.0-only; see original SDK release source license.",
+  "sourceRepository": "https://github.com/negativemachine/idmlflow",
+  "generators": {
+    "book.py": "9fc32ae2ec8d9c470463fcb3f2459d5461d44e098920e3ebb0a969aff1a050ce",
+    "repeated-logo.py": "3fc6bab8ddc2ca7a9bf6686c9f9bfd4538aafd19f817c898cc4c1c4138ffd001",
+    "missing-image.py": "5f253fe9ced4af7a617d55864272692d9cc387c567ea481a421c1073d4efb27c",
+    "native-notes.py": "cb627bf80139d58dff67fe764c731727ba17c2adfed393c306f6b57337819ab4"
+  }
+}

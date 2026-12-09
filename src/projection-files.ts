@@ -1,5 +1,7 @@
 import type { RuntimeAccounting, RuntimeLease } from './runtime-accounting.js'
 import { markupBytes, utf8Length } from './pandoc/budget.js'
+import { parseXml } from './docx/xml.js'
+import { referenceParagraphStyles } from './docx/styles.js'
 import { SaxesParser, type SaxesTagNS } from 'saxes'
 import { zipIndex } from './assembly/zip-index.js'
 import { fixedByteView } from './wasm/bytes.js'
@@ -139,11 +141,12 @@ type Attr = [string, string[], [string, string][]]
 type Citation = { citationPrefix: unknown[]; citationSuffix: unknown[]; citationMode: { t: string } }
 const citationAffixes = ['citationPrefix', 'citationSuffix'] as const
 // This pass consumes the validated, owned final Pandoc AST. It has no IDML input.
-export function prepareWriterDocument(ast: PandocDocument, paths: Map<string, string>, format: PandocAstFormat, owner?: RuntimeLease) {
+export function prepareWriterDocument(ast: PandocDocument, paths: Map<string, string>, format: PandocAstFormat, owner?: RuntimeLease,
+  docxReferenceParagraphs?: ReadonlyMap<string, string>) {
   const styles = new Map<string, string>()
   const used = new Set<string>()
   const office = format === 'odt' || format === 'docx'
-  function visit(value: unknown, characterStyle: boolean, markdown?: 'normal' | 'raised', noteScope?: 'body' | 'indented'): boolean {
+  function visit(value: unknown, characterStyle: boolean, markdown?: 'normal' | 'raised', noteScope?: 'body' | 'indented', inDocxNote = false): boolean {
     if (value === null || typeof value !== 'object') return false
     const node = value as Node
     const indented = markdown && noteScope && (node.t === 'Para' || node.t === 'Plain') &&
@@ -200,8 +203,11 @@ export function prepareWriterDocument(ast: PandocDocument, paths: Map<string, st
           if (!(node.c[1] as Node[]).every(child => child.t === 'Para' || child.t === 'Plain')) throw unsupported('Office paragraph role needs paragraph contents')
         }
         if (!paragraph) characterStyle = true
-        attr[2].push(['custom-style', name])
-        styles.set(name, paragraph ? 'paragraph' : 'text')
+        // Unbound note paragraphs inherit the native Word note style.
+        if (!inDocxNote || !paragraph || docxReferenceParagraphs?.has(name)) {
+          attr[2].push(['custom-style', name])
+          styles.set(name, paragraph ? 'paragraph' : 'text')
+        }
       }
     }
     const fields = value as Record<string, unknown>
@@ -213,7 +219,7 @@ export function prepareWriterDocument(ast: PandocDocument, paths: Map<string, st
     for (const key in fields) {
       if (!Object.hasOwn(fields, key)) continue
       const child = fields[key]
-      if (visit(child, characterStyle, childMarkdown, childNoteScope)) hasNote = true
+      if (visit(child, characterStyle, childMarkdown, childNoteScope, inDocxNote || (format === 'docx' && node.t === 'Note'))) hasNote = true
       if (markdown && Array.isArray(child)) {
         if (indented && key === 'c') markdownNoteIndent(child, 'spell', owner)
         const runs = prepareMarkdownInlines(child, owner)
@@ -255,7 +261,8 @@ function readXml(bytes: Uint8Array, budget: PandocAstBudget, open: (node: SaxesT
 
 /** Validate the actual expanded reference once before Pandoc receives the original ZIP bytes. */
 export async function verifyReference(bytes: Uint8Array<ArrayBuffer>, format: PandocAstFormat, budget: PandocAstBudget,
-  signal: AbortSignal, name: string, accounting?: RuntimeAccounting) {
+  signal: AbortSignal, name: string, accounting?: RuntimeAccounting, referenceOwner?: RuntimeLease) {
+  let paragraphs: ReadonlyMap<string, string> | undefined
   let remaining = budget.maxInputBytes
   const members = new Set<string>()
   let matchesFormat = false
@@ -275,6 +282,8 @@ export async function verifyReference(bytes: Uint8Array<ArrayBuffer>, format: Pa
         if (format === 'odt' && entry.sourcePath === 'mimetype') {
           working?.grow('reference decoded MIME', 4 * data.length)
           matchesFormat = new TextDecoder().decode(data) === 'application/vnd.oasis.opendocument.text'
+        } else if (format === 'docx' && entry.sourcePath === 'word/styles.xml') {
+          paragraphs = referenceParagraphStyles(parseXml(entry.sourcePath, data, budget, working), referenceOwner)
         } else if (format === 'docx' && entry.sourcePath === '[Content_Types].xml') {
           working?.grow('reference XML parsing', markupBytes(data))
           readXml(data, budget, node => {
@@ -287,6 +296,7 @@ export async function verifyReference(bytes: Uint8Array<ArrayBuffer>, format: Pa
       } finally { working?.release() }
     }
     if (!matchesFormat) throw invalid('Reference document has a different package format')
+    return paragraphs
   } catch (error) {
     signal.throwIfAborted()
     const e = error as { code?: string; diagnostic?: { code: string } }
