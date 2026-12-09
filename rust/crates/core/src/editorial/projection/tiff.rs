@@ -5,9 +5,9 @@ pub(super) const MAX_INPUT: usize = 64 * 1024 * 1024;
 pub(super) const MAX_ICC: usize = 4 * 1024 * 1024;
 const MAX_PIXELS: u64 = 25_000_000;
 const MAX_FIELDS: usize = 4096;
-const TAGS: [u16; 21] = [
+const TAGS: [u16; 23] = [
     254, 255, 256, 257, 258, 259, 262, 273, 274, 277, 278, 279, 284, 320, 322, 323, 324, 325, 338,
-    339, 34675,
+    339, 32997, 32998, 34675,
 ];
 
 #[derive(Clone, Copy)]
@@ -165,7 +165,10 @@ pub(super) fn inspect(bytes: &[u8]) -> Checked<Metadata<'_>> {
             return Err(unsupported("TIFF contains subsidiary image directories"));
         } else if tag == 34665 {
             // EXIF is descriptive metadata. The top-level next-IFD pointer determines pages.
-            directory(bytes, order, entry.scalar()? as usize)?;
+            if entry.count != 1 || !matches!(entry.kind, 4 | 13) {
+                return Err(MALFORMED);
+            }
+            directory(bytes, order, order.u32(entry.data) as usize)?;
         }
     }
     let get = |tag| fields[TAGS.binary_search(&tag).expect("known TIFF tag")];
@@ -173,6 +176,9 @@ pub(super) fn inspect(bytes: &[u8]) -> Checked<Metadata<'_>> {
     let width = scalar(256, 0)?;
     let height = scalar(257, 0)?;
     let orientation = scalar(274, 1)?;
+    if scalar(32997, 1)? != 1 || scalar(32998, 1)? != 1 {
+        return Err(unsupported("TIFF image and tile depth must be one"));
+    }
     if width == 0 || height == 0 || !(1..=8).contains(&orientation) {
         return Err(MALFORMED);
     }

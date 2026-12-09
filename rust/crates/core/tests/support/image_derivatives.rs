@@ -12,7 +12,7 @@ const ROOT: &str = "http://ns.adobe.com/AdobeInDesign/idml/1.0/packaging";
 #[derive(Default)]
 struct TiffOptions<'a> {
     big_endian: bool,
-    exif: bool,
+    exif_kind: Option<u16>,
     multipage: bool,
     width: Option<u32>,
     orientation: Option<u16>,
@@ -38,7 +38,7 @@ fn tiff(o: TiffOptions<'_>) -> Vec<u8> {
             v.to_le_bytes()
         }
     };
-    let count = 11 + u16::from(o.exif) + u16::from(o.icc.is_some());
+    let count = 11 + u16::from(o.exif_kind.is_some()) + u16::from(o.icc.is_some());
     let pixels = 14 + u32::from(count) * 12;
     let additional = pixels + 6;
     let mut b = if o.big_endian {
@@ -73,9 +73,9 @@ fn tiff(o: TiffOptions<'_>) -> Vec<u8> {
             b.extend(long(value));
         }
     }
-    if o.exif {
+    if let Some(kind) = o.exif_kind {
         b.extend(short(34665));
-        b.extend(short(4));
+        b.extend(short(kind));
         b.extend(long(1));
         b.extend(long(additional));
     }
@@ -84,11 +84,11 @@ fn tiff(o: TiffOptions<'_>) -> Vec<u8> {
         b.extend(short(34675));
         b.extend(short(7));
         b.extend(long(icc.len() as u32));
-        b.extend(long(additional + if o.exif { 6 } else { 0 }));
+        b.extend(long(additional + if o.exif_kind.is_some() { 6 } else { 0 }));
     }
     b.extend(long(if o.multipage { additional } else { 0 }));
     b.extend([42; 6]);
-    if o.exif || o.multipage {
+    if o.exif_kind.is_some() || o.multipage {
         b.extend(short(0));
         b.extend(long(0));
     }
@@ -96,6 +96,39 @@ fn tiff(o: TiffOptions<'_>) -> Vec<u8> {
         b.extend(icc);
     }
     b
+}
+
+// One uncompressed 16×16 tile containing the requested number of 8-bit planes.
+fn tiled_tiff(image_depth: u32, tile_depth: u32) -> Vec<u8> {
+    let count = 12u16;
+    let pixels = 14 + u32::from(count) * 12;
+    let fields = [
+        (256u16, 4u16, 16u32),
+        (257, 4, 16),
+        (258, 3, 8),
+        (259, 3, 1),
+        (262, 3, 1),
+        (277, 3, 1),
+        (322, 4, 16),
+        (323, 4, 16),
+        (324, 4, pixels),
+        (325, 4, 16 * 16 * tile_depth),
+        (32997, 4, image_depth),
+        (32998, 4, tile_depth),
+    ];
+    let mut bytes = b"II\x2a\0\x08\0\0\0".to_vec();
+    bytes.extend(count.to_le_bytes());
+    for (tag, kind, value) in fields {
+        bytes.extend(tag.to_le_bytes());
+        bytes.extend(kind.to_le_bytes());
+        bytes.extend(1u32.to_le_bytes());
+        bytes.extend(value.to_le_bytes());
+    }
+    bytes.extend(0u32.to_le_bytes());
+    for plane in 0..tile_depth {
+        bytes.extend(std::iter::repeat_n(42 + plane as u8, 16 * 16));
+    }
+    bytes
 }
 
 fn chunk(b: &mut Vec<u8>, key: &[u8; 4], data: &[u8]) {
@@ -253,7 +286,7 @@ fn image_derivatives_preflight_linked_tiff_only_with_adapter() {
     for big_endian in [false, true] {
         let tiff = tiff(TiffOptions {
             big_endian,
-            exif: true,
+            exif_kind: Some(4),
             ..Default::default()
         });
         let (mut e, d, m) = linked(&tiff);
@@ -291,6 +324,70 @@ fn image_derivatives_preflight_linked_tiff_only_with_adapter() {
         assert!(r.get("sourceData").is_none());
         assert!(r.get("iccSha256").is_none());
         assert!(p.resources[0].bytes.is_none());
+    }
+}
+
+#[test]
+fn image_derivatives_accept_bounded_classic_exif_ifd_and_long_pointers() {
+    for (big_endian, kind) in [(false, 4), (true, 4), (false, 13), (true, 13)] {
+        let bytes = tiff(TiffOptions {
+            big_endian,
+            exif_kind: Some(kind),
+            ..Default::default()
+        });
+        let (mut e, d, m) = linked(&bytes);
+        supply_resource(&mut e, d, "source", &bytes);
+        let result = e.prepare_pandoc(m, target()).unwrap();
+        assert!(
+            result.diagnostics.is_empty(),
+            "EXIF pointer type {kind}: {:?}",
+            result.diagnostics
+        );
+        assert_eq!(request(&result.value, 0)["sourceSha256"], sha(&bytes));
+        assert_eq!(request(&result.value, 0)["width"], 2);
+    }
+
+    let mut hostile = tiff(TiffOptions {
+        exif_kind: Some(13),
+        ..Default::default()
+    });
+    let pointer = 10 + 11 * 12 + 8;
+    hostile[pointer..pointer + 4].copy_from_slice(&(u32::MAX - 1).to_le_bytes());
+    let (mut e, d, m) = linked(&hostile);
+    supply_resource(&mut e, d, "source", &hostile);
+    let result = e.prepare_pandoc(m, target()).unwrap();
+    assert_eq!(
+        result.value.resources[0].placeholder,
+        Some(MediaPlaceholder::InvalidData)
+    );
+    assert!(result.value.image_requests.is_empty());
+}
+
+#[test]
+fn image_derivatives_refuse_either_non_unit_tiff_depth() {
+    let single_plane = tiled_tiff(1, 1);
+    let (mut e, d, m) = linked(&single_plane);
+    supply_resource(&mut e, d, "source", &single_plane);
+    let accepted = e.prepare_pandoc(m, target()).unwrap();
+    assert!(accepted.diagnostics.is_empty());
+    assert_eq!(request(&accepted.value, 0)["width"], 16);
+    assert_eq!(request(&accepted.value, 0)["height"], 16);
+
+    for (image_depth, tile_depth) in [(2, 2), (2, 1), (1, 2), (0, 1)] {
+        let bytes = tiled_tiff(image_depth, tile_depth);
+        let (mut e, d, m) = linked(&bytes);
+        supply_resource(&mut e, d, "source", &bytes);
+        let refused = e.prepare_pandoc(m, target()).unwrap();
+        assert!(
+            refused.value.image_requests.is_empty(),
+            "depths {image_depth}/{tile_depth}"
+        );
+        assert_eq!(
+            refused.value.resources[0].placeholder,
+            Some(MediaPlaceholder::NonEmbeddable)
+        );
+        assert_eq!(refused.diagnostics[0].code, "image_conversion_refused");
+        assert!(refused.diagnostics[0].locator.is_some());
     }
 }
 
