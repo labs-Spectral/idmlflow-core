@@ -331,3 +331,15 @@ test('an unconfirmed Worker termination keeps its runtime and transferred-open r
     else Reflect.deleteProperty(globalThis, 'Worker')
   }
 })
+
+test('runtime image configuration forwards limits and rejects a caller port before reading files', async () => {
+  const config = { ...browserConfig, profile: profiles.browser, loadImageMagickWasm: async () => new Uint8Array() }
+  expect(() => createQualifiedBrowserRuntime({ ...config, imageConversionLimits: { maxPixels: 0 } })).toThrow(/image conversion limit/)
+  expect(() => createBrowserRuntime({ ...browserConfig, hostPolicy: largerHost, imageConversionLimits: {} })).toThrow(/require.*loader/)
+  const runtime = createQualifiedBrowserRuntime(config)
+  const caller = { convert() { throw Error('unexpected conversion') }, dispose() { throw Error('caller owns port') } }
+  try {
+    await expect(runtime.convert([], {}, { format: 'markdown' }, { imageConversion: caller })).rejects.toThrow(/caller-owned image port/)
+  } finally { await runtime.dispose() }
+  expect(runtime.ownedBytes).toBe(0)
+})

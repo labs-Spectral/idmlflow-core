@@ -1,7 +1,9 @@
 import type { IdmlClient, ResponseLease } from './client.js'
 import type { MappedId, MathSupplement, Output, ProjectionTarget } from './generated/contracts.js'
+import type { ImageConversionPort } from './images/types.js'
+import { supplyPreparedImages, type DerivativeFiles } from './projection-images.js'
 import type { ResourceHost } from './resource-host.js'
-import { effectiveBudget, chargeSnapshot, measureJson, utf8Length } from './pandoc/budget.js'
+import { effectiveBudget, chargeSnapshot, measureJson, snapshotJson, utf8Length } from './pandoc/budget.js'
 import { failure } from './pandoc/error.js'
 import type { PandocAstBudget, PandocAstFormat, PandocAstPort } from './pandoc/port.js'
 import { snapshotPandocAst, validateOwnedPandocAst } from './pandoc/validate.js'
@@ -28,6 +30,8 @@ export type ProjectedMedia = Omit<Output.ProjectionResource, 'bytes'> & {
 }
 
 export interface ProjectionOptions {
+  /** The caller owns this adapter and its disposal. */
+  imageConversion?: ImageConversionPort
   wordStyleNames?: readonly WordStyleName[]
   budget: PandocAstBudget
   accounting?: RuntimeAccounting
@@ -93,21 +97,24 @@ export async function qualifyMath(preparation: Pick<Output.ProjectionPreparation
 }
 
 async function qualifiedProjection(client: IdmlClient, mapped: MappedId, target: ProjectionTarget, port: PandocAstPort,
-  budget: PandocAstBudget, signal: AbortSignal, retain: (lease: ResponseLease) => void, accounting?: RuntimeAccounting) {
+  budget: PandocAstBudget, signal: AbortSignal, retain: (lease: ResponseLease) => void, resources: ResourceHost,
+  images?: ImageConversionPort, owner?: RuntimeLease, accounting?: RuntimeAccounting) {
   let preparedLease: ResponseLease | undefined
   const prepared = await client.preparePandoc(mapped, target, { signal, retainResponse: lease => { retain(lease); preparedLease = lease } })
   const preparation = prepared.value
-  const math = accounting?.reserve({})
+  let math: RuntimeLease | undefined
   let succeeded = false
   try {
+    const derivatives = await supplyPreparedImages(client, preparation, resources, images, budget, signal, owner, accounting)
+    math = accounting?.reserve({})
     const supplements = await qualifyMath(preparation, port, budget, signal, accounting, math)
     if (math) measureJson(supplements, { maxNodes: Number.MAX_SAFE_INTEGER, maxDepth: Number.MAX_SAFE_INTEGER, maxInputBytes: Number.MAX_SAFE_INTEGER }, (bytes, nodes) =>
-      math.grow('native supplement request and wire', 8 * bytes + 128 * nodes))
+      math!.grow('native supplement request and wire', 8 * bytes + 128 * nodes))
     const final = await client.toPandoc(preparation.id, supplements, { signal, retainResponse: retain })
     math?.release()
     preparedLease?.keep(preparation.id, prepared.diagnostics)
     succeeded = true
-    return { projection: final.value, generation: preparation.generation, versions: final.versions, diagnostics: [...prepared.diagnostics, ...final.diagnostics] }
+    return { derivatives, projection: final.value, generation: preparation.generation, versions: final.versions, diagnostics: [...prepared.diagnostics, ...final.diagnostics] }
   } finally {
     math?.release()
     // Cancellation of a native job may already have invalidated the entire Worker generation.
@@ -116,17 +123,29 @@ async function qualifiedProjection(client: IdmlClient, mapped: MappedId, target:
   }
 }
 
-export function projectDocument(client: IdmlClient, mapped: MappedId, target: ProjectionTarget, port: PandocAstPort,
+export async function projectDocument(client: IdmlClient, mapped: MappedId, target: ProjectionTarget, port: PandocAstPort,
   resources: ResourceHost, options: ProjectionOptions): Promise<ProjectedArtifact> {
-  return projectWithCapturedStyles(client, mapped, target, port, resources, options)
+  const images = options.imageConversion
+  if (!images) return projectWithCapturedStyles(client, mapped, target, port, resources, options)
+  const capture = options.accounting?.reserve({})
+  try {
+    const owned = snapshotJson(target, effectiveBudget(options.budget), chargeSnapshot(capture)).snapshot as ProjectionTarget
+    return await projectWithCapturedStyles(client, mapped, owned, port, resources, options, undefined, images)
+  } finally { capture?.release() }
 }
 
 export async function projectWithCapturedStyles(client: IdmlClient, mapped: MappedId, target: ProjectionTarget, port: PandocAstPort,
-  resources: ResourceHost, options: ProjectionOptions, captured?: ReadonlyMap<string, WordStyleName>): Promise<ProjectedArtifact> {
+  resources: ResourceHost, options: ProjectionOptions, captured?: ReadonlyMap<string, WordStyleName>, images?: ImageConversionPort): Promise<ProjectedArtifact> {
   const leases: ResponseLease[] = []
   try {
-    return await writeProjection(target, port, resources, options, (budget, signal) =>
-      qualifiedProjection(client, mapped, target, port, budget, signal, lease => leases.push(lease), options.accounting), captured)
+    if (images) {
+      if (target.imageConversion != null && target.imageConversion !== 'tiff-to-png-v1')
+        throw failure('unsupported_rule', 'pandoc.resources', 'Unsupported image conversion recipe')
+      target.imageConversion = 'tiff-to-png-v1'
+    }
+    return await writeProjection(target, port, resources, options, (budget, signal, owner) =>
+      qualifiedProjection(client, mapped, target, port, budget, signal, lease => leases.push(lease), resources,
+        images, owner, options.accounting), captured)
   } finally {
     for (const lease of leases) lease.release()
   }
@@ -134,7 +153,7 @@ export async function projectWithCapturedStyles(client: IdmlClient, mapped: Mapp
 
 // Both hosts finish native preparation before exporting this qualified projection.
 export async function writeProjection(target: ProjectionTarget, port: PandocAstPort, resources: ResourceHost, options: ProjectionOptions,
-  finish: (budget: PandocAstBudget, signal: AbortSignal) => Promise<Awaited<ReturnType<typeof qualifiedProjection>>>, captured?: ReadonlyMap<string, WordStyleName>): Promise<ProjectedArtifact> {
+  finish: (budget: PandocAstBudget, signal: AbortSignal, owner?: RuntimeLease) => Promise<Omit<Awaited<ReturnType<typeof qualifiedProjection>>, 'derivatives'> & { derivatives?: DerivativeFiles }>, captured?: ReadonlyMap<string, WordStyleName>): Promise<ProjectedArtifact> {
   const format = target.format
   if (!format || !['markdown', 'docx', 'odt', 'epub'].includes(format) || format === 'ast') throw failure('unsupported_rule', 'pandoc.export', 'Select an editorial writer')
   const budget = Object.freeze(effectiveBudget(options.budget, port.budget && effectiveBudget(port.budget)))
@@ -169,7 +188,7 @@ export async function writeProjection(target: ProjectionTarget, port: PandocAstP
       reference = { originalPath, filename, sha256: hash }
       referenceDoc = { filename, bytes }
     }
-    const { projection, generation, versions, diagnostics } = await finish(budget, signal)
+    const { projection, derivatives, generation, versions, diagnostics } = await finish(budget, signal, writerInput)
     signal.throwIfAborted()
     if (projection.receipt.target.format !== format) throw failure('invalid_contract', 'pandoc.export', 'Projection target changed during preparation')
     const policy = capabilities[format]
@@ -194,7 +213,7 @@ export async function writeProjection(target: ProjectionTarget, port: PandocAstP
     let remaining = budget.maxInputBytes - (referenceDoc?.bytes.byteLength ?? 0)
     if (snapshot.bytes > remaining) throw failure('limit_exceeded', 'pandoc.export', 'Final AST and reference exceed input budget')
     const { files, paths, media } = await projectionFiles(projection.resources, resources, generation, format,
-      remaining - snapshot.bytes, budget.maxFiles - (referenceDoc ? 1 : 0), signal, writerInput, accounting, verification)
+      remaining - snapshot.bytes, budget.maxFiles - (referenceDoc ? 1 : 0), signal, writerInput, accounting, verification, derivatives)
     const wordStyles = format === 'docx' ? new WordStylePlan(wordNames, docxReference, verification) : undefined
     const styles = prepareWriterDocument(snapshot.document, paths, format, format === 'markdown' ? writerInput : verification, wordStyles)
     const notes = format === 'docx' ? prepareDocxNotes(snapshot.document, verification, docxReference) : undefined

@@ -1,3 +1,4 @@
+import { createBrowserImageConversionPort, type ImageConversionConfig, type ImageConversionLimits } from './images/index.js'
 import { collectAssembly, type AssemblyFile, type AssemblyLimits, type AssemblySource } from './assembly.js'
 import { createIdmlClient, type ResponseLease } from './client.js'
 import type { Limits, MappingProfile, ProjectionTarget } from './generated/contracts.js'
@@ -13,6 +14,8 @@ import { fixedByteView } from './wasm/bytes.js'
 import idml from './wasm/asset-manifest.json' with { type: 'json' }
 
 export type BrowserRuntimeConfig = Pick<BrowserPandocAstConfig, 'budget' | 'loadPandocWasm'> & {
+  loadImageMagickWasm?: ImageConversionConfig['loadWasm']
+  imageConversionLimits?: Partial<ImageConversionLimits>
   hostPolicy: BrowserHostPolicy
   limits: Limits
   assemblyLimits?: Pick<AssemblyLimits, 'maxAssemblyBytes'>
@@ -26,13 +29,13 @@ type QualifiedBrowserRuntimeConfig = Omit<BrowserRuntimeConfig, 'hostPolicy'> & 
 
 /** Legacy entry point that checks the versioned reference profile. */
 export function createQualifiedBrowserRuntime(config: QualifiedBrowserRuntimeConfig) {
-  const profile = { ...config.profile }
+  const { profile: supplied, ...rest } = config
+  const profile = { ...supplied }
   validateRuntimeProfile(profile)
-  const { limits, assemblyLimits, wasmAssetUrl, budget, loadPandocWasm, maxSharedBytes } = config
-  return createBrowserRuntime({ hostPolicy: profile, limits, assemblyLimits, wasmAssetUrl, budget, loadPandocWasm, maxSharedBytes })
+  return createBrowserRuntime({ ...rest, hostPolicy: profile })
 }
 
-/** One serialized, two-Worker session. Returned artifacts belong to the caller. */
+/** Serialized IDML and Pandoc session with an optional lazy image Worker. */
 export function createBrowserRuntime(config: BrowserRuntimeConfig) {
   const {
     hostPolicy,
@@ -40,6 +43,7 @@ export function createBrowserRuntime(config: BrowserRuntimeConfig) {
     budget: requestedBudget,
     wasmAssetUrl,
     loadPandocWasm,
+    loadImageMagickWasm, imageConversionLimits,
     maxSharedBytes,
   } = config
   const idmlHeapBytes = hostPolicy?.idmlHeapBytes
@@ -59,6 +63,11 @@ export function createBrowserRuntime(config: BrowserRuntimeConfig) {
   // Both adapters validate their configuration now and create Workers on first use.
   const client = createIdmlClient({ limits, wasmAssetUrl, maxHeapBytes: idmlHeapBytes, accounting: capacity })
   const port = createPandocAstPort({ budget, loadPandocWasm, maxHeapBytes: pandocHeapBytes })
+  if (!loadImageMagickWasm && imageConversionLimits)
+    throw failure('invalid_contract', 'pandoc.resources', 'Image conversion limits require a runtime image loader')
+  const images = loadImageMagickWasm && createBrowserImageConversionPort({
+    loadWasm: loadImageMagickWasm, limits: imageConversionLimits,
+  })
   const workers = capacity.reserve({
     'IDML linear memory': idmlHeapBytes,
     'Pandoc linear memory': pandocHeapBytes,
@@ -95,6 +104,10 @@ export function createBrowserRuntime(config: BrowserRuntimeConfig) {
       let operationSignal: AbortSignal
       let artifact: ProjectedArtifact
       try {
+        const supplied = options.imageConversion
+        if (images && supplied)
+          throw failure('invalid_contract', 'pandoc.resources', 'Select a runtime image loader or a caller-owned image port')
+        const imageConversion = images ?? supplied
         const callerSignal = options.signal
         const signal = callerSignal ? AbortSignal.any([lifetime.signal, callerSignal]) : lifetime.signal
         operationSignal = signal
@@ -150,7 +163,7 @@ export function createBrowserRuntime(config: BrowserRuntimeConfig) {
             referenceDoc, accounting: capacity, retainArtifact: lease => { published = lease },
             budget,
             signal,
-          }, wordStyleNames)
+          }, wordStyleNames, imageConversion)
           converted = true
         } finally {
           try { await client.release(doc) }
@@ -178,7 +191,7 @@ export function createBrowserRuntime(config: BrowserRuntimeConfig) {
         lifetime.abort()
         closing = (async () => {
           await Promise.allSettled(active ? [active] : [])
-          await Promise.all([client.dispose(), port.dispose()])
+          await Promise.all([client.dispose(), port.dispose(), images?.dispose()])
           workers.release()
         })()
       }

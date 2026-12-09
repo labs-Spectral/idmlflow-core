@@ -41,8 +41,27 @@ story += para("body", run("Harbour lights mark the return."))
 if "endnote" in sys.argv:
     story += para("body", '<CharacterStyleRange><Content>End call</Content><Endnote Self="call" EndnoteTextRange="endbody"/></CharacterStyleRange>')
     story += f'<EndnoteRange Self="endbody" SourceEndnote="call">{para("body",run("Endnote on tides"))}</EndnoteRange>'
+parts = []
+if "tiff" in sys.argv:
+    from base64 import b64encode
+    from hashlib import sha256
+    from pathlib import Path
+
+    fixtures = Path(__file__).resolve().parents[1] / "images"
+    linked = (fixtures / "rgb.tif").read_bytes()
+    internal = (fixtures / "palette.tif").read_bytes()
+    embedded = b64encode((fixtures / "gray-oriented-icc.tif").read_bytes()).decode()
+    story += figure(3, "Links/plate.tif", "Repeated archival plate")
+    story += figure(4, "../Links/internal.tif", "Package plate")
+    story += figure(5, "stored.tif", "Embedded plate").replace(
+        '<Link LinkResourceURI="stored.tif"', f'<Properties><Contents>{embedded}</Contents></Properties><Link StoredState="Embedded" LinkResourceURI="stored.tif"'
+    )
+    parts.append(("Links/internal.tif", internal))
+    parts.append((f"idmlflow-tiff-{sha256(linked).hexdigest()}.png", b"reserved package path"))
 out = BytesIO()
 with ZipFile(out, "w") as archive:
     for path, xml in [("designmap.xml",design),("Resources/Styles.xml",styles),("Stories/Book.xml",f'<p:Story xmlns:p="{ns}"><Story Self="story">{story}</Story></p:Story>')]:
         archive.writestr(ZipInfo(path), xml.encode())
+    for path, data in parts:
+        archive.writestr(ZipInfo(path), data)
 sys.stdout.buffer.write(out.getvalue())

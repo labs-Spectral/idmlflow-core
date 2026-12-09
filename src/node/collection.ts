@@ -2,9 +2,12 @@ import type { Readable } from 'node:stream'
 import { isAbsolute } from 'node:path'
 import { isContract, type Output } from '../generated/contracts.js'
 import { effectiveBudget } from '../pandoc/budget.js'
+import { createNodeImageConversionPort } from './images-port.js'
+import { imageMagickAsset } from '../images/asset.js'
+import { convertPreparedImage } from '../projection-images.js'
 import { qualifyMath, writeProjection } from '../projection.js'
 import type { ResourceHost } from '../resource-host.js'
-import { createSupervisedPort, type NodePandocBudget } from './pandoc-ast-port.js'
+import { createSupervisedPort, readPinnedWasm, type NodePandocBudget } from './pandoc-ast-port.js'
 import { positive } from './pandoc-protocol.js'
 
 type ObjectMap = Record<string, unknown>
@@ -37,7 +40,7 @@ export async function readRequest(stream: Readable, limit: number) {
     !record(request) ||
     !fields(request, ['version', 'kind', 'data', 'config']) ||
     request.version !== 1 ||
-    (request.kind !== 'math' && request.kind !== 'write') ||
+    (request.kind !== 'math' && request.kind !== 'write' && request.kind !== 'image') ||
     !record(request.data) ||
     !record(request.config)
   )
@@ -87,10 +90,30 @@ export async function handleRequest(
         supplements: await qualifyMath({ id, generation, modelHash, profileHash, mathRequests }, port, budget, signal),
       }
     }
+    if (request.kind === 'image') {
+      if (!fields(data, ['id', 'generation', 'modelHash', 'profileHash', 'request', 'imageWasmPath'])) protocol()
+      const { id, generation, modelHash, profileHash, request: image, imageWasmPath } = data
+      if (!isContract('PreparationId', id) || typeof generation !== 'number' || !positive(generation) ||
+          typeof modelHash !== 'string' || typeof profileHash !== 'string' ||
+          !isContract('ImageConversionRequest', image) || image.sourceByteLength > budget.maxInputBytes ||
+          !positive(image.sourceByteLength) || typeof imageWasmPath !== 'string' || !isAbsolute(imageWasmPath) ||
+          Object.keys(image).some(k => !['index', 'source', 'origin', 'sourceMediaType', 'sourceSha256', 'sourceByteLength',
+            'width', 'height', 'orientation', 'iccSha256', 'iccByteLength', 'recipe', 'sourceData'].includes(k))) protocol()
+      const source = bytes(image.sourceData, image.sourceByteLength)
+      const codec = createNodeImageConversionPort({
+        loadWasm: active => readPinnedWasm(imageWasmPath, imageMagickAsset.wasm, 'magick.wasm', () => active.throwIfAborted()),
+      })
+      try {
+        const { supplement } = await convertPreparedImage({ id, generation, modelHash, profileHash }, image, source,
+          codec, budget.maxInputBytes, signal)
+        return { supplement }
+      } finally { await codec.dispose() }
+    }
     if (request.kind !== 'write') protocol()
     const { projection, versions, generation, diagnostics, resources, reference } = data
     if (
-      !fields(data, ['projection', 'versions', 'generation', 'diagnostics', 'resources', 'reference']) ||
+      !fields(data, ['projection', 'versions', 'generation', 'diagnostics', 'resources', 'reference',
+        ...(Object.hasOwn(data, 'derivatives') ? ['derivatives'] : [])]) ||
       !isContract('PandocProjection', projection) ||
       !isContract('Versions', versions) ||
       typeof generation !== 'number' ||
@@ -100,6 +123,24 @@ export async function handleRequest(
       !record(resources)
     )
       protocol()
+    const derivatives = new Map<number, Uint8Array<ArrayBuffer>>()
+    const encoded = data.derivatives
+    if (encoded !== undefined && !record(encoded)) protocol()
+    const expected = new Set(projection.resources.flatMap(r => r.derivation ? [r.derivation.index] : []))
+    if (expected.size !== Object.keys(encoded ?? {}).length || expected.size > budget.maxFiles) protocol()
+    if (expected.size) {
+      const originals = new Set(projection.resources.flatMap(r =>
+        !r.derivation && !r.placeholder && r.origin?.kind === 'manifest' ? [r.origin.id] : []))
+      if (originals.size !== Object.keys(resources).length || [...originals].some(id => !Object.hasOwn(resources, id)))
+        protocol()
+    }
+    let remaining = budget.maxInputBytes
+    for (const index of expected) {
+      if (!encoded || !Object.hasOwn(encoded, index)) protocol()
+      const png = bytes(encoded[index], remaining)
+      remaining -= png.length
+      derivatives.set(index, png)
+    }
     const host: ResourceHost = {
       async read(need, active) {
         active.throwIfAborted()
@@ -119,7 +160,7 @@ export async function handleRequest(
       port,
       host,
       { budget, signal, referenceDoc },
-      async () => ({ projection, versions, generation, diagnostics: diagnostics as Output.Diagnostic[] }),
+      async () => ({ projection, derivatives, versions, generation, diagnostics: diagnostics as Output.Diagnostic[] }),
     )
     const files = Object.fromEntries(
       Object.entries(artifact.files).map(([name, b]) => [name, Buffer.from(b).toString('base64')]),

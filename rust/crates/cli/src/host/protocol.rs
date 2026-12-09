@@ -1,19 +1,22 @@
 //! The single private native helper exchange. Payloads borrow their native storage.
 use crate::{Result, present};
 use idmlflow_core::{
-    Diagnostic, MathRequest, MathSupplement, PandocProjection, PreparationId, SafeInteger, Versions,
+    Diagnostic, ImageConversionRequest, ImageDerivativeSupplement, MathRequest, MathSupplement,
+    PandocProjection, PreparationId, SafeInteger, Versions,
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
 use std::{
     collections::BTreeMap,
     io::{self, Write},
+    path::Path,
 };
 
 #[derive(Clone, Copy, PartialEq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub(super) enum Kind {
     Math,
+    Image,
     Write,
 }
 #[derive(Serialize)]
@@ -71,6 +74,21 @@ pub(super) struct MathData<'a> {
     pub math_requests: &'a [MathRequest],
 }
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct ImageData<'a> {
+    pub id: PreparationId,
+    pub generation: SafeInteger,
+    pub model_hash: &'a str,
+    pub profile_hash: &'a str,
+    pub request: &'a ImageConversionRequest,
+    pub image_wasm_path: &'a Path,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct ImageReply {
+    pub supplement: ImageDerivativeSupplement,
+}
+#[derive(Serialize)]
 pub(super) struct WriteData<'a> {
     pub projection: &'a PandocProjection,
     pub generation: SafeInteger,
@@ -78,6 +96,8 @@ pub(super) struct WriteData<'a> {
     pub diagnostics: &'a [Diagnostic],
     pub resources: &'a BTreeMap<String, String>,
     pub reference: &'a Value,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub derivatives: &'a BTreeMap<u64, String>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -232,6 +252,15 @@ pub(super) fn check_receipt(
                         .or(resource.path.as_ref()),
                 )?
             || item["byteLength"].as_u64().is_none()
+            || resource.derivation.as_ref().is_some_and(|d| {
+                item["byteLength"] != d.output_byte_length.get()
+                    || item["filename"]
+                        != format!("r-derivative.{}.{}.png", d.index.get(), d.source_sha256)
+                    || item["locations"].as_array().is_none_or(Vec::is_empty)
+                    || (format == "markdown"
+                        && (item["location"] != item["filename"]
+                            || item["locations"] != serde_json::json!([item["filename"]])))
+            })
             || item["disposition"] != disposition
             || !(item["location"].is_null() || item["location"].is_string())
             || !(item["filename"].is_null() || item["filename"].is_string())

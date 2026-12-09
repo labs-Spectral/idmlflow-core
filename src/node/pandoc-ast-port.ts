@@ -15,14 +15,14 @@ import { sampleOwnedRss, supervise } from './pandoc-supervisor.js'
 
 export type NodePandocBudget = PandocAstBudget & { maxRssBytes: number }
 type Config = { budget: NodePandocBudget; timeoutMs: number; pandocWasmPath: string }
-async function readPandoc(path: string, check: () => void) {
+export async function readPinnedWasm(path: string, pin: { bytes: number; sha256: string }, name: string, check: () => void) {
   const file = await open(path, constants.O_RDONLY | constants.O_NONBLOCK)
-  const mismatch = () => failure('asset_integrity', 'pandoc.load', 'Pandoc WASM differs from manifest', 'pandoc.wasm')
+  const mismatch = () => failure('asset_integrity', 'pandoc.load', name + ' differs from manifest', name)
   try {
     const stat = await file.stat()
-    if (!stat.isFile() || stat.size !== manifest.wasm.bytes) throw mismatch()
+    if (!stat.isFile() || stat.size !== pin.bytes) throw mismatch()
     check()
-    const bytes = new Uint8Array(manifest.wasm.bytes)
+    const bytes = new Uint8Array(pin.bytes)
     let filled = 0
     while (filled < bytes.length) {
       const { bytesRead } = await file.read(bytes, filled, Math.min(1024 * 1024, bytes.length - filled), null)
@@ -30,7 +30,7 @@ async function readPandoc(path: string, check: () => void) {
       if (!bytesRead) throw mismatch()
       filled += bytesRead
     }
-    if ((await file.read(new Uint8Array(1))).bytesRead || createHash('sha256').update(bytes).digest('hex') !== manifest.wasm.sha256) throw mismatch()
+    if ((await file.read(new Uint8Array(1))).bytesRead || createHash('sha256').update(bytes).digest('hex') !== pin.sha256) throw mismatch()
     return bytes
   } finally { await file.close() }
 }
@@ -77,7 +77,7 @@ export function createSupervisedPort(config: Config, witnessFd?: number): Pandoc
     async function work(): Promise<Result> {
       check()
       let wasm: Uint8Array
-      try { wasm = await readPandoc(asset, check) }
+      try { wasm = await readPinnedWasm(asset, manifest.wasm, 'pandoc.wasm', check) }
       catch (e) { check(); throw classified(e, 'resource_missing', 'pandoc.load', 'pandoc.wasm') }
       check()
       const entry = fileURLToPath(new URL('./pandoc-child.js', import.meta.url))

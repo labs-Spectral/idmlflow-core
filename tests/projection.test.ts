@@ -601,3 +601,15 @@ test('ODT retains distinct style definitions and uses once across repeated defin
   parts[0][1] = wrap(both.repeat(20) + definition('Body', 'text'))
   expect(await styleIndexAfterParts('odt', parts, expected)).toEqual([twoDefinitions, bothWithUses])
 })
+
+test('an image port selects the native recipe on a captured caller target', async () => {
+  const target: import('../src/generated/contracts.js').ProjectionTarget = { format: 'markdown' }
+  const preparePandoc = vi.fn(async () => { throw new Error('observed preparation') })
+  const client = { preparePandoc } as unknown as sdk.IdmlClient
+  const imageConversion = { convert: vi.fn(), dispose: vi.fn() }
+  await expect(sdk.projectDocument(client, {} as import('../src/generated/contracts.js').MappedId, target, observer(), { read: vi.fn() },
+    { budget, imageConversion })).rejects.toThrow('observed preparation')
+  expect(preparePandoc).toHaveBeenCalledWith({}, { format: 'markdown', imageConversion: 'tiff-to-png-v1' }, expect.anything())
+  expect(target).toEqual({ format: 'markdown' })
+  expect(imageConversion.dispose).not.toHaveBeenCalled()
+})

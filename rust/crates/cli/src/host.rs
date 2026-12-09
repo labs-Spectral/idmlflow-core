@@ -1,3 +1,4 @@
+mod images;
 mod protocol;
 use crate::{
     Args, Budget, Profile, Result,
@@ -28,6 +29,7 @@ pub struct Helper {
     timeout: Duration,
     reference: Value,
     reference_receipt: Value,
+    image_wasm_path: Option<PathBuf>,
 }
 impl Helper {
     pub fn new(args: &Args, profile: &Profile) -> Result<Self> {
@@ -88,6 +90,10 @@ impl Helper {
             budget,
             reference,
             reference_receipt,
+            image_wasm_path: args
+                .optional("image-wasm")
+                .map(std::path::absolute)
+                .transpose()?,
         })
     }
     fn call<T: serde::Serialize, R: serde::de::DeserializeOwned>(
@@ -97,15 +103,12 @@ impl Helper {
         limit: u64,
     ) -> Result<R> {
         let max_in = usize::try_from(65536 + 4 * limit + 2 * self.budget.max_input_bytes.get())?;
-        let max_out = usize::try_from(
-            65536
-                + 2 * self.budget.max_output_bytes.get()
-                + if kind == protocol::Kind::Math {
-                    limit
-                } else {
-                    0
-                },
-        )?;
+        let output_budget = match kind {
+            protocol::Kind::Image => 2 * self.budget.max_input_bytes.get(),
+            protocol::Kind::Math => 2 * self.budget.max_output_bytes.get() + limit,
+            protocol::Kind::Write => 2 * self.budget.max_output_bytes.get(),
+        };
+        let max_out = usize::try_from(65536 + output_budget)?;
         let input = protocol::encode(kind, &self.config, data, max_in)?;
         let (out, success) = supervisor::exchange(
             &self.node,
@@ -151,7 +154,7 @@ impl Invocation {
             if fmt == ProjectionFormat::Ast {
                 return Err("A writer format is required".into());
             }
-            let target = args.json_or(
+            let mut target = args.json_or(
                 "target",
                 limit,
                 ProjectionTarget {
@@ -159,6 +162,9 @@ impl Invocation {
                     ..Default::default()
                 },
             )?;
+            if args.optional("image-wasm").is_some() {
+                target.image_conversion = Some(ImageConversionRecipe::TiffToPngV1);
+            }
             if target.format != fmt {
                 return Err("Target format must match --format".into());
             }
@@ -321,8 +327,11 @@ impl<'a> Book<'a> {
             },
             |e| e.prepare_pandoc(mapped, target.clone()),
         )?;
-        // The Engine retains the native preparation handle. The host needs only
-        // formula identities here; release the returned resource buffers now.
+        let mut preparation = self.record(pre);
+        // The engine owns its prepared descriptors. Drop the returned buffers before calling helpers.
+        drop(std::mem::take(&mut preparation.resources));
+        let mut remaining = helper.budget.max_input_bytes.get();
+        let derivatives = self.image_derivatives(helper, &mut preparation, &mut remaining)?;
         let ProjectionPreparation {
             id: pid,
             generation,
@@ -330,7 +339,7 @@ impl<'a> Book<'a> {
             profile_hash,
             math_requests,
             ..
-        } = self.record(pre);
+        } = preparation;
         // Only formulas and their native generation/occurrence identities enter the math exchange.
         let supplements: Vec<MathSupplement> = if math_requests.is_empty() {
             vec![]
@@ -358,7 +367,6 @@ impl<'a> Book<'a> {
         self.diagnostics.extend(output.diagnostics);
         let mut projection = output.value;
         let mut resources = BTreeMap::new();
-        let mut remaining = helper.budget.max_input_bytes.get();
         for resource in &projection.resources {
             if resource
                 .bytes
@@ -370,10 +378,13 @@ impl<'a> Book<'a> {
             let Some(MediaOrigin::Manifest(id)) = &resource.origin else {
                 continue;
             };
-            if resource.placeholder.is_some() || resources.contains_key(&id.0) {
+            if resource.derivation.is_some()
+                || resource.placeholder.is_some()
+                || resources.contains_key(&id.0)
+            {
                 continue;
             }
-            if resources.len() as u64 >= helper.budget.max_files.get() {
+            if (resources.len() + derivatives.len()) as u64 >= helper.budget.max_files.get() {
                 return Err("Writer resource count limit".into());
             }
             let bytes = self.assembly.resource(
@@ -391,6 +402,7 @@ impl<'a> Book<'a> {
             versions: &versions,
             diagnostics: &self.diagnostics,
             resources: &resources,
+            derivatives: &derivatives,
             reference: &helper.reference,
         };
         let result: protocol::WriteReply = helper.call(protocol::Kind::Write, &data, limit)?;
@@ -434,7 +446,11 @@ impl<'a> Book<'a> {
                 if format != "markdown" || !name.starts_with("r-") || name.contains(['/', '\\']) {
                     return Err("Invalid linked file".into());
                 }
-                expected.insert(name, &media["sha256"]);
+                if let Some(previous) = expected.insert(name, &media["sha256"])
+                    && previous != &media["sha256"]
+                {
+                    return Err("Conflicting linked file digest".into());
+                }
             }
         }
         if files.len() != expected.len() {
