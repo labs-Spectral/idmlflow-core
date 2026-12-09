@@ -690,7 +690,8 @@ impl Engine {
         &self,
         mapped: MappedId,
         target: ProjectionTarget,
-    ) -> Result<editorial::projection::Prepared, EngineError> {
+        include_image_data: bool,
+    ) -> Result<(editorial::projection::Prepared, Vec<Diagnostic>), EngineError> {
         let state = self
             .documents
             .get(&StageRef::Mapped(mapped).document())
@@ -716,6 +717,7 @@ impl Engine {
             &state.package,
             &state.cache,
             target,
+            include_image_data,
             remaining,
         )
     }
@@ -724,7 +726,7 @@ impl Engine {
         mapped: MappedId,
         target: ProjectionTarget,
     ) -> EngineResult<ProjectionPreparation> {
-        let prepared = self.pandoc_draft(mapped, target)?;
+        let (mut prepared, diagnostics) = self.pandoc_draft(mapped, target, true)?;
         let id = prepared.public.id;
         let state = self
             .documents
@@ -732,9 +734,22 @@ impl Engine {
             .ok_or_else(EngineError::handle)?;
         let remaining =
             state.package.metadata.limits.max_artifact_bytes.get() - state.editorial_bytes;
+        let source_data = prepared
+            .public
+            .image_requests
+            .iter_mut()
+            .map(|request| request.source_data.take())
+            .collect::<Vec<_>>();
         let charge = editorial::size(&prepared, remaining)?;
-        editorial::size(&prepared.public, remaining - charge)?;
-        let output = prepared.public.clone();
+        let mut output = OperationOutput::new(prepared.public.clone());
+        for (request, data) in output.value.image_requests.iter_mut().zip(source_data) {
+            request.source_data = data;
+        }
+        output.diagnostics = diagnostics;
+        let response = editorial::size(&output.value, remaining - charge)?;
+        if !output.diagnostics.is_empty() {
+            editorial::size(&output.diagnostics, remaining - charge - response)?;
+        }
         let key = state
             .stages
             .insert(mapped.0.session, Some(StageRef::Mapped(mapped)), |h| {
@@ -744,7 +759,51 @@ impl Engine {
         state.preparations.insert(id, prepared);
         state.editorial_bytes += charge;
         state.editorial_charges.insert(key, charge);
-        Ok(OperationOutput::new(output))
+        Ok(output)
+    }
+    /// Validate the PNG and its source/recipe binding, retaining only its receipt.
+    /// Codec execution and verification of the claimed converter are host responsibilities.
+    pub fn supply_image_derivative(
+        &mut self,
+        preparation: PreparationId,
+        supplement: ImageDerivativeSupplement,
+    ) -> EngineResult<ImageDerivativeReceipt> {
+        let key = StageRef::Preparation(preparation);
+        let state = self
+            .documents
+            .get_mut(&key.document())
+            .ok_or_else(EngineError::handle)?;
+        let prepared = state
+            .preparations
+            .get_mut(&preparation)
+            .ok_or_else(EngineError::handle)?;
+        let remaining =
+            state.package.metadata.limits.max_artifact_bytes.get() - state.editorial_bytes;
+        let (receipt, mut left) =
+            editorial::projection::validate_derivative(&prepared.public, &supplement, remaining)?;
+        let slot = &mut prepared.image_derivatives[receipt.index.get() as usize];
+        let receipt_size = editorial::size(&receipt, left)?;
+        left -= receipt_size;
+        if let Some(previous) = slot {
+            if previous != &receipt {
+                return Err(EngineError::new(
+                    "conflicting_image_derivative",
+                    "media",
+                    "A different PNG was already supplied for this image",
+                ));
+            }
+        } else {
+            // The slot already carries the four serialized bytes of null.
+            let charge = receipt_size - 4;
+            crate::xml::charge(&mut left, charge, "Image derivative receipt")?;
+            state.editorial_bytes += charge;
+            *state
+                .editorial_charges
+                .get_mut(&key)
+                .expect("live preparation charge") += charge;
+            *slot = Some(receipt.clone());
+        }
+        Ok(OperationOutput::new(receipt))
     }
     pub fn to_pandoc(
         &mut self,
@@ -940,7 +999,7 @@ impl Engine {
     ) -> EngineResult<Vec<ResourceNeed>> {
         match (stage, operation) {
             (StageRef::Mapped(id), OperationSpec::PreparePandoc { target }) => {
-                match self.pandoc_draft(id, target) {
+                match self.pandoc_draft(id, target, false) {
                     Ok(_) => Ok(OperationOutput::new(vec![])),
                     Err(EngineError::ResourceRequired(needs)) => Ok(OperationOutput::new(needs)),
                     Err(e) => Err(e),
@@ -955,6 +1014,7 @@ impl Engine {
                     .preparations
                     .get(&id)
                     .ok_or_else(EngineError::handle)?;
+                editorial::projection::require_derivatives(prepared)?;
                 editorial::projection::validate_supplements(
                     &prepared.public,
                     &supplements,

@@ -27,6 +27,7 @@ macro_rules! operations {
             mappedDocument = mapped_document(id: MappedId) -> &MappedDocument [id];
             analyzeLists = analyze_lists(id: MappedId, omit: Vec<OmitGeneratedNumber>) -> ListAnalysis [id, &omit];
             preparePandoc = prepare_pandoc(mapped: MappedId, target: ProjectionTarget) -> ProjectionPreparation [mapped, target];
+            supplyImageDerivative = supply_image_derivative(preparation: PreparationId, supplement: ImageDerivativeSupplement) -> ImageDerivativeReceipt [preparation, supplement];
             toPandoc = to_pandoc(id: PreparationId, supplements: Vec<MathSupplement>) -> PandocProjection [id, supplements];
             editorialStageBytes = editorial_stage_bytes(document: DocumentId) -> SafeInteger [document];
             toDocBook = to_docbook(id: HubId, options: DocBookOptions) -> ArtifactSet [id, options];

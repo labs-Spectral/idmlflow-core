@@ -138,6 +138,27 @@ export type HubId = Handle & { readonly [handleKind]: "HubId" }
 
 export type IdmlSpacePolicy = 'indesign-thin-to-nnbsp-v1' | 'preserve'
 
+export type ImageConversionRecipe = 'tiff-to-png-v1'
+
+/**
+ * Caller-supplied provenance and PNG. Native validation checks structure and identity.
+ * The host is responsible for verifying and executing the pinned codec.
+ */
+export interface ImageDerivativeSupplement {
+  assetSha256: string
+  converter: string
+  converterVersion: string
+  generation: SafeInteger
+  index: SafeInteger
+  modelHash: string
+  outputSha256: string
+  pngBase64: string
+  preparation: PreparationId
+  profileHash: string
+  recipe: ImageConversionRecipe
+  sourceSha256: string
+}
+
 export interface InspectOptions {
   compatibility?: CompatibilityOptions
 }
@@ -522,6 +543,7 @@ export interface ProjectionParagraph {
 export interface ProjectionTarget {
   definitions?: DefinitionRelation[]
   format?: ProjectionFormat & string
+  imageConversion?: ImageConversionRecipe | null
   metadata?: {
     [k: string]: ProjectionMetadata
   }
@@ -1135,6 +1157,40 @@ export declare namespace Output {
     sourceNode: SafeInteger | null
   }
   export type IdmlSpacePolicy = 'indesign-thin-to-nnbsp-v1' | 'preserve'
+  export type ImageConversionRecipe = 'tiff-to-png-v1'
+  export interface ImageConversionRequest {
+    height: SafeInteger
+    iccByteLength?: SafeInteger | null
+    iccSha256?: string | null
+    index: SafeInteger
+    orientation: SafeInteger
+    origin: MediaOrigin
+    recipe: ImageConversionRecipe
+    source: SourceRef
+    sourceByteLength: SafeInteger
+    /**
+     * Canonical base64 for package or embedded originals. Manifest bytes stay with the host.
+     */
+    sourceData?: string | null
+    sourceMediaType: string
+    sourceSha256: string
+    width: SafeInteger
+  }
+  export interface ImageDerivativeReceipt {
+    assetSha256: string
+    converter: string
+    converterVersion: string
+    height: SafeInteger
+    index: SafeInteger
+    outputByteLength: SafeInteger
+    outputMediaType: string
+    outputSha256: string
+    recipe: ImageConversionRecipe
+    sourceByteLength: SafeInteger
+    sourceMediaType: string
+    sourceSha256: string
+    width: SafeInteger
+  }
   export interface IndexPageMarker {
     end: boolean
     hiddenText: string | null
@@ -1749,6 +1805,7 @@ export declare namespace Output {
   export interface ProjectionPreparation {
     generation: SafeInteger
     id: PreparationId
+    imageRequests?: ImageConversionRequest[]
     mathRequests: MathRequest[]
     modelHash: string
     profileHash: string
@@ -1782,6 +1839,7 @@ export declare namespace Output {
      */
     bytes: number[] | null
     captionNode: SafeInteger | null
+    derivation?: ImageDerivativeReceipt | null
     graphicNode: SafeInteger
     matchedBy: MediaMatch | null
     mediaType: string | null
@@ -1807,6 +1865,7 @@ export declare namespace Output {
   export interface ProjectionTarget {
     definitions: DefinitionRelation[]
     format: ProjectionFormat & string
+    imageConversion?: ImageConversionRecipe | null
     metadata: {
       [k: string]: ProjectionMetadata
     }
@@ -2376,6 +2435,8 @@ export type HubPropertyNode = Output.HubPropertyNode
 export type HubReference = Output.HubReference
 export type HubReferences = Output.HubReferences
 export type HubRule = Output.HubRule
+export type ImageConversionRequest = Output.ImageConversionRequest
+export type ImageDerivativeReceipt = Output.ImageDerivativeReceipt
 export type IndexPageMarker = Output.IndexPageMarker
 export type IndexTopic = Output.IndexTopic
 export type Inspection = Output.Inspection
@@ -2513,6 +2574,7 @@ export interface WasmEngine {
   sourceBytes(document: DocumentId): EngineResult<Array<number>>
   sourcePart(document: DocumentId, path: string): EngineResult<Array<number>>
   styles(hub: HubId, request: StyleExportRequest): EngineResult<Output.ArtifactSet>
+  supplyImageDerivative(preparation: PreparationId, supplement: ImageDerivativeSupplement): EngineResult<Output.ImageDerivativeReceipt>
   supplyResource(document: DocumentId, supplied: SuppliedResource): EngineResult<null>
   taggedDocument(id: TaggedId): EngineResult<Output.TaggedDocument>
   toDocBook(id: HubId, options: DocBookOptions): EngineResult<Output.ArtifactSet>
@@ -2522,7 +2584,7 @@ export interface WasmEngine {
   xmlPart(document: DocumentId, path: string): EngineResult<Output.XmlArena>
 }
 
-export const operationNames = ["analyzeLists","applyMapping","applyPhasePatch","artifacts","beforeWorkspaceFilter","buildCompound","buildEditorial","buildSorted","buildSortedWithWorkspace","compoundDocument","compoundWorkspacePolicy","editorialDocument","editorialStageBytes","evictResources","forkCompound","hubDocument","inspect","mappedDocument","modify","open","packageMetadata","phaseDocument","preparePandoc","projectHubProperties","projectHubPropertiesWithFontmaps","release","releaseStage","resolvedSource","resourceRequirements","sourceBytes","sourcePart","styles","supplyResource","taggedDocument","toDocBook","toHub","toPandoc","toTagged","xmlPart"] as const
+export const operationNames = ["analyzeLists","applyMapping","applyPhasePatch","artifacts","beforeWorkspaceFilter","buildCompound","buildEditorial","buildSorted","buildSortedWithWorkspace","compoundDocument","compoundWorkspacePolicy","editorialDocument","editorialStageBytes","evictResources","forkCompound","hubDocument","inspect","mappedDocument","modify","open","packageMetadata","phaseDocument","preparePandoc","projectHubProperties","projectHubPropertiesWithFontmaps","release","releaseStage","resolvedSource","resourceRequirements","sourceBytes","sourcePart","styles","supplyImageDerivative","supplyResource","taggedDocument","toDocBook","toHub","toPandoc","toTagged","xmlPart"] as const
 
 export interface ContractTypes {
   AdditionalSource: AdditionalSource
@@ -2584,6 +2646,10 @@ export interface ContractTypes {
   HubReferences: HubReferences
   HubRule: HubRule
   IdmlSpacePolicy: IdmlSpacePolicy
+  ImageConversionRecipe: ImageConversionRecipe
+  ImageConversionRequest: ImageConversionRequest
+  ImageDerivativeReceipt: ImageDerivativeReceipt
+  ImageDerivativeSupplement: ImageDerivativeSupplement
   IndexPageMarker: IndexPageMarker
   IndexTopic: IndexTopic
   InspectOptions: InspectOptions

@@ -1413,7 +1413,7 @@ pub struct MediaResource {
     pub placeholder: Option<MediaPlaceholder>,
 }
 #[cfg_attr(feature = "contract-schema", derive(schemars::JsonSchema))]
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(tag = "kind", content = "id", rename_all = "camelCase")]
 pub enum MediaOrigin {
     Manifest(ResourceId),

@@ -55,7 +55,13 @@ impl PngImageData {
     }
 }
 
-fn png(mut chunks: &[u8]) -> Option<Variant> {
+pub(crate) struct PngMetadata<'a> {
+    pub width: u32,
+    pub height: u32,
+    pub icc_zlib: Option<&'a [u8]>,
+}
+
+fn png(mut chunks: &[u8], derivative: bool) -> Option<(Variant, PngMetadata<'_>)> {
     let mut header = None;
     let mut palette = false;
     let mut idat_started = false;
@@ -66,6 +72,9 @@ fn png(mut chunks: &[u8]) -> Option<Variant> {
     let mut sequence = 0u32;
     let mut frame_uses_idat = false;
     let mut frame_data = PngImageData::default();
+    let mut png_ancillary = 0u8;
+    let mut icc_zlib = None;
+    let mut palette_entries = 0;
     while !chunks.is_empty() {
         let size = be32(take(&mut chunks, 4)?) as usize;
         if size > 0x7fff_ffff {
@@ -104,6 +113,54 @@ fn png(mut chunks: &[u8]) -> Option<Variant> {
             continue;
         }
         let (depth, color, width, height) = header?;
+        if derivative {
+            let flag = match kind {
+                b"IHDR" | b"PLTE" | b"IDAT" | b"IEND" => 0,
+                b"iCCP" if !palette && !idat_started && png_ancillary & 2 == 0 => {
+                    let end = data.iter().take(80).position(|&b| b == 0)?;
+                    let name = &data[..end];
+                    if name.is_empty()
+                        || name[0] == b' '
+                        || name[end - 1] == b' '
+                        || name.windows(2).any(|b| b == b"  ")
+                        || name.iter().any(|b| !matches!(b, 32..=126 | 161..=255))
+                        || data.get(end + 1) != Some(&0)
+                    {
+                        return None;
+                    }
+                    icc_zlib = Some(data.get(end + 2..)?);
+                    1
+                }
+                b"sRGB"
+                    if !palette
+                        && !idat_started
+                        && png_ancillary & 1 == 0
+                        && size == 1
+                        && data[0] <= 3 =>
+                {
+                    2
+                }
+                b"gAMA" if !palette && !idat_started && size == 4 && be32(data) > 0 => 4,
+                b"cHRM" if !palette && !idat_started && size == 32 => 8,
+                b"pHYs" if !idat_started && size == 9 && data[8] <= 1 => 16,
+                b"tRNS"
+                    if !idat_started
+                        && match color {
+                            0 => size == 2,
+                            2 => size == 6,
+                            3 => palette && (1..=palette_entries).contains(&size),
+                            _ => false,
+                        } =>
+                {
+                    32
+                }
+                _ => return None,
+            };
+            if depth > 8 || png_ancillary & flag != 0 {
+                return None;
+            }
+            png_ancillary |= flag;
+        }
         match kind {
             b"PLTE" if !palette && !idat_started && !matches!(color, 0 | 4) => {
                 if data.is_empty()
@@ -114,6 +171,7 @@ fn png(mut chunks: &[u8]) -> Option<Variant> {
                     return None;
                 }
                 palette = true;
+                palette_entries = size / 3;
             }
             b"IDAT" if !data_ended && (color != 3 || palette) => {
                 // The default frame's fcTL and acTL may arrive in either order.
@@ -131,11 +189,19 @@ fn png(mut chunks: &[u8]) -> Option<Variant> {
                 if !chunks.is_empty() || !data.is_empty() || !idat.valid() {
                     return None;
                 }
-                return match frame_count {
+                let variant = match frame_count {
                     None => Some(Variant::Still),
                     Some(n) if frames == n && frame_data.valid() => Some(Variant::Animated),
                     _ => None,
-                };
+                }?;
+                return Some((
+                    variant,
+                    PngMetadata {
+                        width,
+                        height,
+                        icc_zlib,
+                    },
+                ));
             }
             b"acTL" if !idat_started && frame_count.is_none() && size == 8 && be32(data) > 0 => {
                 frame_count = Some(be32(data));
@@ -186,6 +252,15 @@ fn png(mut chunks: &[u8]) -> Option<Variant> {
         }
     }
     None
+}
+
+/// Apply the still-image reader with the deterministic derivative chunk policy.
+pub(crate) fn derivative_png(data: &[u8]) -> Option<PngMetadata<'_>> {
+    let chunks = data.strip_prefix(b"\x89PNG\r\n\x1a\n")?;
+    let (Variant::Still, meta) = png(chunks, true)? else {
+        return None;
+    };
+    Some(meta)
 }
 
 fn color_table(input: &mut &[u8], packed: u8) -> Option<usize> {
@@ -453,7 +528,7 @@ impl Container {
 }
 pub(super) fn classify(data: &[u8]) -> Container {
     let (mime, variant) = if let Some(chunks) = data.strip_prefix(b"\x89PNG\r\n\x1a\n") {
-        ("image/png", png(chunks))
+        ("image/png", png(chunks, false).map(|(variant, _)| variant))
     } else if let Some(parts) = data.strip_prefix(&[0xff, 0xd8]) {
         ("image/jpeg", jpeg::check(parts).map(|_| Variant::Still))
     } else if let Some(blocks) = data

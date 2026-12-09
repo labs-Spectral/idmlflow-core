@@ -1,0 +1,235 @@
+//! Source- and generation-bound receipt admission for opt-in image derivatives.
+use super::*;
+use base64::{Engine as _, engine::general_purpose::STANDARD};
+use flate2::{Decompress, FlushDecompress, Status};
+
+const CONVERTER: &str = "imagemagick-wasm";
+const CONVERTER_VERSION: &str = "0.0.46";
+const ASSET_SHA256: &str = "9d4d47d8cce4317c8dd2c05a57d896d71d99af454ac5d2ab51b43058cee417ae";
+const MAX_OUTPUT: usize = 64 * 1024 * 1024;
+const ICC_BUFFER: usize = 8192;
+
+fn icc_matches(input: &[u8], len: u64, hash: &str) -> bool {
+    let mut decoder = Decompress::new(true);
+    let mut digest = Sha256::new();
+    let mut buffer = [0; ICC_BUFFER];
+    loop {
+        let read = decoder.total_in();
+        let written = decoder.total_out();
+        let Ok(status) =
+            decoder.decompress(&input[read as usize..], &mut buffer, FlushDecompress::None)
+        else {
+            return false;
+        };
+        let total = decoder.total_out();
+        if total > len {
+            return false;
+        }
+        digest.update(&buffer[..(total - written) as usize]);
+        if status == Status::StreamEnd {
+            return decoder.total_in() == input.len() as u64
+                && total == len
+                && format!("{:x}", digest.finalize()) == hash;
+        }
+        if decoder.total_in() == read && total == written {
+            return false;
+        }
+    }
+}
+
+pub(crate) fn validate_derivative(
+    preparation: &ProjectionPreparation,
+    supply: &ImageDerivativeSupplement,
+    mut left: u64,
+) -> Result<(ImageDerivativeReceipt, u64)> {
+    let stale = || {
+        EngineError::new(
+            "stale_image_derivative",
+            "media",
+            "Image derivative does not match the live preparation",
+        )
+    };
+    if supply.preparation != preparation.id
+        || supply.generation != preparation.generation
+        || supply.model_hash != preparation.model_hash
+        || supply.profile_hash != preparation.profile_hash
+    {
+        return Err(stale());
+    }
+    let i = usize::try_from(supply.index.get()).map_err(|_| stale())?;
+    let request = preparation.image_requests.get(i).ok_or_else(stale)?;
+    if supply.source_sha256 != request.source_sha256 || supply.recipe != request.recipe {
+        return Err(stale());
+    }
+    let invalid = |why| at("invalid_image_derivative", why, &request.source);
+    if supply.converter != CONVERTER
+        || supply.converter_version != CONVERTER_VERSION
+        || supply.asset_sha256 != ASSET_SHA256
+    {
+        return Err(invalid(
+            "Image derivative converter pin does not match the recipe",
+        ));
+    }
+    if supply.output_sha256.len() != 64
+        || !supply
+            .output_sha256
+            .bytes()
+            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+    {
+        return Err(invalid(
+            "Image derivative output hash is not canonical SHA-256",
+        ));
+    }
+    let text = &supply.png_base64;
+    if text.len() > base64::encoded_len(MAX_OUTPUT, true).expect("bounded base64") {
+        return Err(EngineError::limit("Image derivative output byte limit"));
+    }
+    if text.is_empty() || !text.len().is_multiple_of(4) {
+        return Err(invalid("Image derivative is not canonical base64"));
+    }
+    let byte_length = text.len() / 4 * 3 - (text.len() - text.trim_end_matches('=').len()).min(2);
+    if byte_length > MAX_OUTPUT {
+        return Err(EngineError::limit("Image derivative output byte limit"));
+    }
+    let wire = size(supply, left)?;
+    left -= wire;
+    spend(&mut left, byte_length)?;
+    let bytes = STANDARD
+        .decode(text)
+        .map_err(|_| invalid("Image derivative is not canonical base64"))?;
+    let png = crate::hub::derivative_png(&bytes)
+        .ok_or_else(|| invalid("Image derivative must be a recipe-conforming still PNG"))?;
+    let (width, height) = if request.orientation.get() >= 5 {
+        (request.height, request.width)
+    } else {
+        (request.width, request.height)
+    };
+    if u64::from(png.width) != width.get() || u64::from(png.height) != height.get() {
+        return Err(invalid(
+            "Image derivative dimensions do not match the TIFF orientation",
+        ));
+    }
+    match (png.icc_zlib, &request.icc_sha256, request.icc_byte_length) {
+        (None, None, None) => (),
+        (Some(input), Some(hash), Some(len)) => {
+            spend(&mut left, ICC_BUFFER)?;
+            if !icc_matches(input, len.get(), hash) {
+                return Err(invalid(
+                    "Image derivative ICC profile does not match the source",
+                ));
+            }
+        }
+        _ => {
+            return Err(invalid(
+                "Image derivative ICC profile does not match the source",
+            ));
+        }
+    }
+    let output_sha256 = digest(&bytes);
+    if output_sha256 != supply.output_sha256 {
+        return Err(invalid(
+            "Image derivative bytes do not match the supplied hash",
+        ));
+    }
+    Ok((
+        ImageDerivativeReceipt {
+            index: supply.index,
+            recipe: supply.recipe,
+            source_media_type: request.source_media_type.clone(),
+            source_sha256: request.source_sha256.clone(),
+            source_byte_length: request.source_byte_length,
+            output_media_type: "image/png".into(),
+            output_sha256,
+            output_byte_length: safe(bytes.len()),
+            width,
+            height,
+            converter: CONVERTER.into(),
+            converter_version: CONVERTER_VERSION.into(),
+            asset_sha256: ASSET_SHA256.into(),
+        },
+        left,
+    ))
+}
+
+pub(crate) fn require_derivatives(prepared: &Prepared) -> Result<()> {
+    if let Some(i) = prepared.image_derivatives.iter().position(Option::is_none) {
+        let request = &prepared.public.image_requests[i];
+        return Err(at(
+            "missing_image_derivative",
+            "A selected TIFF still needs its PNG derivative",
+            &request.source,
+        ));
+    }
+    Ok(())
+}
+
+pub(super) fn overlay(
+    prepared: &Prepared,
+    package: &Package,
+    resources: &mut [ProjectionResource],
+    left: &mut u64,
+) -> Result<()> {
+    if prepared.image_bindings.is_empty() {
+        return Ok(());
+    }
+    // Allocate at the virtual root and reserve the first component of original
+    // paths. This also avoids file/directory and ASCII case collisions.
+    let mut occupied = BTreeSet::new();
+    let originals = package
+        .parts
+        .keys()
+        .map(String::as_str)
+        .chain(
+            package
+                .metadata
+                .manifest
+                .iter()
+                .map(|entry| entry.relative_path.as_str()),
+        )
+        .chain(
+            resources
+                .iter()
+                .filter_map(|resource| resource.path.as_deref()),
+        );
+    for path in originals {
+        let root = path.split('/').next().unwrap_or("");
+        spend(left, root.len() + 48)?;
+        occupied.insert(root.to_ascii_lowercase());
+    }
+    let mut by_source = BTreeMap::new();
+    let mut paths = Vec::new();
+    for request in &prepared.public.image_requests {
+        let hash = &request.source_sha256;
+        let ordinal = by_source.entry(hash).or_insert(0usize);
+        loop {
+            spend(left, 160)?;
+            let path = if *ordinal == 0 {
+                format!("idmlflow-tiff-{hash}.png")
+            } else {
+                format!("idmlflow-tiff-{hash}-{ordinal}.png")
+            };
+            *ordinal += 1;
+            if occupied.insert(path.clone()) {
+                paths.push(path);
+                break;
+            }
+        }
+    }
+    for &(placement, image) in &prepared.image_bindings {
+        let path = &paths[image];
+        let receipt = prepared.image_derivatives[image]
+            .as_ref()
+            .expect("validated receipt");
+        spend(
+            left,
+            path.len() + receipt.output_sha256.len() + receipt.output_media_type.len(),
+        )?;
+        *left -= size(receipt, *left)?;
+        let resource = &mut resources[placement];
+        resource.path = Some(path.clone());
+        resource.media_type = Some(receipt.output_media_type.clone());
+        resource.sha256 = Some(receipt.output_sha256.clone());
+        resource.derivation = Some(receipt.clone());
+    }
+    Ok(())
+}

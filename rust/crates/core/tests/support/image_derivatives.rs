@@ -1,0 +1,644 @@
+use super::{number, tagged};
+use base64::{Engine as _, engine::general_purpose::STANDARD};
+use idmlflow_core::*;
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::io::{Cursor, Write};
+use zip::{ZipWriter, write::SimpleFileOptions};
+
+const ASSET: &str = "9d4d47d8cce4317c8dd2c05a57d896d71d99af454ac5d2ab51b43058cee417ae";
+const ROOT: &str = "http://ns.adobe.com/AdobeInDesign/idml/1.0/packaging";
+
+#[derive(Default)]
+struct TiffOptions<'a> {
+    big_endian: bool,
+    exif: bool,
+    multipage: bool,
+    width: Option<u32>,
+    orientation: Option<u16>,
+    depth: Option<u16>,
+    color: Option<u16>,
+    sample_format: Option<u16>,
+    icc: Option<&'a [u8]>,
+}
+
+// Independently generated 2x3, one-strip grayscale TIFF. All pixels are 42.
+fn tiff(o: TiffOptions<'_>) -> Vec<u8> {
+    let short = |v: u16| {
+        if o.big_endian {
+            v.to_be_bytes()
+        } else {
+            v.to_le_bytes()
+        }
+    };
+    let long = |v: u32| {
+        if o.big_endian {
+            v.to_be_bytes()
+        } else {
+            v.to_le_bytes()
+        }
+    };
+    let count = 11 + u16::from(o.exif) + u16::from(o.icc.is_some());
+    let pixels = 14 + u32::from(count) * 12;
+    let additional = pixels + 6;
+    let mut b = if o.big_endian {
+        b"MM".to_vec()
+    } else {
+        b"II".to_vec()
+    };
+    b.extend(short(42));
+    b.extend(long(8));
+    b.extend(short(count));
+    let fields = [
+        (256, 4, o.width.unwrap_or(2)),
+        (257, 4, 3),
+        (258, 3, u32::from(o.depth.unwrap_or(8))),
+        (259, 3, 1),
+        (262, 3, u32::from(o.color.unwrap_or(1))),
+        (273, 4, pixels),
+        (274, 3, u32::from(o.orientation.unwrap_or(1))),
+        (277, 3, 1),
+        (278, 4, 3),
+        (279, 4, 6),
+        (339, 3, u32::from(o.sample_format.unwrap_or(1))),
+    ];
+    for (tag, ty, value) in fields {
+        b.extend(short(tag));
+        b.extend(short(ty));
+        b.extend(long(1));
+        if ty == 3 {
+            b.extend(short(value as u16));
+            b.extend([0, 0]);
+        } else {
+            b.extend(long(value));
+        }
+    }
+    if o.exif {
+        b.extend(short(34665));
+        b.extend(short(4));
+        b.extend(long(1));
+        b.extend(long(additional));
+    }
+    if let Some(icc) = o.icc {
+        assert!(icc.len() > 4);
+        b.extend(short(34675));
+        b.extend(short(7));
+        b.extend(long(icc.len() as u32));
+        b.extend(long(additional + if o.exif { 6 } else { 0 }));
+    }
+    b.extend(long(if o.multipage { additional } else { 0 }));
+    b.extend([42; 6]);
+    if o.exif || o.multipage {
+        b.extend(short(0));
+        b.extend(long(0));
+    }
+    if let Some(icc) = o.icc {
+        b.extend(icc);
+    }
+    b
+}
+
+fn chunk(b: &mut Vec<u8>, key: &[u8; 4], data: &[u8]) {
+    b.extend((data.len() as u32).to_be_bytes());
+    let start = b.len();
+    b.extend(key);
+    b.extend(data);
+    b.extend(rawzip::crc32(&b[start..]).to_be_bytes());
+}
+
+fn zlib(data: &[u8]) -> Vec<u8> {
+    let mut encoder = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
+    encoder.write_all(data).unwrap();
+    encoder.finish().unwrap()
+}
+
+fn png(width: u32, height: u32, shade: u8, extra: &[(&[u8; 4], &[u8])]) -> Vec<u8> {
+    let mut b = b"\x89PNG\r\n\x1a\n".to_vec();
+    let mut header = width.to_be_bytes().to_vec();
+    header.extend(height.to_be_bytes());
+    header.extend([8, 0, 0, 0, 0]);
+    chunk(&mut b, b"IHDR", &header);
+    for &(key, data) in extra {
+        chunk(&mut b, key, data);
+    }
+    let mut rows = vec![];
+    for _ in 0..height {
+        rows.push(0);
+        rows.extend(std::iter::repeat_n(shade, width as usize));
+    }
+    chunk(&mut b, b"IDAT", &zlib(&rows));
+    chunk(&mut b, b"IEND", &[]);
+    b
+}
+
+fn sha(bytes: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(bytes))
+}
+
+fn manifest(id: &str, path: &str, bytes: usize) -> Value {
+    json!({"resourceId":id,"relativePath":path,"byteLength":bytes,"sha256":null})
+}
+
+fn image(identity: &str, reference: &str, embedded: Option<&[u8]>) -> String {
+    let stored = embedded.map_or("", |_| " StoredState=\"Embedded\"");
+    let contents = embedded.map_or(String::new(), |bytes| {
+        format!(
+            "<Properties><Contents>{}</Contents></Properties>",
+            STANDARD.encode(bytes)
+        )
+    });
+    format!(
+        r#"<ParagraphStyleRange AppliedParagraphStyle="P"><CharacterStyleRange><Rectangle Self="shape-{identity}"><ObjectExportOption CustomAltText="alt-{identity}"/><Caption><Content>caption-{identity}</Content></Caption><Image Self="graphic-{identity}">{contents}<Link LinkResourceURI="{reference}"{stored}/></Image></Rectangle><Br/></CharacterStyleRange></ParagraphStyleRange>"#
+    )
+}
+
+fn build(
+    story: &str,
+    files: &[(&str, &[u8])],
+    manifest: Vec<Value>,
+    profile: MappingProfile,
+    repeat: bool,
+) -> (Engine, DocumentId, MappedId) {
+    let first =
+        r#"<TextFrame Self="f" ParentStory="main" PreviousTextFrame="n" NextTextFrame="n"/>"#;
+    let second = if repeat {
+        r#"<TextFrame Self="g" ParentStory="main" PreviousTextFrame="n" NextTextFrame="n"/>"#
+    } else {
+        ""
+    };
+    let design = format!(
+        r#"<Document xmlns:p="{ROOT}"><p:Styles src="Resources/Styles.xml"/><p:Spread><Spread ItemTransform="0 1 -1 0 0 0">{first}{second}</Spread></p:Spread><p:Story src="Stories/Main.xml"/></Document>"#
+    );
+    let styles = format!(
+        r#"<p:Styles xmlns:p="{ROOT}"><RootParagraphStyleGroup><ParagraphStyle Self="P" Name="Body"/></RootParagraphStyleGroup></p:Styles>"#
+    );
+    let story =
+        format!(r#"<p:Story xmlns:p="{ROOT}"><Story Self="main">{story}</Story></p:Story>"#);
+    let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
+    for (name, bytes) in [
+        ("designmap.xml", design.as_bytes()),
+        ("Resources/Styles.xml", styles.as_bytes()),
+        ("Stories/Main.xml", story.as_bytes()),
+    ]
+    .into_iter()
+    .chain(files.iter().copied())
+    {
+        zip.start_file(name, SimpleFileOptions::default()).unwrap();
+        zip.write_all(bytes).unwrap();
+    }
+    let bytes = zip.finish().unwrap().into_inner();
+    let mut limits = super::test_limits();
+    limits.max_part_bytes = 65536.try_into().unwrap();
+    limits.max_expanded_bytes = 262144.try_into().unwrap();
+    limits.max_package_bytes = 262144.try_into().unwrap();
+    limits.max_xml_nodes = 4096.try_into().unwrap();
+    limits.max_xml_text_bytes = 65536.try_into().unwrap();
+    limits.max_artifact_bytes = 4_000_000.try_into().unwrap();
+    limits.max_media_cache_bytes = (96 * 1024 * 1024).try_into().unwrap();
+    let mut engine = Engine::new();
+    let doc = engine
+        .open(
+            &bytes,
+            serde_json::from_value(json!(manifest)).unwrap(),
+            limits,
+        )
+        .unwrap()
+        .value;
+    let editorial = engine
+        .build_editorial(doc, EditorialProfile::default())
+        .unwrap()
+        .value;
+    let profile = if profile.rules.is_empty() {
+        serde_json::from_value(json!({"rules":[{"source":{"category":"paragraph","name":"Body"},"target":{"kind":"Para"}}]})).unwrap()
+    } else {
+        profile
+    };
+    let mapped = engine.apply_mapping(editorial, profile).unwrap().value;
+    (engine, doc, mapped)
+}
+
+fn target() -> ProjectionTarget {
+    serde_json::from_value(json!({"imageConversion":"tiff-to-png-v1"})).unwrap()
+}
+
+fn supply_resource(e: &mut Engine, d: DocumentId, id: &str, bytes: &[u8]) {
+    e.supply_resource(
+        d,
+        SuppliedResource {
+            generation: d.resource_generation(),
+            resource_id: ResourceId(id.into()),
+            byte_length: number(bytes.len() as u64),
+            bytes: bytes.to_vec(),
+        },
+    )
+    .unwrap();
+}
+
+fn linked(bytes: &[u8]) -> (Engine, DocumentId, MappedId) {
+    build(
+        &image("link", "../Links/original.TIFF", None),
+        &[],
+        vec![manifest("source", "Links/original.TIFF", bytes.len())],
+        MappingProfile::default(),
+        false,
+    )
+}
+
+fn request(p: &ProjectionPreparation, i: usize) -> Value {
+    serde_json::to_value(p).unwrap()["imageRequests"][i].clone()
+}
+
+#[test]
+fn image_derivatives_preflight_linked_tiff_only_with_adapter() {
+    for big_endian in [false, true] {
+        let tiff = tiff(TiffOptions {
+            big_endian,
+            exif: true,
+            ..Default::default()
+        });
+        let (mut e, d, m) = linked(&tiff);
+        let legacy = e
+            .prepare_pandoc(m, ProjectionTarget::default())
+            .unwrap()
+            .value;
+        let old = serde_json::to_value(&legacy).unwrap();
+        assert!(old.get("imageRequests").is_none());
+        assert!(old["target"].get("imageConversion").is_none());
+        assert!(old["resources"][0].get("derivation").is_none());
+        assert_eq!(
+            legacy.resources[0].placeholder,
+            Some(MediaPlaceholder::NonEmbeddable)
+        );
+        let preflight = e
+            .resource_requirements(
+                StageRef::Mapped(m),
+                OperationSpec::PreparePandoc { target: target() },
+            )
+            .unwrap()
+            .value;
+        assert_eq!(preflight.len(), 1);
+        assert_eq!(preflight[0].resource_id.0, "source");
+        supply_resource(&mut e, d, "source", &tiff);
+        let p = e.prepare_pandoc(m, target()).unwrap().value;
+        let r = request(&p, 0);
+        assert_eq!(r["origin"], json!({"kind":"manifest","id":"source"}));
+        assert_eq!(r["width"], 2);
+        assert_eq!(r["height"], 3);
+        assert_eq!(r["orientation"], 1);
+        assert_eq!(r["sourceMediaType"], "image/tiff");
+        assert_eq!(r["sourceSha256"], sha(&tiff));
+        assert_eq!(r["sourceByteLength"], tiff.len());
+        assert!(r.get("sourceData").is_none());
+        assert!(r.get("iccSha256").is_none());
+        assert!(p.resources[0].bytes.is_none());
+    }
+}
+
+#[test]
+fn image_derivatives_keep_selection_and_authorized_resolution() {
+    let tiff = tiff(TiffOptions::default());
+    let story = image("ambiguous", "file:///author/amb.tif", None)
+        + &image("missing", "file:///author/missing.tif", None)
+        + &image("unavailable", "../Links/unavailable.tif", None)
+        + &image("budget", "../Links/budget.tif", None);
+    let rows = vec![
+        manifest("same-a", "A/amb.tif", tiff.len()),
+        manifest("same-b", "B/amb.tif", tiff.len()),
+        manifest("disabled", "Links/unavailable.tif", tiff.len()),
+        manifest("large", "Links/budget.tif", 64 * 1024 * 1024 + 1),
+    ];
+    let (mut e, _, m) = build(&story, &[], rows, MappingProfile::default(), false);
+    let mut opted = target();
+    opted.unavailable_resources.insert(
+        ResourceId("disabled".into()),
+        MediaPlaceholder::ExtractionDisabled,
+    );
+    let p = e.prepare_pandoc(m, opted).unwrap().value;
+    assert!(
+        serde_json::to_value(&p)
+            .unwrap()
+            .get("imageRequests")
+            .is_none()
+    );
+    assert_eq!(
+        p.resources
+            .iter()
+            .map(|r| r.placeholder)
+            .collect::<Vec<_>>(),
+        [
+            Some(MediaPlaceholder::Ambiguous),
+            Some(MediaPlaceholder::Missing),
+            Some(MediaPlaceholder::ExtractionDisabled),
+            Some(MediaPlaceholder::Budget),
+        ]
+    );
+    let profile: MappingProfile = serde_json::from_value(json!({"rules":[{"source":{"category":"paragraph","name":"Body"},"target":{"kind":"Delete"}}]})).unwrap();
+    let (mut e, _, m) = build(
+        &image("pruned", "../Links/pruned.tif", None),
+        &[],
+        vec![manifest("pruned", "Links/pruned.tif", tiff.len())],
+        profile,
+        false,
+    );
+    let p = e.prepare_pandoc(m, target()).unwrap().value;
+    assert!(p.resources.is_empty());
+    assert!(
+        serde_json::to_value(&p)
+            .unwrap()
+            .get("imageRequests")
+            .is_none()
+    );
+}
+
+#[test]
+fn image_derivatives_refuse_ineligible_tiff_metadata() {
+    let mut hostile_count = tiff(TiffOptions::default());
+    hostile_count[8..10].copy_from_slice(&u16::MAX.to_le_bytes());
+    let mut hostile_offset = tiff(TiffOptions::default());
+    hostile_offset[4..8].copy_from_slice(&u32::MAX.to_le_bytes());
+    let mut hostile_icc = tiff(TiffOptions {
+        icc: Some(b"profile"),
+        ..Default::default()
+    });
+    let icc_count = 10 + 11 * 12 + 4;
+    hostile_icc[icc_count..icc_count + 4].copy_from_slice(&(4u32 * 1024 * 1024 + 1).to_le_bytes());
+    for (bytes, reason) in [
+        (
+            tiff(TiffOptions {
+                multipage: true,
+                ..Default::default()
+            }),
+            MediaPlaceholder::NonEmbeddable,
+        ),
+        (
+            tiff(TiffOptions {
+                depth: Some(16),
+                ..Default::default()
+            }),
+            MediaPlaceholder::NonEmbeddable,
+        ),
+        (
+            tiff(TiffOptions {
+                color: Some(5),
+                ..Default::default()
+            }),
+            MediaPlaceholder::NonEmbeddable,
+        ),
+        (
+            tiff(TiffOptions {
+                sample_format: Some(3),
+                ..Default::default()
+            }),
+            MediaPlaceholder::NonEmbeddable,
+        ),
+        (
+            tiff(TiffOptions {
+                orientation: Some(9),
+                ..Default::default()
+            }),
+            MediaPlaceholder::InvalidData,
+        ),
+        (
+            tiff(TiffOptions {
+                width: Some(0),
+                ..Default::default()
+            }),
+            MediaPlaceholder::InvalidData,
+        ),
+        (
+            tiff(TiffOptions {
+                width: Some(100_000_000),
+                ..Default::default()
+            }),
+            MediaPlaceholder::Budget,
+        ),
+        (hostile_count, MediaPlaceholder::InvalidData),
+        (hostile_offset, MediaPlaceholder::InvalidData),
+        (hostile_icc, MediaPlaceholder::Budget),
+        (
+            b"II\x2b\0\x08\0\0\0".to_vec(),
+            MediaPlaceholder::NonEmbeddable,
+        ),
+    ] {
+        let (mut e, d, m) = linked(&bytes);
+        supply_resource(&mut e, d, "source", &bytes);
+        let result = e.prepare_pandoc(m, target()).unwrap();
+        assert_eq!(result.diagnostics.len(), 1);
+        assert_eq!(result.diagnostics[0].code, "image_conversion_refused");
+        assert!(result.diagnostics[0].locator.is_some());
+        let p = result.value;
+        assert!(
+            serde_json::to_value(&p)
+                .unwrap()
+                .get("imageRequests")
+                .is_none()
+        );
+        assert_eq!(p.resources[0].placeholder, Some(reason));
+    }
+}
+
+fn supplement(p: &ProjectionPreparation, i: usize, bytes: &[u8]) -> Value {
+    json!({
+        "preparation": p.id, "generation": p.generation, "modelHash": p.model_hash, "profileHash": p.profile_hash,
+        "index": i, "sourceSha256": request(p, i)["sourceSha256"], "recipe": "tiff-to-png-v1",
+        "converter": "imagemagick-wasm", "converterVersion": "0.0.46", "assetSha256": ASSET,
+        "outputSha256": sha(bytes), "pngBase64": STANDARD.encode(bytes),
+    })
+}
+
+fn supply(e: &mut Engine, p: PreparationId, s: &Value) -> EngineResult<ImageDerivativeReceipt> {
+    e.supply_image_derivative(p, serde_json::from_value(s.clone()).unwrap())
+}
+
+#[test]
+fn image_derivatives_overlay_each_occurrence_and_avoid_original_path_collision() {
+    let tiff = tiff(TiffOptions::default());
+    let png = png(2, 3, 42, &[]);
+    let collision = format!("idmlflow-tiff-{}.png", sha(&tiff));
+    let story = image("package", "../Links/file.tif", None)
+        + &image("embedded", "file:///author/archive.tiff", Some(&tiff))
+        + &image("ordinary", &format!("../{collision}"), None)
+        + r#"<ParagraphStyleRange AppliedParagraphStyle="P"><CharacterStyleRange><MathToolsML><math xmlns="http://www.w3.org/1998/Math/MathML"><mi>x</mi></math></MathToolsML></CharacterStyleRange><Br/></ParagraphStyleRange>"#;
+    let (mut e, d, m) = build(
+        &story,
+        &[("Links/file.tif", &tiff), (&collision, &png)],
+        vec![],
+        MappingProfile::default(),
+        true,
+    );
+    let baseline = e.editorial_stage_bytes(d).unwrap().value;
+    let p = e.prepare_pandoc(m, target()).unwrap().value;
+    let json = serde_json::to_value(&p).unwrap();
+    assert_eq!(json["imageRequests"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        json["imageRequests"][0]["origin"],
+        json!({"kind":"package","id":"Links/file.tif"})
+    );
+    assert_eq!(json["imageRequests"][1]["origin"]["kind"], "embedded");
+    for i in 0..2 {
+        assert_eq!(request(&p, i)["sourceData"], STANDARD.encode(&tiff));
+    }
+    assert_eq!(p.resources.len(), 6);
+    let math = super::qualified(&p);
+    assert_eq!(math.len(), 2);
+    assert_eq!(
+        e.to_pandoc(p.id, math.clone()).unwrap_err().code(),
+        "missing_image_derivative"
+    );
+    supply(&mut e, p.id, &supplement(&p, 0, &png)).unwrap();
+    let partial = e.editorial_stage_bytes(d).unwrap().value;
+    assert!(supply(&mut e, p.id, &supplement(&p, 1, b"malformed")).is_err());
+    assert_eq!(e.editorial_stage_bytes(d).unwrap().value, partial);
+    assert!(e.to_pandoc(p.id, math.clone()).is_err());
+    supply(&mut e, p.id, &supplement(&p, 1, &png)).unwrap();
+    let out = e.to_pandoc(p.id, math).unwrap().value;
+    assert_eq!(tagged(&out.ast, "Math").len(), 2);
+    let rendered = tagged(&out.ast, "Image");
+    assert_eq!(rendered.len(), 6);
+    for (position, resource) in out.resources.iter().enumerate() {
+        assert_eq!(
+            resource.path.as_deref(),
+            rendered[position]["c"][2][0].as_str()
+        );
+        assert_eq!(resource.sha256.as_deref(), Some(sha(&png).as_str()));
+        assert_eq!(resource.media_type.as_deref(), Some("image/png"));
+        assert_eq!(resource.alternative, p.resources[position].alternative);
+        assert_eq!(
+            resource.original_reference,
+            p.resources[position].original_reference
+        );
+        assert_eq!(resource.caption_node, p.resources[position].caption_node);
+        if position % 3 == 2 {
+            assert_eq!(resource.path.as_deref(), Some(collision.as_str()));
+            assert!(resource.derivation.is_none());
+        } else {
+            assert_ne!(resource.path.as_deref(), Some(collision.as_str()));
+            assert!(resource.bytes.is_none());
+            let receipt = resource.derivation.as_ref().unwrap();
+            assert_eq!(receipt.output_byte_length.get(), png.len() as u64);
+            assert_eq!(receipt.source_sha256, sha(&tiff));
+        }
+    }
+    assert_eq!(out.resources[0].path, out.resources[3].path);
+    assert_eq!(out.resources[1].path, out.resources[4].path);
+    assert_eq!(e.source_part(d, "Links/file.tif").unwrap().value, &tiff);
+    assert!(
+        out.capabilities
+            .iter()
+            .any(|c| c.construction == "Image" && c.occurrences.get() == 6)
+    );
+    assert!(
+        !out.capabilities
+            .iter()
+            .any(|c| c.construction == "MediaPlaceholder")
+    );
+    e.release_stage(StageRef::Preparation(p.id)).unwrap();
+    assert_eq!(baseline, e.editorial_stage_bytes(d).unwrap().value);
+    assert_eq!(
+        supply(&mut e, p.id, &supplement(&p, 0, &png))
+            .unwrap_err()
+            .code(),
+        "invalid_handle"
+    );
+}
+
+#[test]
+fn image_derivatives_reject_stale_and_invalid_supplies_without_changing_stage() {
+    let icc = b"Synthetic ICC bytes for bounded identity checking";
+    let tiff = tiff(TiffOptions {
+        orientation: Some(6),
+        icc: Some(icc),
+        ..Default::default()
+    });
+    let (mut e, d, m) = linked(&tiff);
+    supply_resource(&mut e, d, "source", &tiff);
+    let p = e.prepare_pandoc(m, target()).unwrap().value;
+    let foreign = e.prepare_pandoc(m, target()).unwrap().value;
+    let baseline = e.editorial_stage_bytes(d).unwrap().value;
+    let mut profile = b"Synthetic\0\0".to_vec();
+    profile.extend(zlib(icc));
+    let good_png = png(3, 2, 42, &[(b"iCCP", &profile)]);
+    let good = supplement(&p, 0, &good_png);
+    assert_eq!(request(&p, 0)["iccSha256"], sha(icc));
+    assert_eq!(request(&p, 0)["iccByteLength"], icc.len());
+    assert!(e.to_pandoc(p.id, vec![]).is_err());
+    e.evict_resources(d, vec![ResourceId("source".into())])
+        .unwrap();
+    assert!(supply(&mut e, foreign.id, &good).is_err());
+    let (mut other, other_doc, other_map) = linked(&tiff);
+    supply_resource(&mut other, other_doc, "source", &tiff);
+    let other_prep = other.prepare_pandoc(other_map, target()).unwrap().value;
+    assert!(supply(&mut other, other_prep.id, &good).is_err());
+    for (key, value) in [
+        ("generation", json!(0)),
+        ("modelHash", json!("model")),
+        ("profileHash", json!("profile")),
+        ("index", json!(70)),
+        ("index", json!(4_294_967_296u64)),
+        ("sourceSha256", json!("source")),
+        ("assetSha256", json!("asset")),
+        ("converter", json!("unqualified")),
+        ("converterVersion", json!("0.0.45")),
+        ("outputSha256", json!("output")),
+        ("outputSha256", json!("0".repeat(64))),
+        ("pngBase64", json!("Zm9=")),
+        ("pngBase64", json!("%%%")),
+        ("pngBase64", json!("AA")),
+    ] {
+        let mut bad = good.clone();
+        bad[key] = value;
+        assert!(
+            supply(&mut e, p.id, &bad).is_err(),
+            "accepted invalid {key}"
+        );
+    }
+    let mut crc_bad = good_png.clone();
+    crc_bad[32] ^= 1;
+    let animation_frames = [0, 0, 0, 1, 0, 0, 0, 0];
+    let mut frame = [0; 26];
+    frame[7] = 3;
+    frame[11] = 2;
+    let mut trailing = profile.clone();
+    trailing.push(0);
+    let mut oversized = b"Synthetic\0\0".to_vec();
+    oversized.extend(zlib(&[0; 8193]));
+    let mut changed = b"Synthetic\0\0".to_vec();
+    changed.extend(zlib(b"Different ICC bytes"));
+    for bad in [
+        crc_bad,
+        b"not a PNG".to_vec(),
+        png(2, 3, 42, &[(b"iCCP", &profile)]),
+        png(3, 2, 42, &[]),
+        png(3, 2, 42, &[(b"iCCP", &changed)]),
+        png(3, 2, 42, &[(b"iCCP", &trailing)]),
+        png(3, 2, 42, &[(b"iCCP", &oversized)]),
+        png(3, 2, 42, &[(b"iCCP", &profile), (b"iCCP", &profile)]),
+        png(3, 2, 42, &[(b"iCCP", &profile), (b"eXIf", b"orientation")]),
+        png(
+            3,
+            2,
+            42,
+            &[
+                (b"acTL", &animation_frames),
+                (b"fcTL", &frame),
+                (b"iCCP", &profile),
+            ],
+        ),
+        vec![0; 4_000_001],
+    ] {
+        assert!(supply(&mut e, p.id, &supplement(&p, 0, &bad)).is_err());
+    }
+    assert_eq!(e.editorial_stage_bytes(d).unwrap().value, baseline);
+    let receipt = supply(&mut e, p.id, &good).unwrap().value;
+    let charged = e.editorial_stage_bytes(d).unwrap().value;
+    assert!(charged > baseline);
+    assert_eq!(supply(&mut e, p.id, &good).unwrap().value, receipt);
+    assert_eq!(e.editorial_stage_bytes(d).unwrap().value, charged);
+    let different = png(3, 2, 43, &[(b"iCCP", &profile)]);
+    assert!(supply(&mut e, p.id, &supplement(&p, 0, &different)).is_err());
+    assert_eq!(e.editorial_stage_bytes(d).unwrap().value, charged);
+    let finalized = e.to_pandoc(p.id, vec![]).unwrap().value;
+    assert_eq!(finalized.resources[0].derivation.as_ref(), Some(&receipt));
+    assert_eq!(receipt.width.get(), 3);
+    assert_eq!(receipt.height.get(), 2);
+}
