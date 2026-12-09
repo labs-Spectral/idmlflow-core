@@ -212,7 +212,7 @@ describe('SDK archive and existing cache', () => {
     } finally {
       rmSync(f.root, { recursive: true, force: true })
     }
-  })
+  }, 30_000) // Includes four verifier processes and complete snapshot readback.
 })
 
 test('verifies the schema-2 0.2.0 candidate and published pair', () => {
