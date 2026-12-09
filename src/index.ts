@@ -6,6 +6,7 @@ export { collectAssembly, type AssemblyFile, type AssemblyLimits, type AssemblyM
 export type { ResourceHost, ResourceRequest, ResourceSupply, ResourceRefusal } from './resource-host.js'
 export { createPandocAstPort, validatePandocAst, PandocError } from './pandoc/port.js'
 export type * from './pandoc/port.js'
+export type { WordStyleName } from './docx/style-names.js'
 export { projectDocument, type ProjectionOptions, type ProjectedArtifact } from './projection.js'
 export { createBrowserRuntime, createQualifiedBrowserRuntime, type BrowserRuntimeConfig } from './qualified-browser.js'
 export { createRuntimeBudget, type RuntimeAccounting, type RuntimeAllowance, type RuntimeLease } from './runtime-accounting.js'

@@ -2,10 +2,11 @@ import { collectAssembly, type AssemblyFile, type AssemblyLimits, type AssemblyS
 import { createIdmlClient, type ResponseLease } from './client.js'
 import type { Limits, MappingProfile, ProjectionTarget } from './generated/contracts.js'
 import { effectiveBudget, snapshotJson } from './pandoc/budget.js'
+import { captureWordStyleNames } from './docx/style-names.js'
 import { failure } from './pandoc/error.js'
 import { createPandocAstPort, type BrowserPandocAstConfig } from './pandoc/port.js'
 import pandoc from './pandoc/asset-manifest.json' with { type: 'json' }
-import { projectDocument, type ProjectionOptions } from './projection.js'
+import { projectWithCapturedStyles, type ProjectedArtifact, type ProjectionOptions } from './projection.js'
 import { createRuntimeBudget } from './runtime-accounting.js'
 import { validateRuntimeProfile, type BrowserHostPolicy, type BrowserRuntimeProfile } from './runtime-profile.js'
 import { fixedByteView } from './wasm/bytes.js'
@@ -92,7 +93,7 @@ export function createBrowserRuntime(config: BrowserRuntimeConfig) {
       let source: AssemblySource | undefined
       const reservation = capacity.reserve({})
       let operationSignal: AbortSignal
-      let artifact: Awaited<ReturnType<typeof projectDocument>>
+      let artifact: ProjectedArtifact
       try {
         const callerSignal = options.signal
         const signal = callerSignal ? AbortSignal.any([lifetime.signal, callerSignal]) : lifetime.signal
@@ -107,6 +108,7 @@ export function createBrowserRuntime(config: BrowserRuntimeConfig) {
           reservation.grow('captured request and wire copies', 8 * bytes + 128 * nodes)
         const capturedMapping = snapshotJson(mapping, budget, chargeRequest).snapshot as MappingProfile
         const capturedTarget = snapshotJson(target, budget, chargeRequest).snapshot as ProjectionTarget
+        const wordStyleNames = captureWordStyleNames(options.wordStyleNames, capturedTarget.format, budget, reservation)
         const selected: AssemblyFile[] = []
         for (let i = 0; i < length; i++) {
           const { relativePath, file } = files[i]
@@ -144,11 +146,11 @@ export function createBrowserRuntime(config: BrowserRuntimeConfig) {
           handles.at(-1)!.keep(editorial)
           const mapped = (await client.applyMapping(editorial, capturedMapping, { signal, ...retainedHandle })).value
           handles.at(-1)!.keep(mapped)
-          artifact = await projectDocument(client, mapped, capturedTarget, port, book.resourceHost, {
+          artifact = await projectWithCapturedStyles(client, mapped, capturedTarget, port, book.resourceHost, {
             referenceDoc, accounting: capacity, retainArtifact: lease => { published = lease },
             budget,
             signal,
-          })
+          }, wordStyleNames)
           converted = true
         } finally {
           try { await client.release(doc) }

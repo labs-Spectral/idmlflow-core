@@ -84,7 +84,7 @@ test('flat_names_keep_two_images, unsupported_media_keeps_caption, office_custom
       expect(seen.imageRefs.sort()).toEqual(receipt.media.flatMap(m => m.filename ? [m.filename] : []).sort())
     }
     if (format === 'docx' || format === 'odt') {
-      expect(seen.styles).toEqual({ epigraph: 'IDML-P-epigraph', term: 'IDML-C-term' })
+      expect(seen.styles).toEqual({ epigraph: format === 'docx' ? 'Epigraph' : 'IDML-P-epigraph', term: 'IDML-C-term' })
       if (key.includes('reference')) expect(seen.referenceColor?.toLowerCase()).toBe('275445')
     } else {
       expect(seen.classNames).toEqual(expect.arrayContaining(['epigraph', 'term']))
@@ -146,6 +146,24 @@ test('office_custom_styles_are_real', async ({ page }) => {
   expect(proof.fallback).toMatchObject({ code: 'conversion_failed', message: expect.stringMatching(/TeX math/) })
   expect(proof.dropped).toMatchObject({ code: 'conversion_failed' })
   expect(proof.owned).toBe(0)
+
+  const composed = await page.evaluate(async ({ inputs, mapping, limits, budget }) => {
+    const sdk = window.projectionSdk
+    const runtime = sdk.createBrowserRuntime({
+      hostPolicy: sdk.runtimeProfiles.browser, limits, budget,
+      wasmAssetUrl: new URL('/wasm/idmlflow_bg.wasm', location.href),
+      loadPandocWasm: async signal => new Uint8Array(await (await fetch('/assets/pandoc/pandoc.wasm', { signal })).arrayBuffer()),
+    })
+    try {
+      const files = inputs.map(f => ({ relativePath: f.name, file: new Blob([Uint8Array.from(f.bytes)]) }))
+      const style = { family: 'paragraph' as const, roles: ['epigraph'], name: 'Opening Quotation' }
+      const pending = runtime.convert(files, mapping, { format: 'docx' }, { wordStyleNames: [style] })
+      style.name = 'Changed during conversion'
+      style.roles[0] = 'different'
+      return [...(await pending).bytes]
+    } finally { await runtime.dispose() }
+  }, { inputs, mapping, limits, budget })
+  expect(inspectWriter(Uint8Array.from(composed), 'docx').styles.epigraph).toBe('Opening Quotation')
 })
 
 test('writer metadata and repeated native images survive actual per-format readback', async ({ page }, info) => {

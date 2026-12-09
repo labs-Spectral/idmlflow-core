@@ -1,12 +1,16 @@
+import type { ProjectedMedia } from './projection.js'
 import type { RuntimeAccounting, RuntimeLease } from './runtime-accounting.js'
 import { markupBytes, utf8Length } from './pandoc/budget.js'
+import { parseXml } from './docx/xml.js'
+import { checkStyleRelationships, effectsPath, mainRelationships, readContentTypes, rootRelationships, stylePartTypes, stylesPath } from './docx/opc.js'
+import { readReferenceStyles, reserveReferenceBookmarks, WordStylePlan, type DocxReference } from './docx/styles.js'
 import { SaxesParser, type SaxesTagNS } from 'saxes'
-import { zipIndex } from './assembly/zip-index.js'
+import { zipIndex, type SourceFile } from './assembly/zip-index.js'
 import { fixedByteView } from './wasm/bytes.js'
 import type { Output } from './generated/contracts.js'
 import type { ResourceHost, ResourceRequest } from './resource-host.js'
 import type { PandocAstBudget, PandocAstFormat, PandocDocument } from './pandoc/types.js'
-import { failure } from './pandoc/error.js'
+import { failure, PandocError } from './pandoc/error.js'
 import { markdownNoteIndent, prepareMarkdownInlines, protectMarkdownAmpersands } from './pandoc/markdown-notes.js'
 import capabilities from './pandoc/writer-policy.json' with { type: 'json' }
 
@@ -21,15 +25,6 @@ export async function sha256(bytes: Uint8Array<ArrayBuffer>, accounting?: Runtim
   try { return await digest(bytes) } finally { hold?.release() }
 }
 const extensions: Record<string, string> = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' }
-export type ProjectedMedia = Omit<Output.ProjectionResource, 'bytes'> & {
-  originalPath: string | null
-  filename: string | null
-  byteLength: number
-  location: string | null
-  /** All package entries containing these verified bytes. A unique location is also available above. */
-  locations: string[]
-  disposition: 'linked' | 'embedded' | 'placeholder'
-}
 function requireEqualBytes(bytes: ArrayLike<number> | null, existing: Uint8Array, path: string) {
   if (!bytes || bytes.length !== existing.length || existing.some((v, index) => v !== bytes[index])) {
     throw failure('asset_integrity', 'pandoc.resources', 'Conflicting bytes for shared writer image', path)
@@ -139,11 +134,12 @@ type Attr = [string, string[], [string, string][]]
 type Citation = { citationPrefix: unknown[]; citationSuffix: unknown[]; citationMode: { t: string } }
 const citationAffixes = ['citationPrefix', 'citationSuffix'] as const
 // This pass consumes the validated, owned final Pandoc AST. It has no IDML input.
-export function prepareWriterDocument(ast: PandocDocument, paths: Map<string, string>, format: PandocAstFormat, owner?: RuntimeLease) {
+export function prepareWriterDocument(ast: PandocDocument, paths: Map<string, string>, format: PandocAstFormat, owner?: RuntimeLease,
+  wordStyles = format === 'docx' ? new WordStylePlan() : undefined) {
   const styles = new Map<string, string>()
   const used = new Set<string>()
   const office = format === 'odt' || format === 'docx'
-  function visit(value: unknown, characterStyle: boolean, markdown?: 'normal' | 'raised', noteScope?: 'body' | 'indented'): boolean {
+  function visit(value: unknown, characterStyle: boolean, markdown?: 'normal' | 'raised', noteScope?: 'body' | 'indented', inDocxNote = false): boolean {
     if (value === null || typeof value !== 'object') return false
     const node = value as Node
     const indented = markdown && noteScope && (node.t === 'Para' || node.t === 'Plain') &&
@@ -200,8 +196,12 @@ export function prepareWriterDocument(ast: PandocDocument, paths: Map<string, st
           if (!(node.c[1] as Node[]).every(child => child.t === 'Para' || child.t === 'Plain')) throw unsupported('Office paragraph role needs paragraph contents')
         }
         if (!paragraph) characterStyle = true
-        attr[2].push(['custom-style', name])
-        styles.set(name, paragraph ? 'paragraph' : 'text')
+        // Unbound note paragraphs inherit the native Word note style.
+        const primary = wordStyles ? wordStyles.writerName(paragraph ? 'paragraph' : 'character', attr[1], name, inDocxNote) : name
+        if (primary !== undefined) {
+          attr[2].push(['custom-style', primary])
+          if (format === 'odt') styles.set(name, paragraph ? 'paragraph' : 'text')
+        }
       }
     }
     const fields = value as Record<string, unknown>
@@ -213,7 +213,7 @@ export function prepareWriterDocument(ast: PandocDocument, paths: Map<string, st
     for (const key in fields) {
       if (!Object.hasOwn(fields, key)) continue
       const child = fields[key]
-      if (visit(child, characterStyle, childMarkdown, childNoteScope)) hasNote = true
+      if (visit(child, characterStyle, childMarkdown, childNoteScope, inDocxNote || (format === 'docx' && node.t === 'Note'))) hasNote = true
       if (markdown && Array.isArray(child)) {
         if (indented && key === 'c') markdownNoteIndent(child, 'spell', owner)
         const runs = prepareMarkdownInlines(child, owner)
@@ -229,7 +229,6 @@ export function prepareWriterDocument(ast: PandocDocument, paths: Map<string, st
 
 const styleNs = 'urn:oasis:names:tc:opendocument:xmlns:style:1.0'
 const textNs = 'urn:oasis:names:tc:opendocument:xmlns:text:1.0'
-const wordNs = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
 function attribute(node: SaxesTagNS, uri: string, local: string) {
   return Object.values(node.attributes).find(a => a.uri === uri && a.local === local)?.value
 }
@@ -255,103 +254,89 @@ function readXml(bytes: Uint8Array, budget: PandocAstBudget, open: (node: SaxesT
 
 /** Validate the actual expanded reference once before Pandoc receives the original ZIP bytes. */
 export async function verifyReference(bytes: Uint8Array<ArrayBuffer>, format: PandocAstFormat, budget: PandocAstBudget,
-  signal: AbortSignal, name: string, accounting?: RuntimeAccounting) {
+  signal: AbortSignal, name: string, accounting?: RuntimeAccounting, referenceOwner?: RuntimeLease) {
+  const refs: DocxReference | undefined = format === 'docx' ? { paragraphs: new Map(), bookmarks: new Set() } : undefined
   let remaining = budget.maxInputBytes
   const members = new Set<string>()
+  const files: SourceFile[] = []
+  let manifest: SourceFile | undefined
   let matchesFormat = false
   const archive = accounting?.reserve({ 'reference Blob': bytes.length })
   try {
-    for await (const entry of zipIndex(new Blob([bytes]), { maxPackageBytes: budget.maxInputBytes }, budget.maxInputBytes, n => archive?.grow('reference ZIP index', n), signal, accounting)) {
+    for await (const entry of zipIndex(new Blob([bytes]), { maxPackageBytes: budget.maxInputBytes }, budget.maxInputBytes, n => archive?.grow('retained reference ZIP directory', 8 * n), signal, accounting)) {
       if (members.size >= budget.maxNodes) throw limit()
       if (members.has(entry.sourcePath)) throw invalid('Duplicate reference member')
-      archive?.grow('reference package member', 128 + 2 * entry.sourcePath.length)
+      archive?.grow('reference package member and extraction handle', 256 + 2 * entry.sourcePath.length)
       members.add(entry.sourcePath)
       if (entry.directory) continue
       if (entry.file.size > remaining) throw limit()
       remaining -= entry.file.size
-      const working = accounting?.reserve({ 'reference expanded entry': entry.file.size })
+      if (refs && entry.sourcePath === '[Content_Types].xml') manifest = entry.file
+      else files.push(entry.file)
+    }
+    // A source handle borrows compressed bytes from the indexed Blob. Read
+    // the manifest first even when the ZIP puts it after a reference header.
+    let types: ReturnType<typeof readContentTypes> | undefined
+    if (manifest) {
+      const working = accounting?.reserve({ 'reference expanded manifest': manifest.size })
       try {
-        const data = await entry.file.read(signal)
-        if (format === 'odt' && entry.sourcePath === 'mimetype') {
+        types = readContentTypes(parseXml(manifest.sourcePath, await manifest.read(signal), budget, working), archive)
+      } finally { working?.release() }
+    }
+    const styleTypes = types && stylePartTypes(types, members)
+    for (const file of files) {
+      const working = accounting?.reserve({ 'reference expanded entry': file.size })
+      try {
+        const data = await file.read(signal)
+        if (format === 'odt' && file.sourcePath === 'mimetype') {
           working?.grow('reference decoded MIME', 4 * data.length)
           matchesFormat = new TextDecoder().decode(data) === 'application/vnd.oasis.opendocument.text'
-        } else if (format === 'docx' && entry.sourcePath === '[Content_Types].xml') {
-          working?.grow('reference XML parsing', markupBytes(data))
-          readXml(data, budget, node => {
-            if (node.uri === 'http://schemas.openxmlformats.org/package/2006/content-types' && node.local === 'Override' &&
-              attribute(node, '', 'ContentType') === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml') {
-              matchesFormat = true
-            }
-          })
+        } else if (refs && (file.sourcePath === rootRelationships || file.sourcePath === mainRelationships)) {
+          checkStyleRelationships(parseXml(file.sourcePath, data, budget, working), path => members.has(path), styleTypes, working)
+        } else if (refs && (file.sourcePath === stylesPath || file.sourcePath === effectsPath)) {
+          readReferenceStyles(parseXml(file.sourcePath, data, budget, working), refs, referenceOwner)
+        } else if (refs && types?.isStory(file.sourcePath)) {
+          reserveReferenceBookmarks(parseXml(file.sourcePath, data, budget, working), refs, referenceOwner)
+          if (types.isDocument(file.sourcePath)) matchesFormat = true
         }
       } finally { working?.release() }
     }
     if (!matchesFormat) throw invalid('Reference document has a different package format')
+    return refs
   } catch (error) {
     signal.throwIfAborted()
     const e = error as { code?: string; diagnostic?: { code: string } }
     const code = e?.code === 'limit_exceeded' || e?.diagnostic?.code === 'limit_exceeded' ? 'limit_exceeded' : 'invalid_contract'
+    if (error instanceof PandocError && error.diagnostic.part &&
+        [stylesPath, effectsPath, rootRelationships, mainRelationships, '[Content_Types].xml'].includes(error.diagnostic.part))
+      throw failure(code, 'pandoc.resources', error.message, error.diagnostic.part)
     throw failure(code, 'pandoc.resources', 'Invalid or over-budget ' + format.toUpperCase() + ' reference package', name)
   } finally { archive?.release() }
 }
 
-function inspectStyles(format: 'odt' | 'docx', expected: Map<string, string>, budget: PandocAstBudget, index?: RuntimeLease, accounting?: RuntimeAccounting) {
-  // A DOCX definition associates the requested display name with a writer-selected
-  // ID. ODT directly associates the style name with a paragraph or text family.
-  const definitions = new Map<string, { id: string; storage?: RuntimeLease }>()
-  const references = new Set<string>()
-  // The active XML lease covers attribute and lookup strings during inspection.
-  // Only entries retained after that part need package-wide ownership.
-  function define(name: string, id: string) {
-    const existing = definitions.get(name)
-    if (existing?.id === id) return
-    if (!existing) index?.grow('verified Office style definition', 128 + 2 * name.length)
-    // DOCX constructs the qualified ID; ODT reuses the name itself.
-    const storage = format === 'docx' ? accounting?.reserve({ 'verified Office style ID': 64 + 2 * id.length }) : undefined
-    if (existing) {
-      const previous = existing.storage
-      existing.id = id
-      existing.storage = storage
-      previous?.release()
-    } else definitions.set(name, { id, storage })
-  }
-  function use(id: string) {
-    if (references.has(id)) return
-    index?.grow('verified Office style use', 128 + 2 * id.length)
-    references.add(id)
-  }
-  function inspect(bytes: Uint8Array, definition: boolean) {
-    let wordStyle: { id: string; family: string } | undefined
-    readXml(bytes, budget, node => {
-      if (format === 'docx' && node.uri === wordNs) {
-        if (definition && node.local === 'style') {
-          wordStyle = { id: attribute(node, wordNs, 'styleId') ?? '', family: attribute(node, wordNs, 'type') ?? '' }
-        } else if (definition && node.local === 'name' && wordStyle) {
-          const name = attribute(node, wordNs, 'val')
-          if (name && expected.has(name) && wordStyle.family === (expected.get(name) === 'text' ? 'character' : 'paragraph')) {
-            define(name, wordStyle.family + ':' + wordStyle.id)
-          }
-        } else if (!definition && (node.local === 'rStyle' || node.local === 'pStyle')) {
-          use((node.local === 'rStyle' ? 'character' : 'paragraph') + ':' + attribute(node, wordNs, 'val'))
-        }
-      } else if (format === 'odt' && definition && node.uri === styleNs && node.local === 'style') {
-        const name = attribute(node, styleNs, 'name'), family = attribute(node, styleNs, 'family')
-        if (name && expected.has(name) && expected.get(name) === family) define(name, name)
-      } else if (format === 'odt' && !definition && node.uri === textNs) {
-        const name = attribute(node, textNs, 'style-name')
-        const family = node.local === 'span' ? 'text' : ['p', 'h'].includes(node.local) ? 'paragraph' : null
-        if (name && expected.get(name) === family) use(name)
-      }
-    }, node => { if (node.uri === wordNs && node.local === 'style') wordStyle = undefined })
+function inspectOdtStyles(expected: Map<string, string>, budget: PandocAstBudget, index?: RuntimeLease) {
+  const definitions = new Set<string>(), uses = new Set<string>()
+  function retain(set: Set<string>, name: string) {
+    if (set.has(name)) return
+    index?.grow('verified ODT style identity', 128 + 2 * name.length)
+    set.add(name)
   }
   return {
-    inspect,
-    release() { for (const entry of definitions.values()) entry.storage?.release() },
+    inspect(bytes: Uint8Array, definition: boolean) {
+      readXml(bytes, budget, node => {
+        if (definition && node.uri === styleNs && node.local === 'style') {
+          const name = attribute(node, styleNs, 'name'), family = attribute(node, styleNs, 'family')
+          if (name && expected.has(name) && expected.get(name) === family) retain(definitions, name)
+        } else if (!definition && node.uri === textNs) {
+          const name = attribute(node, textNs, 'style-name')
+          const family = node.local === 'span' ? 'text' : ['p', 'h'].includes(node.local) ? 'paragraph' : null
+          if (name && expected.get(name) === family) retain(uses, name)
+        }
+      })
+    },
     verify() {
-      for (const name of expected.keys()) {
-        const id = definitions.get(name)?.id
-        if (!id || !references.has(id)) throw unsupported(format.toUpperCase() + ' requires an associated reference style of the correct family: ' + name)
-      }
+      for (const name of expected.keys()) if (!definitions.has(name) || !uses.has(name))
+        throw unsupported('ODT requires an associated reference style of the correct family: ' + name)
     }
   }
 }
@@ -402,12 +387,12 @@ function retainedProperties(data: Uint8Array, part: string, requested: ReadonlyM
 
 // Verify actual output locations against qualified bytes, including writer-renamed assets.
 export async function verifyPackage(bytes: Uint8Array<ArrayBuffer>, format: PandocAstFormat, media: ProjectedMedia[],
-  styles: Map<string, string>, budget: PandocAstBudget, signal: AbortSignal, metadata: ReadonlyMap<string, string> = new Map(), accounting?: RuntimeAccounting, resultOwner?: RuntimeLease) {
+  styles: Map<string, string>, budget: PandocAstBudget, signal: AbortSignal, metadata: ReadonlyMap<string, string> = new Map(), accounting?: RuntimeAccounting, resultOwner?: RuntimeLease, wordStyles?: WordStylePlan) {
   if (format === 'markdown') return
   const archive = accounting?.reserve({ 'writer verification Blob': bytes.length })
-  let office: ReturnType<typeof inspectStyles> | undefined
+  let office: ReturnType<typeof inspectOdtStyles> | undefined
   try {
-    if (format !== 'epub' && styles.size) office = inspectStyles(format, styles, budget, archive, accounting)
+    if (format === 'odt' && styles.size) office = inspectOdtStyles(styles, budget, archive)
     const embedded = new Map<string, string>()
     const referenced: string[] = []
     const documentImages: {part: string; path: string}[] = []
@@ -425,8 +410,9 @@ export async function verifyPackage(bytes: Uint8Array<ArrayBuffer>, format: Pand
       if (seen.has(name)) throw invalid('Duplicate file in writer package: ' + name)
       archive?.grow('writer package member', 128 + 2 * name.length)
       seen.add(name)
-      const stylePart = name === 'styles.xml' || name === 'word/styles.xml'
-      const contentPart = name === 'content.xml' || /^word\/(document|footnotes|endnotes|header\d+|footer\d+)\.xml$/.test(name)
+      const stylePart = name === 'styles.xml'
+      const contentPart = name === 'content.xml'
+      const wordStylePart = !!wordStyles?.byId.size && ['word/styles.xml','word/document.xml','word/footnotes.xml'].includes(name)
       const image = expected.size > 0 && (format === 'docx' ? name.startsWith('word/media/') : format === 'odt' ?
         name.startsWith('Pictures/') : /^EPUB\/media\//.test(name))
       const wordRelations = format === 'docx' && /^word\/_rels\/.+\.xml\.rels$/.test(name)
@@ -436,7 +422,7 @@ export async function verifyPackage(bytes: Uint8Array<ArrayBuffer>, format: Pand
       const imageMarkup = xhtml || (expected.size > 0 && (wordRelations || bookContent))
       const metadataPart = metadata.size > 0 && (format === 'docx' ? ['docProps/core.xml', 'docProps/custom.xml'].includes(name) :
         format === 'odt' ? name === 'meta.xml' : name === 'META-INF/container.xml' || name.endsWith('.opf'))
-      if (!image && !imageMarkup && !metadataPart && !(office && (stylePart || contentPart))) continue
+      if (!image && !imageMarkup && !metadataPart && !wordStylePart && !(office && (stylePart || contentPart))) continue
       if (entry.file.size > remaining) throw limit()
       remaining -= entry.file.size
       const working = accounting?.reserve({ 'expanded writer entry': entry.file.size })
@@ -456,6 +442,7 @@ export async function verifyPackage(bytes: Uint8Array<ArrayBuffer>, format: Pand
           embedded.set(name, await sha256(data, accounting))
           continue
         }
+        if (wordStylePart) wordStyles!.inspectFinal(parseXml(name,data,budget))
         if (office && (stylePart || contentPart)) office.inspect(data, stylePart)
         if (imageMarkup) readXml(data, budget, node => {
           if (wordRelations && node.uri === 'http://schemas.openxmlformats.org/package/2006/relationships' && node.local === 'Relationship') {
@@ -507,6 +494,7 @@ export async function verifyPackage(bytes: Uint8Array<ArrayBuffer>, format: Pand
       uses.set(hash, group)
     }
     office?.verify()
+    wordStyles?.verify()
     for (const key of metadata.keys()) {
       const part = format === 'docx' ? (key === 'title' || key === 'lang' ? 'docProps/core.xml' : 'docProps/custom.xml') :
         format === 'odt' ? 'meta.xml' : opf
@@ -527,5 +515,5 @@ export async function verifyPackage(bytes: Uint8Array<ArrayBuffer>, format: Pand
       item.locations = paths
       item.location = paths.length === 1 ? paths[0] : null
     }
-  } finally { office?.release(); archive?.release() }
+  } finally { archive?.release() }
 }

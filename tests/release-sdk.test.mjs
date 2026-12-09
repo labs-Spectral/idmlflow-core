@@ -15,7 +15,6 @@ const commit = 'a'.repeat(64)
 const version = '0.1.4'
 const archivename = 'idmlflow-sdk-0.1.4.tgz'
 const manifestname = 'idmlflow-sdk-0.1.4.json'
-const tarball = registry + '@spectral_labs/idmlflow/-/idmlflow-0.1.4.tgz'
 const files = Buffer.from('qualified fixture archive')
 const hash = data => createHash('sha256').update(data).digest('hex')
 const integrity = 'sha512-' + createHash('sha512').update(files).digest('base64')
@@ -121,7 +120,13 @@ test('rejects different archive bytes even when the candidate version and source
   assert.throws(() => sdk.candidateIdentity(source, candidateManifest, Buffer.from('wrong archive')), /archive/)
 })
 
-function harness(t) {
+function harness(t, version = '0.1.4') {
+  const tag = 'idmlflow-v' + version
+  const archivename = `idmlflow-sdk-${version}.tgz`
+  const tarball = `${registry}@spectral_labs/idmlflow/-/idmlflow-${version}.tgz`
+  const releaseSource = { ...source, tag, version }
+  const manifest = { ...candidateManifest, sdkVersion: version, engineVersion: version,
+    archive: { ...candidateManifest.archive, name: archivename } }
   const directory = mkdtempSync(join(tmpdir(), 'idmlflow-release-test-'))
   t.after(() => rmSync(directory, { recursive: true, force: true }))
   const archive = join(directory, archivename)
@@ -197,7 +202,7 @@ function harness(t) {
   }
   const journal = []
   const options = {
-    source, manifest: candidateManifest, archive, directory, gh, npm, now,
+    source: releaseSource, manifest, archive, directory, gh, npm, now,
     delay: async () => { seen.push('wait') },
     record: evidence => journal.push(structuredClone(evidence)),
     verifySource: async () => { state.verified = true },
@@ -210,22 +215,25 @@ function harness(t) {
   return { state, seen, journal, install, draft, asset, options }
 }
 
-test('fresh OIDC publish, byte-for-byte mirror and numeric promotion beyond npm bootstrap', async t => {
-  const f = harness(t)
-  f.state.latest = '0.0.0-stage'
-  const evidence = await sdk.reconcileRelease(f.options)
-  assert.deepEqual(f.seen, ['npm-public', 'draft', 'upload:' + archivename, 'upload:' + manifestname,
-    'upload:SHA256SUMS', 'mirror-public', 'latest'])
-  const final = f.state.assets.get(manifestname).data
-  assert.deepEqual(JSON.parse(final), { ...candidateManifest, channel: 'npm+github-release',
-    archive: { ...candidateManifest.archive, assetId: 500 }, npm: { registry, name, version, integrity } })
-  assert.equal(String(f.state.assets.get('SHA256SUMS').data), hash(final) + '  ' + manifestname + '\n' + hash(files) + '  ' + archivename + '\n')
-  assert.equal(evidence.npm.public, true)
-  assert.equal(evidence.npm.provenance.status, 'verified')
-  assert.equal(evidence.tags.latest, version)
-  assert.equal(evidence.tags.staging, version)
-  assert.equal(evidence.github.draft, false)
-})
+for (const [version, previous] of [['0.1.4', '0.0.0-stage'], ['0.2.0', '0.1.4']]) {
+  test(`fresh OIDC publish, byte-for-byte mirror and promotion from ${previous} to ${version}`, async t => {
+    const f = harness(t, version)
+    const archivename = `idmlflow-sdk-${version}.tgz`, manifestname = `idmlflow-sdk-${version}.json`
+    f.state.latest = previous
+    const evidence = await sdk.reconcileRelease(f.options)
+    assert.deepEqual(f.seen, ['npm-public', 'draft', 'upload:' + archivename, 'upload:' + manifestname,
+      'upload:SHA256SUMS', 'mirror-public', 'latest'])
+    const final = f.state.assets.get(manifestname).data
+    assert.deepEqual(JSON.parse(final), { ...f.options.manifest, channel: 'npm+github-release',
+      archive: { ...f.options.manifest.archive, assetId: 500 }, npm: { registry, name, version, integrity } })
+    assert.equal(String(f.state.assets.get('SHA256SUMS').data), hash(final) + '  ' + manifestname + '\n' + hash(files) + '  ' + archivename + '\n')
+    assert.equal(evidence.npm.public, true)
+    assert.equal(evidence.npm.provenance.status, 'verified')
+    assert.equal(evidence.tags.latest, version)
+    assert.equal(evidence.tags.staging, version)
+    assert.equal(evidence.github.draft, false)
+  })
+}
 
 test('acknowledgment loss and delayed version visibility never cause a second publish', async t => {
   const f = harness(t)

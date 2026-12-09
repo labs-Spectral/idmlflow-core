@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { browserFacts } from './fixtures/browser-facts.mjs'
 import { test } from 'node:test'
 import { execFileSync, fork, spawn } from 'node:child_process'
 import { PassThrough, Readable } from 'node:stream'
@@ -38,7 +39,6 @@ function facts(bytes, format) {
   const inspection = read('tests/fixtures/writers/inspect_writer.py')
   return { ...read('tests/node/fixtures/package-facts.py'), inspectionSha256: hash(JSON.stringify(inspection, null, 2)) }
 }
-const expectedBrowserPackageFacts = JSON.parse(await readFile(new URL('./fixtures/browser-facts.json', import.meta.url)))
 
 test('Markdown roundtrips adjacent emphasis across the full note text', async () => {
   const { prepareWriterDocument } = await import('../../dist/projection-files.js')
@@ -246,7 +246,7 @@ test('same_ast_and_resources_as_browser', async () => {
     }
     nodePackageFacts[key] = { ...facts(out.bytes, key.split('-')[0]), input }
   })
-  assert.deepEqual(nodePackageFacts, expectedBrowserPackageFacts)
+  assert.deepEqual(nodePackageFacts, browserFacts)
 })
 
 test('node_worker_runs_the_idml_sdk', async () => {
@@ -358,7 +358,7 @@ test('installed_node_port_needs_only_explicit_verified_asset', async t => {
   assert.equal(hash(await readFile(separate)), '28b8957656c10114bc34e63978503b06be7404c92129fef9299782fd1829eef8')
   await cp(new URL('./fixtures/installed.mjs', import.meta.url), join(consumer, 'run.mjs'))
   execFileSync(process.execPath,['run.mjs',separate], { cwd:consumer, stdio:'pipe' })
-  assert.deepEqual({ ...facts(await readFile(join(consumer,'actual.docx')), 'docx'), input:JSON.parse(await readFile(join(consumer,'actual-input.json'))) }, expectedBrowserPackageFacts['docx-reference'])
+  assert.deepEqual({ ...facts(await readFile(join(consumer,'actual.docx')), 'docx'), input:JSON.parse(await readFile(join(consumer,'actual-input.json'))) }, browserFacts['docx-reference'])
 })
 
 test('Linux RSS distinguishes a released memory map from an invalid live reading', async () => {

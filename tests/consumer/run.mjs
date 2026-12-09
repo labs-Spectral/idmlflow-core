@@ -109,10 +109,22 @@ await test('clean_consumer_build_needs_no_rust', async () => {
         verifySdk(manifest, local, '--cache', realpathSync(installed))
         writeFileSync(join(cwd, 'installed.ts'), `
 import { readFile } from 'node:fs/promises'
+import { createBrowserRuntime, projectDocument, type WordStyleName } from '@spectral_labs/idmlflow'
 export { createIdmlClient } from '@spectral_labs/idmlflow'
 export { createNodeIdmlWorkerFactory } from '@spectral_labs/idmlflow/node'
 import init, { RawEngine } from '@spectral_labs/idmlflow/wasm'
 import { defaultIdmlWasmUrl } from '@spectral_labs/idmlflow/wasm-url'
+
+declare const program: Parameters<typeof projectDocument>
+declare const runtime: ReturnType<typeof createBrowserRuntime>
+declare const selection: Parameters<typeof runtime.convert>
+const names: readonly WordStyleName[] = [
+  { family: 'paragraph', roles: ['epigraph'], name: 'House Quote', referenceStyleId: 'PressQuote' },
+]
+projectDocument(program[0], program[1], { format: 'docx' }, program[3], program[4], {
+  ...program[5], wordStyleNames: names,
+})
+runtime.convert(selection[0], selection[1], { format: 'docx' }, { wordStyleNames: names })
 
 export async function openRawEngine(): Promise<RawEngine> {
   const bytes = new Uint8Array(await readFile(defaultIdmlWasmUrl))
@@ -165,7 +177,8 @@ async function proof(){
    const out=await runtime.convert([{relativePath:'Book.idml',file:new Blob([book])}],mapping,{format:'docx'},
      {referenceDoc:{filename:'house.docx',bytes:ref}})
    if(out.receipt.media.some(m=>m.disposition!=='embedded'))throw Error('Lost embedded media')
-   return {bytes:out.bytes.length,media:out.receipt.media.length,sha256:out.receipt.artifact.sha256,artifact:Array.from(out.bytes)}
+   return {bytes:out.receipt.artifact.byteLength,engineVersion:out.receipt.runtime.engine.engineVersion,
+     media:out.receipt.media.length,sha256:out.receipt.artifact.sha256,artifact:Array.from(out.bytes)}
  }finally{await runtime.dispose()}
 }
 Object.assign(window,{proof:proof()})`
@@ -193,6 +206,8 @@ Object.assign(window,{proof:proof()})`
       const observed = Buffer.from(browser.output.artifact)
       delete browser.output.artifact
       assert.equal(sha(observed), browser.output.sha256)
+      assert.equal(observed.length, browser.output.bytes)
+      assert.equal(browser.output.engineVersion, delivery.engineVersion)
       const inspect = (bytes) =>
         JSON.parse(
           execFileSync(
@@ -230,6 +245,7 @@ Object.assign(window,{proof:proof()})`
         run(process.execPath, ['proof.mjs', asset, join(reportDir, 'node-installed.json')])
         node = JSON.parse(readFileSync(join(reportDir, 'node-installed.json')))
         assert.deepEqual(node.idmlWasm, { bytes: expected.bytes, sha256: expected.sha256 })
+        assert.ok(node.rows.every(row => row.engineVersion === delivery.engineVersion))
         const args = [
           'convert',
           '--input',
@@ -253,7 +269,8 @@ Object.assign(window,{proof:proof()})`
         const receipt = JSON.parse(readFileSync(join(cwd, 'converted/Book/receipt.json')))
         assert.ok(receipt.media.length === 2 && receipt.media.every((m) => m.disposition === 'embedded'))
         const artifact = readFileSync(join(cwd, 'converted/Book/document.docx'))
-        assert.equal(sha(artifact), receipt.artifact.sha256)
+        assert.deepEqual(receipt.artifact, { byteLength: artifact.length, sha256: sha(artifact) })
+        assert.equal(receipt.runtime.engine.engineVersion, delivery.engineVersion)
         assert.deepEqual(inspect(artifact), browser.readback)
         const nodeOutput = readFileSync(join(cwd, 'node-output.docx'))
         assert.deepEqual(inspect(nodeOutput), browser.readback)

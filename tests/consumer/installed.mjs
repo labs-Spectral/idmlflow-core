@@ -46,6 +46,8 @@ try {
       assert.equal(artifact.receipt.media.length, 2)
       assert.ok(artifact.receipt.media.every((m) => m.disposition === 'embedded'))
       await writeFile('node-output.docx', artifact.bytes)
+      const saved = await readFile('node-output.docx')
+      assert.deepEqual(artifact.receipt.artifact, { byteLength: saved.length, sha256: hash(saved) })
       await client.release(doc)
       rows.push({
         kind,
@@ -56,8 +58,9 @@ try {
         hostRssBytes: Math.max(...rss),
         samples: rss.length,
         sourceIds: inspected.sourceIds,
-        bytes: artifact.bytes.length,
-        output: hash(artifact.bytes),
+        engineVersion: artifact.receipt.runtime.engine.engineVersion,
+        bytes: saved.length,
+        output: hash(saved),
         receiptBytes: Buffer.byteLength(JSON.stringify(artifact.receipt)),
       })
     } finally {

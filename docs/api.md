@@ -1,6 +1,6 @@
 # Using IDMLFlow
 
-Install the exact npm version with `npm install --save-exact @spectral_labs/idmlflow@0.1.4` once it is public. A verified tarball is also supported. See the [package installation instructions](../README.md#use-the-package).
+Install the exact npm version with `npm install --save-exact @spectral_labs/idmlflow@0.2.0` once it is public. A verified tarball is also supported. See the [package installation instructions](../README.md#use-the-package).
 
 ## Low-level IDML WASM
 
@@ -69,6 +69,28 @@ The host supplies `loadPandocWasm`. For the pinned Pandoc 3.9 asset, preallocate
 ## Editorial output
 
 Pass a semantic mapping from source paragraph or character styles to editorial roles. Supply `referenceDoc: {filename, bytes}` for a reference DOCX or ODT. The returned `bytes`, `files` and `receipt` describe the main output, sidecars and observed media handling. Markdown links sidecars. DOCX and ODT can embed supported media. Callers should inspect each media disposition before reporting a complete export. Named styles for ODT must exist in the supplied reference.
+
+DOCX places the native footnote marker in the first authored paragraph, including paragraphs wrapped by a role or identifier. The writer keeps later paragraphs and source tabs. Note paragraphs use Word’s Footnote Text unless their role matches a paragraph style in the supplied reference. That style retains its ID, formatting and links to other styles. Body paragraphs can use the same role independently. A note starting with an empty paragraph or structural block produces a writer diagnostic.
+
+### Word style names
+
+Both `projectDocument` and browser `runtime.convert` accept `wordStyleNames?: readonly WordStyleName[]` for DOCX. The SDK exports the entry type at the package root. Each entry supplies a `family` of `paragraph` or `character`, a nonempty ordered `roles` array, a primary `name`, and an optional exact `referenceStyleId`. Applications can save the returned bytes directly. The same mapping schema and role identifiers serve all output formats.
+
+| Family | Role | Default primary name in Word |
+| --- | --- | --- |
+| Paragraph | `first-paragraph` | First Paragraph |
+| Paragraph | `epigraph` | Epigraph |
+| Paragraph | `figure-caption` | Figure Caption |
+| Paragraph | `ordered-list-abc` | Ordered List ABC |
+| Character | `largecaps` | Large Capitals |
+
+An entry overrides exactly one family and case-sensitive ordered tuple. Other tuples use their technical `IDML-P-` or `IDML-C-` name. Inactive entries can be included in a reusable table without requiring or creating styles. List numbering comes from the mapped source list, independently of its Word style name.
+
+A `referenceStyleId` on an active tuple requires a supplied template with that ID and family. Otherwise the SDK looks for the conventional technical ID or an exact historical technical primary in the reference. It gives Pandoc the matched definition’s current primary so paragraphs and runs use its actual ID and preserve its formatting and links. A readable primary under a different ID requires an explicit binding. Renaming a reference style also requires a positive custom-style flag, the tuple's technical ID or its exact historical technical primary. Recognized native Word styles keep their primaries. An otherwise unmarked style can be reused under its existing primary. Requesting a rename when its custom identity is ambiguous produces a diagnostic. Template styles may omit their primary, type or ID. An omitted type denotes a paragraph style. For an active binding, the SDK can make this type explicit in the copy passed to Pandoc so the saved document uses the original ID. Active bindings require a stable ID and a usable primary. Names and aliases on styles without IDs still participate in collision checks. A reference-bound paragraph role can intentionally retain template formatting in a native note. The implicit stock first-paragraph binding alone leaves note paragraphs in Footnote Text.
+
+With the stock writer, mapped `first-paragraph` passages and automatic first paragraphs share `FirstParagraph`. Editing this style in Word affects both. With the stock template, the generated ID for this role changes from `IDML-P-first-paragraph` in 0.1.4 to `FirstParagraph` in 0.2.0. An unchanged stock helper in a customized template can also be shared. A customized helper requires explicit `referenceStyleId: 'FirstParagraph'` and its existing primary. For independent formatting, choose another name for the tuple and bind a separate reference definition if needed.
+
+The serialized `w:name` and the receipt retain the supplied spelling. Word may trim leading and trailing whitespace when opening the document. A Word primary must contain non-whitespace text legal in an XML attribute and must exclude commas. Commas separate entries in the Word aliases field. The final primary, all preserved aliases and their comma separators must together fit 253 UTF-16 code units. The actual style ID has a separate limit of 253 UTF-16 code units. A short explicit reference ID can bind a role whose generated technical ID exceeds the limit. An active primary reserved by Word for a different family produces a diagnostic, such as using the character style name “Book Title” for a paragraph. The SDK compares an active primary with other primary names and comma-separated aliases across families using NFKC normalization, trimmed and collapsed whitespace, uppercase conversion and a final NFKC normalization. A name collision, ambiguous reference binding, duplicate style ID or tuple, wrong family, or missing required binding produces a diagnostic. The writer verifies the final primary, ID and paragraph or run use. The receipt records each resolved family, role tuple, primary name and style ID in `receipt.options.docx.styles`, and the policy identifier in `receipt.options.docx.policy`. The reference receipt records the hash and content-addressed filename of the original template. When an active paragraph requires an explicit type for Pandoc, the writer receives a private copy named for the hash of its adapted bytes. The SDK qualifies canonical Word document, style and styles-with-effects parts. External targets, noncanonical linked locations, duplicate links, missing targets and inconsistent linked content types produce a diagnostic. Passing the option for another output format fails validation.
 
 The `@spectral_labs/idmlflow/contracts` export contains the Rust-derived engine types, options and request/result validation. `createIdmlClient` exposes individual engine operations, including inspection, Hub and DocBook transformations, style export, editing and release of document handles. An injected `PandocAstPort` can serve projections when it implements `exportAst`, `convertMathMl` and `dispose` for Pandoc 3.9 and JSON API `[1, 23, 1, 1]`.
 
