@@ -146,18 +146,35 @@ fn zlib(data: &[u8]) -> Vec<u8> {
 }
 
 fn png(width: u32, height: u32, shade: u8, extra: &[(&[u8; 4], &[u8])]) -> Vec<u8> {
+    png_with_color(width, height, shade, 0, extra)
+}
+
+fn png_with_color(
+    width: u32,
+    height: u32,
+    shade: u8,
+    color: u8,
+    extra: &[(&[u8; 4], &[u8])],
+) -> Vec<u8> {
     let mut b = b"\x89PNG\r\n\x1a\n".to_vec();
     let mut header = width.to_be_bytes().to_vec();
     header.extend(height.to_be_bytes());
-    header.extend([8, 0, 0, 0, 0]);
+    header.extend([8, color, 0, 0, 0]);
     chunk(&mut b, b"IHDR", &header);
     for &(key, data) in extra {
         chunk(&mut b, key, data);
     }
+    let channels = match color {
+        0 | 3 => 1,
+        2 => 3,
+        4 => 2,
+        6 => 4,
+        _ => panic!("Unsupported fixture color type"),
+    };
     let mut rows = vec![];
     for _ in 0..height {
         rows.push(0);
-        rows.extend(std::iter::repeat_n(shade, width as usize));
+        rows.extend(std::iter::repeat_n(shade, width as usize * channels));
     }
     chunk(&mut b, b"IDAT", &zlib(&rows));
     chunk(&mut b, b"IEND", &[]);
@@ -641,7 +658,7 @@ fn image_derivatives_overlay_each_occurrence_and_avoid_original_path_collision()
 
 #[test]
 fn image_derivatives_reject_stale_and_invalid_supplies_without_changing_stage() {
-    let icc = b"Synthetic ICC bytes for bounded identity checking";
+    let icc = include_bytes!("../../../../../tests/fixtures/images/gray.icc");
     let tiff = tiff(TiffOptions {
         orientation: Some(6),
         icc: Some(icc),
@@ -707,6 +724,7 @@ fn image_derivatives_reject_stale_and_invalid_supplies_without_changing_stage() 
         png(2, 3, 42, &[(b"iCCP", &profile)]),
         png(3, 2, 42, &[]),
         png(3, 2, 42, &[(b"iCCP", &changed)]),
+        png_with_color(3, 2, 42, 2, &[(b"iCCP", &profile)]),
         png(3, 2, 42, &[(b"iCCP", &trailing)]),
         png(3, 2, 42, &[(b"iCCP", &oversized)]),
         png(3, 2, 42, &[(b"iCCP", &profile), (b"iCCP", &profile)]),
@@ -738,4 +756,76 @@ fn image_derivatives_reject_stale_and_invalid_supplies_without_changing_stage() 
     assert_eq!(finalized.resources[0].derivation.as_ref(), Some(&receipt));
     assert_eq!(receipt.width.get(), 3);
     assert_eq!(receipt.height.get(), 2);
+}
+
+#[test]
+fn image_derivatives_require_exactly_representable_tiff_palette_channels() {
+    for (bytes, accepted) in [
+        (
+            include_bytes!("../../../../../tests/fixtures/images/palette-midgrid.tif").as_slice(),
+            true,
+        ),
+        (
+            include_bytes!("../../../../../tests/fixtures/images/palette-mixed-precision.tif")
+                .as_slice(),
+            false,
+        ),
+    ] {
+        let (mut e, d, m) = linked(bytes);
+        supply_resource(&mut e, d, "source", bytes);
+        let result = e.prepare_pandoc(m, target()).unwrap();
+        let request_count = result.value.image_requests.len();
+        assert_eq!(request_count, usize::from(accepted));
+        if !accepted {
+            assert_eq!(
+                result.value.resources[0].placeholder,
+                Some(MediaPlaceholder::NonEmbeddable)
+            );
+            assert!(
+                result
+                    .diagnostics
+                    .iter()
+                    .any(|d| d.code == "image_conversion_refused")
+            );
+        }
+    }
+}
+
+#[test]
+fn image_derivatives_require_png_color_compatible_with_source_icc() {
+    let tiff = include_bytes!("../../../../../tests/fixtures/images/neutral-rgb-icc.tif");
+    let icc = include_bytes!("../../../../../tests/fixtures/images/rgb.icc");
+    let (mut e, d, m) = linked(tiff);
+    supply_resource(&mut e, d, "source", tiff);
+    let p = e.prepare_pandoc(m, target()).unwrap().value;
+    assert_eq!(request(&p, 0)["iccSha256"], sha(icc));
+    let mut profile = b"Synthetic\0\0".to_vec();
+    profile.extend(zlib(icc));
+    let rejected = png(3, 2, 42, &[(b"iCCP", &profile)]);
+    assert_eq!(
+        supply(&mut e, p.id, &supplement(&p, 0, &rejected))
+            .unwrap_err()
+            .code(),
+        "invalid_image_derivative"
+    );
+    // Truecolor, indexed RGB and truecolor plus alpha can carry the exact RGB profile.
+    for (color, extras) in [
+        (2, vec![(b"iCCP", profile.as_slice())]),
+        (
+            3,
+            vec![(b"iCCP", profile.as_slice()), (b"PLTE", &[42u8, 42, 42])],
+        ),
+        (6, vec![(b"iCCP", profile.as_slice())]),
+    ] {
+        let preparation = e.prepare_pandoc(m, target()).unwrap().value;
+        let accepted = png_with_color(3, 2, if color == 3 { 0 } else { 42 }, color, &extras);
+        assert!(
+            supply(
+                &mut e,
+                preparation.id,
+                &supplement(&preparation, 0, &accepted)
+            )
+            .is_ok()
+        );
+    }
 }

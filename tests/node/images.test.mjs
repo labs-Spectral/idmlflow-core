@@ -77,9 +77,14 @@ function png(bytes) {
   }
   const profile = chunks.get('iCCP')?.[0]
   const density = chunks.get('pHYs')?.[0]
+  const icc = profile && inflateSync(profile.subarray(profile.indexOf(0) + 2))
+  if (icc) {
+    // A conforming reader accepts profile data only for the image's color model.
+    const model = color === 0 || color === 4 ? 'GRAY' : 'RGB '
+    assert.equal(icc.toString('ascii', 16, 20), model, 'ICC color model differs from the decoded PNG')
+  }
   return {
-    w, h, pixels,
-    icc: profile && inflateSync(profile.subarray(profile.indexOf(0) + 2)),
+    w, h, pixels, icc,
     density: density && [density.readUInt32BE(0), density.readUInt32BE(4), density[8]],
   }
 }
@@ -87,6 +92,10 @@ function png(bytes) {
 const asGray = samples => samples.flatMap(gray => [gray, gray, gray, 255])
 const grayPixels = asGray([10, 80, 155, 201, 223, 244])
 const rgb = [255, 0, 10, 255, 0, 255, 20, 255, 0, 30, 255, 255, 101, 102, 103, 255, 37, 19, 93, 255, 219, 39, 25, 255]
+
+const alpha = [255, 64, 128, 230, 123, 33]
+const withAlpha = pixels => pixels.map((value, i) => i % 4 === 3 ? alpha[i >> 2] : value)
+const indexed = green => [255, green, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 0, 0, 255, 255, 255, green, 0, 255, 0, 255, 0, 255]
 
 test('Node Worker yields original TIFF pixels, normalized orientation, ICC, and a deterministic warm result', async t => {
   let loads = 0
@@ -101,9 +110,13 @@ test('Node Worker yields original TIFF pixels, normalized orientation, ICC, and 
     ['gray-exif-ifd13.tif', 3, 2, grayPixels],
     ['rgb.tif', 3, 2, rgb],
     ['rgb-icc.tif', 3, 2, rgb],
-    ['rgba.tif', 3, 2, rgb.map((value, i) => i % 4 === 3 ? [255, 64, 128, 230, 123, 33][i >> 2] : value)],
-    ['palette.tif', 3, 2, [255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 0, 0, 255, 255, 255, 0, 0, 255, 0, 255, 0, 255]],
+    ['neutral-rgb-icc.tif', 3, 2, grayPixels],
+    ['rgba.tif', 3, 2, withAlpha(rgb)],
+    ['rgba-icc.tif', 3, 2, withAlpha(rgb)],
+    ['palette.tif', 3, 2, indexed(0)],
+    ['palette-midgrid.tif', 3, 2, indexed(128)],
     ['gray-oriented-icc.tif', 2, 3, asGray([201, 10, 223, 80, 244, 155])],
+    ['gray-alpha-icc.tif', 3, 2, withAlpha(grayPixels)],
     ['gray.tif', 3, 2, grayPixels],
   ]
   let firstDigest
@@ -113,7 +126,10 @@ test('Node Worker yields original TIFF pixels, normalized orientation, ICC, and 
     const converted = await port.convert(request, signal(), context)
     const decoded = png(converted.bytes)
     assert.deepEqual({ w: decoded.w, h: decoded.h, pixels: decoded.pixels }, { w, h, pixels }, file)
-    const expectedProfile = { 'gray-oriented-icc.tif': 'gray.icc', 'rgb-icc.tif': 'rgb.icc' }[file]
+    const expectedProfile = {
+      'gray-oriented-icc.tif': 'gray.icc', 'gray-alpha-icc.tif': 'gray.icc', 'rgb-icc.tif': 'rgb.icc',
+      'neutral-rgb-icc.tif': 'rgb.icc', 'rgba-icc.tif': 'rgb.icc',
+    }[file]
     assert.deepEqual(decoded.icc, expectedProfile && await fixture(expectedProfile))
     assert.deepEqual(decoded.density, file === 'gray-oriented-icc.tif' ? [5905, 11811, 1] : [11811, 5905, 1])
     assert.equal(converted.width, w)
@@ -325,4 +341,48 @@ test('retires the warm worker before acquiring an asset for a different accounti
   await port.dispose()
   assert.equal(first.ownedBytes, 0)
   assert.equal(second.ownedBytes, 0)
+})
+
+test('dispose called by the first reservation joins admission before any asset or PNG is acquired', async t => {
+  let loads = 0, acquisitions = 0, outputs = 0
+  const port = createNodeImageConversionPort({ loadWasm: () => { loads++; return load() } })
+  t.after(() => port.dispose())
+  const budget = createRuntimeBudget(512 * 1024 * 1024)
+  let completion
+  const accounting = {
+    reserve(charges) {
+      if (++acquisitions === 1) completion = port.dispose()
+      return budget.reserve(charges)
+    },
+    offer: budget.offer.bind(budget),
+  }
+  const request = input(await fixture('gray.tif'))
+  const converting = port.convert(request, signal(), { accounting, retain() { outputs++ } })
+  await assert.rejects(converting, { name: 'AbortError' })
+  assert.ok(completion)
+  await completion
+  await port.dispose()
+  assert.deepEqual({ loads, acquisitions, outputs, owned: budget.ownedBytes }, { loads: 0, acquisitions: 1, outputs: 0, owned: 0 })
+})
+
+test('a nested conversion in the first accounting hook cannot read its input', async t => {
+  const port = createNodeImageConversionPort({ loadWasm: load })
+  t.after(() => port.dispose())
+  const request = input(await fixture('gray.tif'))
+  const budget = createRuntimeBudget(512 * 1024 * 1024)
+  let nested, attempted = false
+  const accounting = {
+    reserve(charges) {
+      if (!attempted) {
+        attempted = true
+        nested = assert.rejects(port.convert({ ...request, get bytes() { throw new Error('Nested admission read the bytes') } }, signal()), /active/i)
+        void nested.catch(() => {})
+      }
+      return budget.reserve(charges)
+    },
+    offer: budget.offer.bind(budget),
+  }
+  const result = await port.convert(request, signal(), { accounting, retain(lease) { lease.release() } })
+  await nested
+  assert.deepEqual(png(result.bytes).pixels, grayPixels)
 })

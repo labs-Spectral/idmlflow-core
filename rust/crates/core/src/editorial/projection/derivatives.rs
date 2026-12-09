@@ -8,11 +8,15 @@ const CONVERTER_VERSION: &str = "0.0.46";
 const ASSET_SHA256: &str = "9d4d47d8cce4317c8dd2c05a57d896d71d99af454ac5d2ab51b43058cee417ae";
 const MAX_OUTPUT: usize = 64 * 1024 * 1024;
 const ICC_BUFFER: usize = 8192;
+const ICC_COLOR_START: u64 = 16;
+const ICC_COLOR_END: u64 = 20;
+const PNG_COLOR_TYPE_OFFSET: usize = 25;
 
-fn icc_matches(input: &[u8], len: u64, hash: &str) -> bool {
+fn icc_matches(input: &[u8], len: u64, hash: &str, png_color_type: u8) -> bool {
     let mut decoder = Decompress::new(true);
     let mut digest = Sha256::new();
     let mut buffer = [0; ICC_BUFFER];
+    let mut color_space = [0; 4];
     loop {
         let read = decoder.total_in();
         let written = decoder.total_out();
@@ -26,9 +30,20 @@ fn icc_matches(input: &[u8], len: u64, hash: &str) -> bool {
             return false;
         }
         digest.update(&buffer[..(total - written) as usize]);
+        let start = written.max(ICC_COLOR_START);
+        let end = total.min(ICC_COLOR_END);
+        if start < end {
+            color_space[(start - ICC_COLOR_START) as usize..(end - ICC_COLOR_START) as usize]
+                .copy_from_slice(&buffer[(start - written) as usize..(end - written) as usize]);
+        }
         if status == Status::StreamEnd {
+            let compatible = matches!(
+                (&color_space, png_color_type),
+                (b"GRAY", 0 | 4) | (b"RGB ", 2 | 3 | 6)
+            );
             return decoder.total_in() == input.len() as u64
                 && total == len
+                && compatible
                 && format!("{:x}", digest.finalize()) == hash;
         }
         if decoder.total_in() == read && total == written {
@@ -112,10 +127,12 @@ pub(crate) fn validate_derivative(
     match (png.icc_zlib, &request.icc_sha256, request.icc_byte_length) {
         (None, None, None) => (),
         (Some(input), Some(hash), Some(len)) => {
-            spend(&mut left, ICC_BUFFER)?;
-            if !icc_matches(input, len.get(), hash) {
+            spend(&mut left, ICC_BUFFER + 4)?;
+            // The still-PNG validator has checked the first chunk is a complete IHDR.
+            let color_type = bytes[PNG_COLOR_TYPE_OFFSET];
+            if !icc_matches(input, len.get(), hash, color_type) {
                 return Err(invalid(
-                    "Image derivative ICC profile does not match the source",
+                    "Image derivative ICC profile does not match the source or PNG color type",
                 ));
             }
         }

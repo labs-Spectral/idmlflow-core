@@ -226,8 +226,14 @@ pub(super) fn inspect(bytes: &[u8]) -> Checked<Metadata<'_>> {
             ));
         }
     }
-    if color == 3 && !get(320).is_some_and(|map| map.kind == 3 && map.count == 3 << depth) {
-        return Err(MALFORMED);
+    if color == 3 {
+        let map = get(320).ok_or(MALFORMED)?;
+        if map.kind != 3 || map.count != 3 << depth {
+            return Err(MALFORMED);
+        }
+        if map.numbers()?.any(|value| !value.is_multiple_of(257)) {
+            return Err(unsupported("Unsupported TIFF palette channel precision"));
+        }
     }
     let icc = get(34675)
         .map(|icc| {

@@ -1,3 +1,5 @@
+export type IccColor = 'GRAY' | 'RGB '
+
 const signature = [137, 80, 78, 71, 13, 10, 26, 10]
 const retained = new Set(['IHDR', 'PLTE', 'IDAT', 'IEND', 'iCCP', 'sRGB', 'gAMA', 'cHRM', 'pHYs', 'tRNS'])
 const crcTable = Uint32Array.from({ length: 256 }, (_, value) => {
@@ -13,7 +15,7 @@ function crc32(bytes: Uint8Array, start: number, end: number) {
 function malformed(): never { throw new Error('Invalid PNG structure or CRC from ImageMagick') }
 
 /** Copy only display data, while the encoder's view still owns its WASM buffer. */
-export function copyDisplayPng(bytes: Uint8Array, width: number, height: number, hasIcc: boolean, maxOutputBytes: number) {
+export function copyDisplayPng(bytes: Uint8Array, width: number, height: number, iccColor: IccColor | undefined, maxOutputBytes: number) {
   if (!signature.every((value, i) => bytes[i] === value)) malformed()
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
   let outputLength = 8
@@ -37,7 +39,14 @@ export function copyDisplayPng(bytes: Uint8Array, width: number, height: number,
         if (!/^[A-Za-z]{2}[A-Z][A-Za-z]$/.test(type) || (at === 8 && type !== 'IHDR') ||
             view.getUint32(next - 4) !== crc32(bytes, at + 4, next - 4)) malformed()
         if (!keep && type[0] === type[0].toUpperCase()) malformed()
-        if (type === 'IHDR' && (size !== 13 || view.getUint32(at + 8) !== width || view.getUint32(at + 12) !== height || bytes[at + 16] > 8)) malformed()
+        if (type === 'IHDR') {
+          if (size !== 13 || view.getUint32(at + 8) !== width || view.getUint32(at + 12) !== height || bytes[at + 16] > 8)
+            malformed()
+          const color = bytes[at + 17]
+          if ((iccColor === 'GRAY' && color !== 0 && color !== 4) ||
+              (iccColor === 'RGB ' && color !== 2 && color !== 3 && color !== 6))
+            throw new Error('PNG color type is incompatible with the TIFF ICC profile')
+        }
         if (type === 'IDAT') {
           if (endedData) malformed()
           imageData = true
@@ -59,7 +68,7 @@ export function copyDisplayPng(bytes: Uint8Array, width: number, height: number,
     }
   }
   scan()
-  if (!imageData || !end || chunks.has('iCCP') !== hasIcc) malformed()
+  if (!imageData || !end || chunks.has('iCCP') !== (iccColor !== undefined)) malformed()
   const output = new Uint8Array(outputLength)
   output.set(signature)
   scan(output)

@@ -24,9 +24,9 @@ const text = chunk('tEXt', Buffer.from('key\0date'))
 
 test('strips verified text metadata without changing pixel data or the original buffer', () => {
   const dirty = Buffer.concat([signature, ihdr, idat, text, iend])
-  expect(Buffer.from(copyDisplayPng(dirty, 1, 1, false, clean.length))).toEqual(clean)
+  expect(Buffer.from(copyDisplayPng(dirty, 1, 1, undefined, clean.length))).toEqual(clean)
   expect(dirty.includes(text)).toBe(true)
-  expect(() => copyDisplayPng(dirty, 1, 1, false, clean.length - 1)).toThrow(/output limit/i)
+  expect(() => copyDisplayPng(dirty, 1, 1, undefined, clean.length - 1)).toThrow(/output limit/i)
 })
 
 test('rejects CRC corruption even in a stripped chunk and validates final structure', () => {
@@ -37,5 +37,13 @@ test('rejects CRC corruption even in a stripped chunk and validates final struct
     Buffer.concat([signature, ihdr, idat, text, idat, iend]),
     Buffer.concat([clean, Buffer.alloc(1)]),
     clean.subarray(0, -1),
-  ]) expect(() => copyDisplayPng(png, 1, 1, false, 1024)).toThrow(/PNG structure or CRC/i)
+  ]) expect(() => copyDisplayPng(png, 1, 1, undefined, 1024)).toThrow(/PNG structure or CRC/i)
+})
+
+
+test('refuses a PNG color type incompatible with its expected ICC profile', () => {
+  const iccp = chunk('iCCP', Buffer.concat([Buffer.from('synthetic\0\0'), deflateSync(Buffer.alloc(128))]))
+  const png = Buffer.concat([signature, ihdr, iccp, idat, iend])
+  expect(() => copyDisplayPng(png, 1, 1, 'RGB ', 1024)).toThrow(/PNG color type is incompatible/)
+  expect(Buffer.from(copyDisplayPng(png, 1, 1, 'GRAY', 1024))).toEqual(png)
 })

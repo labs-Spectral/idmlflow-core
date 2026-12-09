@@ -56,8 +56,7 @@ export function createImageConversionPort(config: ImageConversionConfig, createW
   const wasmBytes = imageMagickAsset.wasm.bytes
   let generation: Generation | undefined
   let retiring: Promise<void> | undefined
-  let pending: Promise<unknown> | undefined
-  let cancel: (() => void) | undefined
+  let active: { settled: Promise<void>; cancel(): void } | undefined
   let closing: Promise<void> | undefined
   let nextId = 0
 
@@ -77,19 +76,12 @@ export function createImageConversionPort(config: ImageConversionConfig, createW
   return {
     async convert(input, signal, context) {
       if (closing) throw new Error('Image conversion port is disposed')
-      if (pending || cancel) throw new Error('Image conversion port has an active conversion')
-      const observed = AbortSignal.any([signal])
-      if (observed.aborted) throw new DOMException('Image conversion cancelled', 'AbortError')
-      const { bytes: source, sourceByteLength, sourceSha256, recipe } = input
-      const view = fixedByteView(source)
-      if (!view?.byteLength || view.byteLength !== sourceByteLength) throw new Error('Invalid TIFF source length')
-      if (view.byteLength > limits.maxInputBytes) throw new Error('TIFF source exceeds the image input limit')
-      if (recipe !== 'tiff-to-png-v1' || typeof sourceSha256 !== 'string' || !/^[a-f0-9]{64}$/.test(sourceSha256))
-        throw new Error('Invalid image recipe or source SHA-256')
-
-      const accounting = context?.accounting
-      const sourceLease = accounting?.reserve({ 'TIFF snapshot and digest': 2 * view.byteLength, 'Image Worker controls': 8192 })
+      if (active) throw new Error('Image conversion port has an active conversion')
       const controller = new AbortController()
+      let observed: AbortSignal | undefined
+      let timeout: ReturnType<typeof setTimeout> | undefined
+      let settled!: () => void
+      const admission = new Promise<void>(resolve => { settled = resolve })
       let returned: RuntimeLease | undefined
       let rejectCancellation!: (reason: unknown) => void
       const cancellation = new Promise<never>((_, reject) => { rejectCancellation = reject })
@@ -99,19 +91,33 @@ export function createImageConversionPort(config: ImageConversionConfig, createW
         retire()
         rejectCancellation(reason)
       }
-      cancel = () => stop(new DOMException('Image conversion cancelled', 'AbortError'))
-      const cancelled = cancel
-      observed.addEventListener('abort', cancelled, { once: true })
-      if (observed.aborted) cancelled()
-      const timeout = setTimeout(() => stop(new DOMException('Image conversion timed out', 'TimeoutError')), limits.timeoutMs)
+      const cancelled = () => stop(new DOMException('Image conversion cancelled', 'AbortError'))
+      // Caller accessors and accounting can call convert or dispose during admission.
+      active = { settled: admission, cancel: cancelled }
 
       async function run() {
+        let sourceLease: RuntimeLease | undefined
         let initialization: RuntimeLease | undefined
         let output: RuntimeAllowance | undefined
         let inWorker = false
         try {
+          observed = AbortSignal.any([signal])
+          observed.addEventListener('abort', cancelled, { once: true })
+          if (observed.aborted) cancelled()
           controller.signal.throwIfAborted()
-          const snapshot = new Uint8Array(view!)
+          timeout = setTimeout(() => stop(new DOMException('Image conversion timed out', 'TimeoutError')), limits.timeoutMs)
+          const { bytes: source, sourceByteLength, sourceSha256, recipe } = input
+          const view = fixedByteView(source)
+          if (!view?.byteLength || view.byteLength !== sourceByteLength) throw new Error('Invalid TIFF source length')
+          if (view.byteLength > limits.maxInputBytes) throw new Error('TIFF source exceeds the image input limit')
+          if (recipe !== 'tiff-to-png-v1' || typeof sourceSha256 !== 'string' || !/^[a-f0-9]{64}$/.test(sourceSha256))
+            throw new Error('Invalid image recipe or source SHA-256')
+          controller.signal.throwIfAborted()
+          const accounting = context?.accounting
+          controller.signal.throwIfAborted()
+          sourceLease = accounting?.reserve({ 'TIFF snapshot and digest': 2 * view.byteLength, 'Image Worker controls': 8192 })
+          controller.signal.throwIfAborted()
+          const snapshot = new Uint8Array(view)
           const { width, height, orientation } = inspectTiff(snapshot, limits)
           if (await sha256(snapshot) !== sourceSha256) throw new Error('TIFF source SHA-256 differs from the conversion request')
           controller.signal.throwIfAborted()
@@ -122,6 +128,7 @@ export function createImageConversionPort(config: ImageConversionConfig, createW
           let wasm: Uint8Array<ArrayBuffer> | undefined
           if (!generation) {
             initialization = accounting?.reserve({ 'ImageMagick supplier, verification and bounded compilation': 3 * wasmBytes })
+            controller.signal.throwIfAborted()
             const supplied = fixedByteView(await loadWasm.call(config, controller.signal))
             controller.signal.throwIfAborted()
             if (supplied?.byteLength !== wasmBytes) throw new Error('ImageMagick WASM length differs from the pinned asset')
@@ -133,6 +140,7 @@ export function createImageConversionPort(config: ImageConversionConfig, createW
               'ImageMagick compiled program': wasmBytes,
             })
             try {
+              controller.signal.throwIfAborted()
               generation = { worker: createWorker(), accounting, persistent }
             } catch (error) {
               persistent?.release()
@@ -140,10 +148,13 @@ export function createImageConversionPort(config: ImageConversionConfig, createW
             }
           }
 
+          controller.signal.throwIfAborted()
+          const worker = generation.worker
           const resultCapacity = 2 * limits.maxOutputBytes + limits.maxProfileBytes
           output = accounting?.offer('Image Worker PNG, hash and profile', resultCapacity)
+          controller.signal.throwIfAborted()
           inWorker = true
-          const result = await exchange(generation.worker, { id: ++nextId, bytes: snapshot, wasm, limits }, controller.signal)
+          const result = await exchange(worker, { id: ++nextId, bytes: snapshot, wasm, limits }, controller.signal)
           inWorker = false
           const expectedWidth = orientation >= 5 ? height : width
           const expectedHeight = orientation >= 5 ? width : height
@@ -158,6 +169,7 @@ export function createImageConversionPort(config: ImageConversionConfig, createW
           if (output) {
             returned = output.finish(resultCapacity, outputByteLength)
             output = undefined
+            controller.signal.throwIfAborted()
             context!.retain(returned)
             controller.signal.throwIfAborted()
           }
@@ -181,32 +193,38 @@ export function createImageConversionPort(config: ImageConversionConfig, createW
 
       function finish() {
         clearTimeout(timeout)
-        observed.removeEventListener('abort', cancelled)
-        pending = undefined
-        cancel = undefined
+        observed?.removeEventListener('abort', cancelled)
+        active = undefined
+        settled()
       }
       const work = run().then(result => {
-        finish()
-        if (controller.signal.aborted) {
+        try {
+          controller.signal.throwIfAborted()
+          return result
+        } catch (error) {
           returned?.release()
-          throw controller.signal.reason
+          throw error
+        } finally {
+          finish()
         }
-        return result
       }, error => {
-        finish()
-        returned?.release()
-        throw error
+        try {
+          returned?.release()
+          throw error
+        } finally {
+          finish()
+        }
       })
-      pending = work
       return Promise.race([work, cancellation])
     },
     dispose() {
       if (!closing) {
+        const operation = active
         closing = (async () => {
-          await Promise.allSettled(pending ? [pending] : [])
+          await operation?.settled
           await retire()
         })()
-        cancel?.()
+        operation?.cancel()
       }
       return closing
     },

@@ -131,8 +131,12 @@ function tiff({ pixels = gray, big = false, tags = [], exif = 0, pages = false }
 }
 
 const rgb = [255, 0, 10, 0, 255, 20, 0, 30, 255, 101, 102, 103, 37, 19, 93, 219, 39, 25]
-const rgba = rgb.flatMap((value, index) => index % 3 === 2 ? [value, [255, 64, 128, 230, 123, 33][Math.floor(index / 3)]] : [value])
+const neutralRgb = gray.flatMap(value => [value, value, value])
+const alpha = [255, 64, 128, 230, 123, 33]
+const grayAlpha = gray.flatMap((value, i) => [value, alpha[i]])
+const rgba = rgb.flatMap((value, index) => index % 3 === 2 ? [value, alpha[Math.floor(index / 3)]] : [value])
 const rgbTags = [[262, short([2])], [277, short([3])], [258, short([8, 8, 8])]]
+const alphaTags = [...rgbTags, [277, short([4])], [258, short([8, 8, 8, 8])], [338, short([2])]]
 const colorMap = Array(768).fill(0)
 colorMap[0] = 65535
 colorMap[257] = 65535
@@ -140,14 +144,26 @@ colorMap[514] = 65535
 
 save('gray.tif', tiff())
 save('gray-oriented-icc.tif', tiff({ tags: [[274, short([6])], [34675, [7, [...icc]]]], exif: 4 }))
+save('gray-alpha-icc.tif', tiff({
+  pixels: grayAlpha,
+  tags: [[277, short([2])], [258, short([8, 8])], [338, short([2])], [34675, [7, [...icc]]]],
+}))
 save('gray.icc', icc)
 save('gray-exif-ifd13.tif', tiff({ big: true, exif: 13 }))
 save('rgb.tif', tiff({ pixels: rgb, big: true, tags: rgbTags }))
 const rgbIcc = rgbProfile()
 save('rgb.icc', rgbIcc)
 save('rgb-icc.tif', tiff({ pixels: rgb, tags: [...rgbTags, [34675, [7, [...rgbIcc]]]] }))
-save('rgba.tif', tiff({ pixels: rgba, tags: [...rgbTags, [277, short([4])], [258, short([8, 8, 8, 8])], [338, short([2])]] }))
+save('neutral-rgb-icc.tif', tiff({ pixels: neutralRgb, tags: [...rgbTags, [34675, [7, [...rgbIcc]]]] }))
+save('rgba.tif', tiff({ pixels: rgba, tags: alphaTags }))
+save('rgba-icc.tif', tiff({ pixels: rgba, tags: [...alphaTags, [34675, [7, [...rgbIcc]]]] }))
 save('palette.tif', tiff({ pixels: [0, 1, 2, 2, 0, 1], tags: [[262, short([3])], [320, short(colorMap)]] }))
+const palettePixels = [0, 1, 2, 2, 0, 1]
+// 8-bit channel values expand exactly to TIFF's 16-bit ColorMap grid.
+colorMap[256] = 128 * 257
+save('palette-midgrid.tif', tiff({ pixels: palettePixels, tags: [[262, short([3])], [320, short(colorMap)]] }))
+colorMap[0] = 65534
+save('palette-mixed-precision.tif', tiff({ big: true, pixels: palettePixels, tags: [[262, short([3])], [320, short(colorMap)]] }))
 save('multipage.tif', tiff({ pages: true }))
 save('precision16.tif', tiff({ pixels: gray.flatMap(value => [0, value]), tags: [[258, short([16])]] }))
 save('float.tif', tiff({ tags: [[339, short([3])]] }))

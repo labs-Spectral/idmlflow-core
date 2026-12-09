@@ -4,6 +4,7 @@ export interface TiffMetadata {
   width: number
   height: number
   orientation: number
+  color: number
   icc?: Uint8Array
 }
 const typeSize = [0, 1, 1, 2, 4, 8, 1, 1, 2, 4, 8, 4, 8, 4]
@@ -105,7 +106,13 @@ export function inspectTiff(bytes: Uint8Array, limits: ImageConversionLimits): T
     }
   }
   const palette = fields.get(320)
-  if (color === 3 && (palette?.type !== 3 || palette.count !== 3 * 2 ** precision)) malformed()
+  if (color === 3) {
+    if (palette?.type !== 3 || palette.count !== 3 * 2 ** precision) malformed()
+    const channel = integers(palette)
+    for (let i = 0; i < palette.count; i++) {
+      if (channel(i) % 257 !== 0) throw new Error('Unsupported TIFF palette channel precision')
+    }
+  }
   const profile = fields.get(34675)
   if (profile) {
     if (color === 3) throw new Error('ICC profiles on palette TIFFs are unsupported')
@@ -139,5 +146,5 @@ export function inspectTiff(bytes: Uint8Array, limits: ImageConversionLimits): T
     range(offsetAt(i), length)
   }
   const icc = profile && bytes.subarray(profile.offset, profile.offset + profile.count)
-  return { width, height, orientation, icc }
+  return { width, height, orientation, color, icc }
 }

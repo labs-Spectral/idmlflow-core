@@ -38,6 +38,7 @@ test('rejects wrong source length and hash before calling the loader', async () 
 test.each([
   ['multipage.tif', /image director/i],
   ['precision16.tif', /precision/i],
+  ['palette-mixed-precision.tif', /palette.*precision/i],
   ['float.tif', /unsigned/i],
   ['separated.tif', /photometric/i],
   ['image-depth.tif', /depth/i],
@@ -131,4 +132,21 @@ test('dispose cancels the caller and joins the outstanding loader before releasi
   settle(new Uint8Array())
   await closing
   expect(accounting.ownedBytes).toBe(0)
+})
+
+test('joins disposal when caller input access throws during admission', async () => {
+  let closing: Promise<void> | undefined
+  let loads = 0
+  const port = createBrowserImageConversionPort({ loadWasm: async () => { loads++; return new Uint8Array() } })
+  const request = {
+    ...input(),
+    get bytes(): Uint8Array {
+      closing = port.dispose()
+      throw new Error('Input getter failed after disposal')
+    },
+  }
+  await expect(port.convert(request, signal())).rejects.toMatchObject({ name: 'AbortError' })
+  await closing
+  expect(loads).toBe(0)
+  await expect(port.convert(input(), signal())).rejects.toThrow(/disposed/i)
 })

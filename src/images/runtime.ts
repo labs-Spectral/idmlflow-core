@@ -18,6 +18,10 @@ async function initialize(bytes: Uint8Array<ArrayBuffer>, maxHeapBytes: number) 
 function convert({ bytes, limits }: ImageWorkerRequest) {
   const source = inspectTiff(bytes, limits)
   const { width, height, orientation, icc } = source
+  const iccColor = icc && String.fromCharCode(...icc.subarray(16, 20))
+  if (iccColor !== undefined && !((iccColor === 'RGB ' && source.color === 2) ||
+      (iccColor === 'GRAY' && (source.color === 0 || source.color === 1))))
+    throw new Error('TIFF ICC profile color space is incompatible with its samples')
   ResourceLimits.width = BigInt(limits.maxPixels)
   ResourceLimits.height = BigInt(limits.maxPixels)
   // The pinned pixel cache requires its area to be strictly below this threshold.
@@ -45,9 +49,13 @@ function convert({ bytes, limits }: ImageWorkerRequest) {
       throw new Error('ImageMagick TIFF ICC profile differs from the validated source')
     for (const name of image.profileNames) if (name !== 'icc') image.removeProfile(name)
     image.settings.setDefine(MagickFormat.Png, 'exclude-chunk', 'date,time,text,exif')
-    // The PNG coder normally replaces recognized sRGB profiles with an sRGB chunk.
-    if (icc) image.settings.setDefine(MagickFormat.Png, 'preserve-iCCP', 'true')
-    const png = image.write(MagickFormat.Png, data => copyDisplayPng(data, image.width, image.height, !!icc, limits.maxOutputBytes))
+    if (iccColor) {
+      // Keep recognized sRGB profiles in iCCP and prevent neutral RGB from becoming grayscale.
+      image.settings.setDefine(MagickFormat.Png, 'preserve-iCCP', 'true')
+      const colorType = iccColor === 'GRAY' ? (image.hasAlpha ? '4' : '0') : (image.hasAlpha ? '6' : '2')
+      image.settings.setDefine(MagickFormat.Png, 'color-type', colorType)
+    }
+    const png = image.write(MagickFormat.Png, data => copyDisplayPng(data, image.width, image.height, iccColor, limits.maxOutputBytes))
     return { bytes: png, width: image.width, height: image.height }
   })
 }
