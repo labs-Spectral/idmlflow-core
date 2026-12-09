@@ -24,6 +24,9 @@ importers:
         specifier: 6.0.0
         version: 6.0.0
     devDependencies:
+      '@imagemagick/magick-wasm':
+        specifier: 0.0.46
+        version: 0.0.46
       '@playwright/test':
         specifier: 1.59.1
         version: 1.59.1
@@ -213,6 +216,9 @@ packages:
     engines: {node: '>=18'}
     cpu: [x64]
     os: [win32]
+
+  '@imagemagick/magick-wasm@0.0.46':
+    resolution: {integrity: sha512-0HKJmmqUTFwXm6Z/1lGtOx7JE/FpZiJg8sXBnAho1NgzunEOkgUILU7rskUnYbtdG/hJiFe9viVatWuWDZ9S0g==}
 
   '@jridgewell/sourcemap-codec@1.6.0':
     resolution: {integrity: sha512-T7jf+5zgsZHwNJ4lvQ7/aezbyk0nNX+zJVWpmHA7VYsEx7a7qr5Rg5IbtJFqkgze5Y2sruq1RUY8Q837Od7iFw==}
@@ -754,6 +760,8 @@ snapshots:
 
   '@esbuild/win32-x64@0.27.7':
     optional: true
+
+  '@imagemagick/magick-wasm@0.0.46': {}
 
   '@jridgewell/sourcemap-codec@1.6.0': {}
 

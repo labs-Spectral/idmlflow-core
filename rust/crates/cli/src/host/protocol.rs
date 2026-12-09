@@ -1,19 +1,22 @@
 //! The single private native helper exchange. Payloads borrow their native storage.
 use crate::{Result, present};
 use idmlflow_core::{
-    Diagnostic, MathRequest, MathSupplement, PandocProjection, PreparationId, SafeInteger, Versions,
+    Diagnostic, ImageConversionRequest, ImageDerivativeSupplement, MathRequest, MathSupplement,
+    PandocProjection, PreparationId, SafeInteger, Versions,
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     io::{self, Write},
+    path::Path,
 };
 
 #[derive(Clone, Copy, PartialEq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub(super) enum Kind {
     Math,
+    Image,
     Write,
 }
 #[derive(Serialize)]
@@ -71,6 +74,21 @@ pub(super) struct MathData<'a> {
     pub math_requests: &'a [MathRequest],
 }
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct ImageData<'a> {
+    pub id: PreparationId,
+    pub generation: SafeInteger,
+    pub model_hash: &'a str,
+    pub profile_hash: &'a str,
+    pub request: &'a ImageConversionRequest,
+    pub image_wasm_path: &'a Path,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct ImageReply {
+    pub supplement: ImageDerivativeSupplement,
+}
+#[derive(Serialize)]
 pub(super) struct WriteData<'a> {
     pub projection: &'a PandocProjection,
     pub generation: SafeInteger,
@@ -78,6 +96,8 @@ pub(super) struct WriteData<'a> {
     pub diagnostics: &'a [Diagnostic],
     pub resources: &'a BTreeMap<String, String>,
     pub reference: &'a Value,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub derivatives: &'a BTreeMap<u64, String>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -129,6 +149,26 @@ fn valid_docx_report(report: &Value) -> bool {
                     && nonempty(&style["name"])
                     && nonempty(&style["styleId"])
             })
+        })
+}
+
+fn valid_derived_locations(item: &Value, format: &str) -> bool {
+    let Some(locations) = item["locations"].as_array() else {
+        return false;
+    };
+    if let [only] = locations.as_slice() {
+        return only.as_str().is_some_and(|path| !path.is_empty())
+            && item["location"] == *only
+            && (format != "markdown" || item["filename"] == *only);
+    }
+    let mut paths = BTreeSet::new();
+    locations.len() > 1
+        && format != "markdown"
+        && item["location"].is_null()
+        && locations.iter().all(|value| {
+            value
+                .as_str()
+                .is_some_and(|path| !path.is_empty() && paths.insert(path))
         })
 }
 
@@ -232,6 +272,12 @@ pub(super) fn check_receipt(
                         .or(resource.path.as_ref()),
                 )?
             || item["byteLength"].as_u64().is_none()
+            || resource.derivation.as_ref().is_some_and(|d| {
+                item["byteLength"] != d.output_byte_length.get()
+                    || item["filename"]
+                        != format!("r-derivative.{}.{}.png", d.index.get(), d.source_sha256)
+                    || !valid_derived_locations(item, format)
+            })
             || item["disposition"] != disposition
             || !(item["location"].is_null() || item["location"].is_string())
             || !(item["filename"].is_null() || item["filename"].is_string())
@@ -249,6 +295,15 @@ mod tests {
     use super::*;
     use serde::{Serialize, ser::SerializeSeq};
     use std::cell::Cell;
+    #[test]
+    fn repeated_office_payloads_can_occupy_distinct_package_locations() {
+        let item = serde_json::json!({
+            "filename": "r-plate.png", "location": null, "locations": ["Pictures/1.png", "Pictures/2.png"]
+        });
+        assert!(valid_derived_locations(&item, "odt"));
+        assert!(!valid_derived_locations(&item, "markdown"));
+    }
+
     #[test]
     fn accepts_docx_style_report_only_with_closed_writer_provenance() {
         use idmlflow_core::{ListAnalysis, ProjectionReceipt};

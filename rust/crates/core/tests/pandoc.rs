@@ -1,3 +1,5 @@
+#[path = "support/image_derivatives.rs"]
+mod image_derivatives;
 mod support;
 
 use idmlflow_core::*;

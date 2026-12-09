@@ -158,7 +158,8 @@ const observedVersion = value => value === null ? null : typeof value === 'strin
   /^[0-9A-Za-z][0-9A-Za-z.+-]{0,127}$/.test(value) ? value : '[invalid]'
 
 export async function reconcileRelease({ source, manifest, archive, directory, gh, npm, qualified, manifestSha256,
-  ownerBootstrapVersion, now = Date.now, delay = setTimeout, record, verifySource, verifyPublished }) {
+  ownerBootstrapVersion, now = Date.now, monotonicNow = () => performance.now(), delay = setTimeout, record,
+  verifySource, verifyPublished }) {
   const archiveBytes = captured(archive, maxArchive)
   const archivePin = candidateIdentity(source, manifest, archiveBytes)
   const pin = manifestSha256 ?? digest(encode(manifest))
@@ -177,8 +178,25 @@ export async function reconcileRelease({ source, manifest, archive, directory, g
     return null
   }
 
+  async function waitForExactVersion(read) {
+    const start = monotonicNow()
+    const deadline = 120_000
+    let elapsed = 0
+    for (const sample of [0, 1000, 3000, 7000, 15_000, 30_000, 45_000, 60_000, 75_000, 90_000, 105_000, 115_000, 119_000, deadline]) {
+      if (sample < elapsed) continue
+      if (sample > elapsed) await delay(sample - elapsed)
+      const remaining = Math.floor(deadline - (monotonicNow() - start))
+      if (remaining <= 0) break
+      const observed = await read(remaining)
+      elapsed = monotonicNow() - start
+      if (elapsed >= deadline) break
+      if (observed !== null) return observed
+    }
+    return null
+  }
+
   let checkedBeforeMutation = false
-  async function mutateOnce(phase, write, read) {
+  async function mutateOnce(phase, write, read, observe = waitFor) {
     if (!checkedBeforeMutation) {
       await verifySource()
       checkedBeforeMutation = true
@@ -186,7 +204,7 @@ export async function reconcileRelease({ source, manifest, archive, directory, g
     save(phase)
     let failure
     try { await write() } catch (error) { failure = error }
-    const observed = await waitFor(read)
+    const observed = await observe(read)
     if (observed !== null) return observed
     throw failure ?? Error('Could not observe completion of ' + phase)
   }
@@ -242,8 +260,8 @@ export async function reconcileRelease({ source, manifest, archive, directory, g
   }
 
   let mirror = await readMirror()
-  function readVersion() {
-    return npm.version(source.version)
+  function readVersion(timeoutMs) {
+    return npm.version(source.version, timeoutMs)
   }
   function checkVersion(metadata) {
     require(metadata?.name === name && metadata.version === source.version &&
@@ -255,13 +273,14 @@ export async function reconcileRelease({ source, manifest, archive, directory, g
   if (metadata === null) {
     // Trusted publishing needs an existing public package, even if this exact version returns 404.
     const { latest, staging } = await readTags()
-    if (ownerBootstrap || latest === source.version || staging === source.version || mirror) {
-      metadata = await waitFor(readVersion)
+    const expected = latest === source.version || staging === source.version || mirror
+    if (ownerBootstrap || expected) {
+      metadata = await (expected ? waitForExactVersion : waitFor)(readVersion)
       require(metadata !== null, 'Expected existing public npm version is not visible')
     }
   }
   const existing = metadata !== null
-  if (!existing) metadata = await mutateOnce('npm-publish-requested', () => npm.publish(archive), readVersion)
+  if (!existing) metadata = await mutateOnce('npm-publish-requested', () => npm.publish(archive), readVersion, waitForExactVersion)
   checkVersion(metadata)
   const tarball = canonicalTarball(metadata.dist.tarball, source.version)
   const downloaded = await npm.download(tarball, archivePin.bytes)

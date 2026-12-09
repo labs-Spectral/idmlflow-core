@@ -23,7 +23,7 @@ export function verifySdk(manifest, archive, ...options) {
 const hash = (bytes) => createHash('sha256').update(bytes).digest('hex')
 
 export async function acquireSdk({ version, manifestSha256, cacheDir, release, download }) {
-  if (!['0.1.4', '0.2.0'].includes(version) || !/^[a-f0-9]{64}$/.test(manifestSha256))
+  if (!['0.1.4', '0.2.0', '0.3.0'].includes(version) || !/^[a-f0-9]{64}$/.test(manifestSha256))
     throw Error('Invalid delivery pin')
   const tag = 'idmlflow-v' + version
   const info = await release(tag)

@@ -10,6 +10,11 @@ png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip
 body = '<ParagraphStyleRange AppliedParagraphStyle="body"><CharacterStyleRange><Content>Archive register</Content></CharacterStyleRange><Br/></ParagraphStyleRange>'
 count = int(sys.argv[1])
 assert count in (0, 2)
+tiff = len(sys.argv) == 3 and sys.argv[2] == "tiff"
+if tiff:
+    body += '''<ParagraphStyleRange AppliedParagraphStyle="body"><CharacterStyleRange><Rectangle Self="plate-frame">
+    <Image Self="plate"><Link LinkResourceURI="file:/studio/Links/plate.tif"/></Image></Rectangle>
+    </CharacterStyleRange><Br/></ParagraphStyleRange>'''
 for i in range(count):
     body += f'''<ParagraphStyleRange AppliedParagraphStyle="body"><CharacterStyleRange><Rectangle Self="r{i}">
     <Image Self="logo{i}"><Properties><Contents>{png}</Contents></Properties>

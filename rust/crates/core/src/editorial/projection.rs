@@ -1,15 +1,21 @@
 use super::*;
 use sha2::{Digest, Sha256};
 mod capabilities;
+mod derivatives;
 mod equations;
 mod media;
 mod render;
 mod source;
+mod tiff;
 use source::Source;
 #[derive(serde::Serialize)]
 pub(crate) struct Prepared {
     pub public: ProjectionPreparation,
     pub lists: ListAnalysis,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    image_bindings: Vec<(usize, usize)>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub image_derivatives: Vec<Option<ImageDerivativeReceipt>>,
 }
 pub(super) fn spend(left: &mut u64, n: usize) -> Result<()> {
     crate::xml::charge(left, n as u64, "Pandoc projection construction")
@@ -41,8 +47,9 @@ pub(crate) fn prepare(
     p: &Package,
     cache: &crate::resources::Cache,
     target: ProjectionTarget,
+    include_image_data: bool,
     mut left: u64,
-) -> Result<Prepared> {
+) -> Result<(Prepared, Vec<Diagnostic>)> {
     if target.profile_version != 1 {
         return Err(invalid("Unknown projection target version"));
     }
@@ -85,29 +92,46 @@ pub(crate) fn prepare(
     left -= size(&lists, left)?;
     let s = Source::new(c, p, e, &mut left)?;
     let mut math_requests = equations::requests(&s, m, e, &mut left)?;
-    let resources = media::resources(&s, m, e, cache, &target, &mut math_requests, &mut left)?;
-    Ok(Prepared {
-        public: ProjectionPreparation {
-            id,
-            generation: id.0.slot,
-            model_hash: hash_model(&(
-                &e.resolved.source_hash,
-                &e.profile,
-                &e.paragraphs,
-                &e.media,
-                &p.metadata.manifest,
-                &m.paragraphs,
-                &m.math_field_rules,
-                &m.selected_placements,
-            ))?,
-            profile_hash: hash_model(&(&m.profile, &target))?,
-            target,
-            resources,
-            math_requests,
+    let (resources, images) = media::resources(
+        &s,
+        m,
+        e,
+        cache,
+        &target,
+        include_image_data,
+        &mut math_requests,
+        &mut left,
+    )?;
+    let image_derivatives = vec![None; images.requests.len()];
+    Ok((
+        Prepared {
+            public: ProjectionPreparation {
+                id,
+                generation: id.0.slot,
+                model_hash: hash_model(&(
+                    &e.resolved.source_hash,
+                    &e.profile,
+                    &e.paragraphs,
+                    &e.media,
+                    &p.metadata.manifest,
+                    &m.paragraphs,
+                    &m.math_field_rules,
+                    &m.selected_placements,
+                ))?,
+                profile_hash: hash_model(&(&m.profile, &target))?,
+                target,
+                resources,
+                math_requests,
+                image_requests: images.requests,
+            },
+            lists,
+            image_bindings: images.bindings,
+            image_derivatives,
         },
-        lists,
-    })
+        images.diagnostics,
+    ))
 }
+pub(crate) use derivatives::{require_derivatives, validate_derivative};
 pub(crate) fn validate_supplements(
     s: &ProjectionPreparation,
     x: &[MathSupplement],
@@ -189,6 +213,7 @@ pub(crate) fn finalize(
     limit: u64,
 ) -> Result<PandocProjection> {
     let mut left = limit;
+    require_derivatives(s)?;
     left -= size(&supplements, left)?;
     let order = equations::validate(&s.public, &supplements, &mut left)?;
     let source = Source::new(c, p, e, &mut left)?;
@@ -203,7 +228,10 @@ pub(crate) fn finalize(
     }
     spend(&mut left, m.math_field_rules.len().saturating_mul(64))?;
     let index_placements = index_placements(&source, m, &mut left)?;
-    let mut renderer = render::Renderer::new(source, m, e, s, &supplements, order, left)?;
+    let mut resources = s.public.resources.clone();
+    derivatives::overlay(s, p, &mut resources, &mut left)?;
+    let mut renderer =
+        render::Renderer::new(source, m, e, s, &resources, &supplements, order, left)?;
     let ast = renderer.document()?;
     let mut left = renderer.leftover();
     let paragraphs = m
@@ -249,10 +277,11 @@ pub(crate) fn finalize(
             })
         })
         .collect::<Result<_>>()?;
-    let capabilities = capabilities::collect(&ast, s, m, e, index_placements.len(), &mut left)?;
+    let capabilities =
+        capabilities::collect(&ast, &resources, m, e, index_placements.len(), &mut left)?;
     let out = PandocProjection {
         ast,
-        resources: s.public.resources.clone(),
+        resources,
         capabilities,
         receipt: ProjectionReceipt {
             preparation: s.public.id,

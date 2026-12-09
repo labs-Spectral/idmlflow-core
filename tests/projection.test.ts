@@ -487,6 +487,36 @@ test('embedded aliases share one verified file without merging native placements
   await expect(resolve([first,{...second,bytes:[1,2,4]}])).rejects.toMatchObject({diagnostic:{code:'asset_integrity'}})
   await expect(resolve([first,{...second,mediaType:'image/gif'}])).rejects.toMatchObject({diagnostic:{code:'invalid_contract'}})
 })
+test('repeated derivative placements reuse verified bytes and check distinct buffers', async () => {
+  const { projectionFiles, sha256 } = await import('../src/projection-files.js')
+  const { png } = await import('./fixtures/assembly.js')
+  const owned = Uint8Array.from(png), hash = await sha256(owned)
+  const image = (index: number): import('../src/generated/contracts.js').Output.ProjectionResource => ({
+    derivation: { index, recipe: 'tiff-to-png-v1', converter: 'imagemagick-wasm', converterVersion: '0.0.46',
+      assetSha256: 'a'.repeat(64), sourceSha256: 'b'.repeat(64), sourceByteLength: 128, sourceMediaType: 'image/tiff',
+      outputSha256: hash, outputByteLength: owned.length, outputMediaType: 'image/png', width: 1, height: 1 },
+    sha256: hash, bytes: null, mediaType: 'image/png', path: 'images/plate.png', originalReference: 'plate.tif',
+    origin: { kind: 'manifest', id: 'plate' },
+    source: { part: 'Stories/Book.xml', nativeId: null, locator: { line: 1, column: 1, unit: 'unicodeScalar' } },
+    alternative: null, captionNode: null, graphicNode: index, matchedBy: null, placeholder: null, placement: index, shapeNode: index,
+  })
+  const host = { read: async () => { throw Error('An owned derivative needs no resource read') } }
+  const prepare = (second: Uint8Array<ArrayBuffer>, index: number) =>
+    projectionFiles([image(0), image(index)], host, 1, 'docx', owned.length, 1, new AbortController().signal,
+      undefined, undefined, undefined, new Map([[0, owned], [index, second]]))
+  const scan = vi.spyOn(owned, 'some')
+  try {
+    const shared = await prepare(owned, 0)
+    expect(scan).not.toHaveBeenCalled()
+    expect(Object.values(shared.files)).toHaveLength(1)
+    expect(Object.values(shared.files)[0]).toBe(owned)
+    expect(shared.media.map(item => item.filename)).toEqual([shared.media[0].filename, shared.media[0].filename])
+  } finally { scan.mockRestore() }
+  expect(Object.values((await prepare(owned.slice(), 1)).files)).toHaveLength(1)
+  const conflicting = owned.slice()
+  conflicting[conflicting.length - 1] ^= 1
+  await expect(prepare(conflicting, 1)).rejects.toMatchObject({ diagnostic: { code: 'asset_integrity' } })
+})
 test('metadata admission considers writer, property name, and complete value shape', async () => {
   const b = await book(), port = observer()
   try {
@@ -600,4 +630,16 @@ test('ODT retains distinct style definitions and uses once across repeated defin
   expect(oneWithUse).toBeGreaterThan(oneDefinition)
   parts[0][1] = wrap(both.repeat(20) + definition('Body', 'text'))
   expect(await styleIndexAfterParts('odt', parts, expected)).toEqual([twoDefinitions, bothWithUses])
+})
+
+test('an image port selects the native recipe on a captured caller target', async () => {
+  const target: import('../src/generated/contracts.js').ProjectionTarget = { format: 'markdown' }
+  const preparePandoc = vi.fn(async () => { throw new Error('observed preparation') })
+  const client = { preparePandoc } as unknown as sdk.IdmlClient
+  const imageConversion = { convert: vi.fn(), dispose: vi.fn() }
+  await expect(sdk.projectDocument(client, {} as import('../src/generated/contracts.js').MappedId, target, observer(), { read: vi.fn() },
+    { budget, imageConversion })).rejects.toThrow('observed preparation')
+  expect(preparePandoc).toHaveBeenCalledWith({}, { format: 'markdown', imageConversion: 'tiff-to-png-v1' }, expect.anything())
+  expect(target).toEqual({ format: 'markdown' })
+  expect(imageConversion.dispose).not.toHaveBeenCalled()
 })

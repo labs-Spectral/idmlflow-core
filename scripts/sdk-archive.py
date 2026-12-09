@@ -47,6 +47,18 @@ NPM_EXPORTS = {
     key: {"types": stem + ".d.ts", "import": stem + ".js"}
     for key, stem in {**EXPORT_STEMS, "./wasm": "./wasm/idmlflow"}.items()
 }
+IMAGE_EXPORT = {"types": "./dist/images/index.d.ts", "import": "./dist/images/index.js"}
+IMAGE_REQUIRED = {
+    "dist/images/images.worker.js": "browser-image-worker",
+    "dist/node/images.worker.js": "node-image-worker",
+    "dist/images/asset-manifest.json": "metadata",
+}
+IMAGE_MANIFEST = "212ae45f8dffb2814328f9b1ab8a2d3e5443b821474a8aa559faa4d35de31f2e"
+IMAGE_NOTICES = {
+    "dist/images/upstream/LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+    "dist/images/upstream/NOTICE": "253997f509bd6a2397b4cb33a4e6ecd671feec8c09117b03fd698e6e824e2e68",
+    "dist/images/upstream/README.md": "2483ed82b05819ec6078074cfb69e8460ae25abcd57434c9b14f598f29f8d1e9",
+}
 # Release-specific notice pins, independent of the manifest being verified.
 # Each dependency entry is also bound by its complete relative path and digest.
 NOTICE_FILES = {
@@ -110,9 +122,11 @@ def safe_name(path):
 def role(path):
     if path in REQUIRED:
         return REQUIRED[path]
+    if path in IMAGE_REQUIRED:
+        return IMAGE_REQUIRED[path]
     if path in {"docs/api.md", "CONTRIBUTING.md"} or (path.startswith("legal/") and path.endswith(".md")):
         return "documentation"
-    if path in NOTICE_FILES or path.startswith(("notices/cargo/", "notices/registry/", "notices/rust-licenses/")):
+    if path in NOTICE_FILES or path in IMAGE_NOTICES or path.startswith(("notices/cargo/", "notices/registry/", "notices/rust-licenses/")):
         return "notice"
     if path.startswith("dist/") and path.endswith(".d.ts"):
         return "declaration"
@@ -140,7 +154,8 @@ def package_contract(data, meta):
         require(pkg["publishConfig"] == {"access": "public", "registry": NPM_REGISTRY},
                 "unexpected public SDK publishConfig")
         require(pkg["dependencies"] == NPM_DEPENDENCIES, "unexpected public SDK dependencies")
-        require(exports == NPM_EXPORTS, "unexpected public SDK exports")
+        expected_exports = {**NPM_EXPORTS, "./images": IMAGE_EXPORT} if meta["sdkVersion"] == "0.3.0" else NPM_EXPORTS
+        require(exports == expected_exports, "unexpected public SDK exports")
     else:
         require(EXPORT_STEMS.keys() <= exports.keys(), "missing required SDK export")
     paths = {row["path"] for row in meta["inventory"]}
@@ -216,7 +231,7 @@ def positions(meta, published):
             for key in ("sdkVersion", "engineVersion", "wasmBindgenVersion")), "invalid versions")
     require(meta["wasmBindgenVersion"] == "0.2.108", "unsupported binding generator version")
     version = meta["engineVersion"]
-    require(version == "0.1.4" or (schema == 2 and version == "0.2.0"), "unsupported SDK release")
+    require(version == "0.1.4" or (schema == 2 and version in ("0.2.0", "0.3.0")), "unsupported SDK release")
     require(meta["sdkVersion"] == version, "SDK and engine versions differ")
     revision = meta["source"]["revision"]
     require(isinstance(revision, str) and re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", revision)
@@ -248,10 +263,18 @@ def positions(meta, published):
         expected[name] = row
     require(len({p.casefold() for p in expected}) == len(entries) and REQUIRED.keys() <= expected.keys(),
             "duplicate or missing SDK member")
+    if version == "0.3.0":
+        require(IMAGE_REQUIRED.keys() <= expected.keys(), "missing SDK image member")
+        require(expected["dist/images/asset-manifest.json"]["sha256"] == IMAGE_MANIFEST,
+                "altered required image manifest")
+    else:
+        require(not any(path in IMAGE_REQUIRED or path in IMAGE_NOTICES for path in expected),
+                "unexpected image member in historical SDK profile")
     require(meta["binary"] == BINARY and meta["textSnapshot"] == sorted(expected.keys() - {BINARY}),
             "invalid text/binary inventory")
     require(sum(row["bytes"] for row in entries) <= MAX_EXPANDED, "expanded inventory too large")
-    for name, digest in NOTICE_FILES.items():
+    notices = {**NOTICE_FILES, **IMAGE_NOTICES} if version == "0.3.0" else NOTICE_FILES
+    for name, digest in notices.items():
         require(name in expected and expected[name]["sha256"] == digest,
                 "missing or altered required notice: " + name)
     # UTF-8 lines of "path SHA-256", ordered by the complete path. This

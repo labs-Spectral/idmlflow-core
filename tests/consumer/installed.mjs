@@ -2,12 +2,12 @@
 import assert from 'node:assert/strict'
 import { readFile, writeFile } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
-import { createIdmlClient, projectDocument } from '@spectral_labs/idmlflow'
-import { createNodeIdmlWorkerFactory, createNodePandocAstPort } from '@spectral_labs/idmlflow/node'
+import { collectAssembly, createIdmlClient, projectDocument } from '@spectral_labs/idmlflow'
+import { createNodeIdmlWorkerFactory, createNodeImageConversionPort, createNodePandocAstPort } from '@spectral_labs/idmlflow/node'
 import init, { RawEngine } from '@spectral_labs/idmlflow/wasm'
 import { defaultIdmlWasmUrl } from '@spectral_labs/idmlflow/wasm-url'
 
-const [asset, out] = process.argv.slice(2)
+const [asset, imageAsset, out] = process.argv.slice(2)
 const idmlWasm = new Uint8Array(await readFile(defaultIdmlWasmUrl))
 await init({ module_or_path: idmlWasm })
 new RawEngine().free()
@@ -21,6 +21,11 @@ const port = createNodePandocAstPort({ budget, timeoutMs, pandocWasmPath: asset 
 const hash = (bytes) => createHash('sha256').update(bytes).digest('hex')
 const rows = []
 const startRss = process.memoryUsage.rss()
+let imageLoads = 0, image
+const codec = createNodeImageConversionPort({ loadWasm: async signal => {
+  imageLoads++
+  return readFile(imageAsset, { signal })
+} })
 try {
   for (const kind of ['cold', 'warm', 'warm']) {
     const start = performance.now(),
@@ -41,7 +46,7 @@ try {
             throw Error('unexpected external resource')
           },
         },
-        { budget, referenceDoc: { filename: 'house.docx', bytes: reference } },
+        { budget, imageConversion: codec, referenceDoc: { filename: 'house.docx', bytes: reference } },
       )
       assert.equal(artifact.receipt.media.length, 2)
       assert.ok(artifact.receipt.media.every((m) => m.disposition === 'embedded'))
@@ -67,7 +72,25 @@ try {
       clearInterval(interval)
     }
   }
+  assert.equal(imageLoads, 0)
+  const tiff = await collectAssembly(await Promise.all(['Plate.idml', 'Links/plate.tif'].map(async relativePath =>
+    ({ relativePath, file: new Blob([await readFile('image-input/' + relativePath)]) }))), { limits })
+  const input = await tiff.documents[0].openInput()
+  const doc = (await client.open(input).finally(input.release)).value
+  try {
+    const editorial = (await client.buildEditorial(doc, {})).value
+    const mapped = (await client.applyMapping(editorial, mapping)).value
+    const artifact = await projectDocument(client, mapped, { format: 'docx' }, port, tiff.documents[0].resourceHost,
+      { budget, imageConversion: codec })
+    assert.equal(imageLoads, 1)
+    await writeFile('node-image.docx', artifact.bytes)
+    image = artifact.receipt
+  } finally {
+    await client.release(doc)
+    tiff.dispose()
+  }
 } finally {
+  await codec.dispose()
   await port.dispose()
   await client.dispose()
 }
@@ -76,6 +99,8 @@ await writeFile(
   JSON.stringify(
     {
       rows,
+      image,
+      imageLoads,
       startRss,
       hostRssAfterDispose: process.memoryUsage.rss(),
       node: process.version,

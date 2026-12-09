@@ -4,7 +4,7 @@ mod equations;
 mod index_terms;
 #[path = "../media.rs"]
 mod media;
-pub(crate) use media::{admit_image, editorial_media, expected_format, is_caption};
+pub(crate) use media::{admit_image, derivative_png, editorial_media, expected_format, is_caption};
 mod properties;
 pub(crate) use properties::graphical_property;
 mod references;

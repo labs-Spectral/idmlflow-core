@@ -20,6 +20,7 @@ export async function runInstalledBrowser(root) {
       }
       res.writeHead(200, {
         'content-type': mime[extname(path === '/' ? 'index.html' : path)] ?? 'application/octet-stream',
+        'content-security-policy': "default-src 'none'; connect-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'",
       })
       res.end(bytes)
       network.push({ path, sha256: createHash('sha256').update(bytes).digest('hex'), bytes: bytes.length })
@@ -32,16 +33,47 @@ export async function runInstalledBrowser(root) {
   let browser
   try {
     browser = await chromium.launch()
-    const page = await browser.newPage(),
-      workers = []
-    page.on('worker', (w) => workers.push(new URL(w.url()).pathname))
-    await page.goto('http://127.0.0.1:' + server.address().port)
+    const page = await browser.newPage(), workers = [], retired = [], external = []
+    const closures = []
+    const origin = 'http://127.0.0.1:' + server.address().port
+    await page.route('**/*', route => {
+      if (new URL(route.request().url()).origin === origin) return route.continue()
+      external.push(route.request().url())
+      return route.abort()
+    })
+    page.on('worker', worker => {
+      const path = new URL(worker.url()).pathname
+      workers.push(path)
+      closures.push(new Promise(resolve => worker.once('close', () => {
+        retired.push(path)
+        resolve()
+      })))
+    })
+    await page.goto(origin)
     const output = await page.evaluate(() => window.proof)
     assert.ok(output.bytes > 1000 && output.media === 2)
     assert.equal(workers.length, 2)
+    assert.equal(output.imageLoads, 0)
+    assert.ok(network.every(entry => !entry.path.includes('magick') && !entry.path.includes('images.worker')))
+    const image = await page.evaluate(() => window.convertTiff())
+    assert.equal(workers.length, 3)
+    assert.match(workers[2], /images\.worker/)
+    assert.equal(image.imageLoads, 1)
+    assert.equal(image.ownedAfterDispose, 0)
+    let timer
+    try {
+      await Promise.race([
+        Promise.all(closures),
+        new Promise((_, reject) => { timer = setTimeout(() => reject(Error('Timed out waiting for Workers to close')), 10000) }),
+      ])
+    } finally { clearTimeout(timer) }
+    assert.deepEqual([...retired].sort(), [...workers].sort())
+    assert.deepEqual(external, [])
     return {
       output,
+      image,
       workers,
+      retired,
       browser: browser.version(),
       network: network.filter((r) => r.path.endsWith('.wasm')),
     }

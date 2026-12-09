@@ -157,6 +157,7 @@ jobs:
       - run: pnpm test
       - run: pnpm test:delivery
       - run: pnpm download:pandoc
+      - run: pnpm download:images
       - run: pnpm build:node
       - run: node scripts/cargo.mjs test -p idmlflow-cli --locked
       - name: Install the native Pandoc reader for writer readback

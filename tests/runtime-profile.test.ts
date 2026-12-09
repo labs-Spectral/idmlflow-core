@@ -331,3 +331,37 @@ test('an unconfirmed Worker termination keeps its runtime and transferred-open r
     else Reflect.deleteProperty(globalThis, 'Worker')
   }
 })
+
+test('runtime image configuration forwards limits and rejects a caller port before reading files', async () => {
+  const config = { ...browserConfig, profile: profiles.browser, loadImageMagickWasm: async () => new Uint8Array() }
+  expect(() => createQualifiedBrowserRuntime({ ...config, imageConversionLimits: { maxPixels: 0 } })).toThrow(/image conversion limit/)
+  expect(() => createBrowserRuntime({ ...browserConfig, hostPolicy: largerHost, imageConversionLimits: {} })).toThrow(/require.*loader/)
+  const runtime = createQualifiedBrowserRuntime(config)
+  const caller = { convert() { throw Error('unexpected conversion') }, dispose() { throw Error('caller owns port') } }
+  try {
+    await expect(runtime.convert([], {}, { format: 'markdown' }, { imageConversion: caller })).rejects.toThrow(/caller-owned image port/)
+  } finally { await runtime.dispose() }
+  expect(runtime.ownedBytes).toBe(0)
+})
+
+test('qualified runtime reads inherited configuration and mixed image loader getters once', async () => {
+  const supplied = { ...browserConfig, profile: profiles.browser, maxSharedBytes: profiles.browser.maxSharedBytes,
+    assemblyLimits: { maxAssemblyBytes: 4096 }, loadImageMagickWasm: async () => new Uint8Array(),
+    imageConversionLimits: { maxPixels: 4096 } }
+  class Settings {}
+  for (const mixed of [false, true]) {
+    const instance = new Settings()
+    const reads = new Map<string, number>()
+    for (const [field, value] of Object.entries(supplied)) {
+      Object.defineProperty(mixed && field !== 'loadImageMagickWasm' ? instance : Settings.prototype, field, {
+        enumerable: true, configurable: true, get() { reads.set(field, (reads.get(field) ?? 0) + 1); return value },
+      })
+    }
+    const runtime = createQualifiedBrowserRuntime(instance as typeof supplied)
+    try {
+      const caller = { convert() { throw Error('unexpected conversion') }, async dispose() {} }
+      await expect(runtime.convert([], {}, { format: 'markdown' }, { imageConversion: caller })).rejects.toThrow(/caller-owned image port/)
+      for (const field of Object.keys(supplied)) expect(reads.get(field), field).toBe(1)
+    } finally { await runtime.dispose() }
+  }
+})

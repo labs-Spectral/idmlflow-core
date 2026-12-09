@@ -6,6 +6,7 @@ node_modules/
 /wasm/
 assets/pandoc/*.wasm
 assets/pandoc/*.js
+assets/images/*.wasm
 *.tgz
 test-results/
 playwright-report/

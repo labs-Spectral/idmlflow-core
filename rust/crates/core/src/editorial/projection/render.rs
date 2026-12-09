@@ -41,6 +41,7 @@ pub(super) struct Renderer<'a> {
     m: &'a MappedDocument,
     e: &'a EditorialDocument,
     prep: &'a Prepared,
+    resources: &'a [ProjectionResource],
     math: &'a [MathSupplement],
     order: Vec<usize>,
     left: u64,
@@ -66,6 +67,7 @@ impl<'a> Renderer<'a> {
         m: &'a MappedDocument,
         e: &'a EditorialDocument,
         prep: &'a Prepared,
+        resources: &'a [ProjectionResource],
         math: &'a [MathSupplement],
         order: Vec<usize>,
         mut left: u64,
@@ -76,7 +78,7 @@ impl<'a> Renderer<'a> {
                 + e.resolved.tables.len()
                 + e.resolved.reference_graph.edges.len()
                 + e.styles.len()
-                + prep.public.resources.len()
+                + resources.len()
                 + prep.lists.markers.len())
             .saturating_mul(256),
         )?;
@@ -85,6 +87,7 @@ impl<'a> Renderer<'a> {
             m,
             e,
             prep,
+            resources,
             math,
             order,
             left,
@@ -170,7 +173,7 @@ impl<'a> Renderer<'a> {
             let scope = r.scope(o.owner, None);
             r.push(scope, o.boundary, Entry::Math(i));
         }
-        for (i, v) in prep.public.resources.iter().enumerate() {
+        for (i, v) in resources.iter().enumerate() {
             let shape = r.s.anchor(v.placement, v.shape_node).ok_or_else(|| {
                 at(
                     "missing_media_shape",

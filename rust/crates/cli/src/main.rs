@@ -74,7 +74,7 @@ struct Args {
 }
 const USAGE:&str="idmlflow inspect|hub|docbook|styles|modify|convert --input PATH --limits PROFILE.json --output-dir DIRECTORY
   convert --mapping PROFILE.json --format markdown|docx|odt|epub --pandoc-wasm FILE
-          [--reference-doc FILE] [--target ProjectionTarget.json] [--editorial EditorialProfile.json]
+          [--image-wasm FILE] [--reference-doc FILE] [--target ProjectionTarget.json] [--editorial EditorialProfile.json]
   inspect/hub/docbook/styles/modify [--options CompatibilityOptions.json]
   docbook/styles/modify [--request DocBookOptions|StyleExportRequest|ModifyRequest.json]
 
@@ -101,6 +101,7 @@ impl Args {
                 "format",
                 "pandoc-wasm",
                 "reference-doc",
+                "image-wasm",
                 "target",
                 "editorial",
             ])

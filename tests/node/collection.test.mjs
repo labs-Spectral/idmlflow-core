@@ -420,3 +420,203 @@ sys.stdout.buffer.write(png)`,
   assert.match(small.stderr, /Native embedded media exceeds writer input budget/)
   assert.deepEqual(await readdir(join(dir, 'out')), [])
 })
+
+test('native image helper preserves TIFF identity and writes a verified PNG sidecar', async t => {
+  const dir = await setup(t)
+  await rm(join(dir, 'assembly/Second.idml'))
+  const source = await readFile(join(root, 'tests/fixtures/images/rgb.tif'))
+  await writeFile(join(dir, 'assembly/Links/plate.tif'), source)
+  const { createHash } = await import('node:crypto')
+  const hash = bytes => createHash('sha256').update(bytes).digest('hex')
+  const reference = join(dir, 'house.odt')
+  await writeFile(reference, execFileSync('python3', ['tests/fixtures/writers/reference.py', 'odt']))
+  for (const format of ['markdown', 'docx', 'odt']) {
+    const argv = [...args(dir, format), '--image-wasm', join(root, 'assets/images/magick.wasm')]
+    if (format === 'odt') argv.push('--reference-doc', reference)
+    const result = await run(dir, argv).done
+    assert.equal(result.code, 0, result.stderr)
+    const path = join(dir, 'out/Book')
+    const receipt = JSON.parse(await readFile(join(path, 'receipt.json')))
+    const plate = receipt.media.find(m => m.derivation)
+    assert.equal(plate.derivation.sourceSha256, hash(source))
+    assert.equal(plate.derivation.outputSha256, '875cdaa72b55b2b509fb287e0e4de3908b9694f7f6d45b1e79b82ae1e25a0c30')
+    const artifact = join(path, 'document.' + (format === 'markdown' ? 'md' : format))
+    const png = format === 'markdown' ? await readFile(join(path, plate.filename)) :
+      execFileSync('python3', ['-c', 'from sys import argv; from zipfile import ZipFile; import sys; sys.stdout.buffer.write(ZipFile(argv[1]).read(argv[2]))',
+        artifact, plate.location])
+    assert.equal(plate.derivation.outputSha256, hash(png))
+    assert.equal(plate.derivation.outputByteLength, png.length)
+    assert.equal(png.subarray(0, 8).toString('hex'), '89504e470d0a1a0a')
+    assert.equal(receipt.artifact.sha256, hash(await readFile(artifact)))
+    await rm(join(dir, 'out'), { recursive: true })
+  }
+})
+
+test('Node projection supplies each selected TIFF once and preserves original placements across writers', async t => {
+  const { collectAssembly, createIdmlClient, projectDocument } = await import('@spectral_labs/idmlflow')
+  const { createNodeIdmlWorkerFactory, createNodeImageConversionPort, createNodePandocAstPort } = await import('@spectral_labs/idmlflow/node')
+  const { createHash } = await import('node:crypto')
+  const hash = bytes => createHash('sha256').update(bytes).digest('hex')
+  const dir = await setup(t)
+  const book = execFileSync('python3', ['tests/fixtures/writers/book.py', 'tiff'])
+  const plate = await readFile(join(root, 'tests/fixtures/images/rgb.tif'))
+  const inputs = [{ relativePath: 'Book.idml', file: new Blob([book]) }, { relativePath: 'Links/plate.tif', file: new Blob([plate]) }]
+  for (const side of ['east', 'west']) {
+    const relativePath = 'Links/' + side + '/photo.png'
+    inputs.push({ relativePath, file: new Blob([await readFile(join(dir, 'assembly', relativePath))]) })
+  }
+  const { engine, pandoc: budget } = JSON.parse(await readFile(join(dir, 'limits.json')))
+  const mapping = JSON.parse(await readFile(join(dir, 'mapping.json')))
+  const source = await collectAssembly(inputs, { limits: engine })
+  const client = createIdmlClient({ limits: engine, workerFactory: createNodeIdmlWorkerFactory() })
+  const writer = createNodePandocAstPort({ budget, timeoutMs: 30000, pandocWasmPath: wasm })
+  let loads = 0, conversions = 0
+  const codec = createNodeImageConversionPort({ loadWasm: async () => { loads++; return readFile(join(root, 'assets/images/magick.wasm')) } })
+  const imageConversion = { convert(...args) { conversions++; return codec.convert(...args) }, dispose() { throw Error('caller-owned codec') } }
+  t.after(async () => { await Promise.all([client.dispose(), writer.dispose(), codec.dispose()]); source.dispose() })
+  const bookSource = source.documents[0], input = await bookSource.openInput()
+  const doc = (await client.open(input).finally(input.release)).value
+  const editorial = (await client.buildEditorial(doc, {})).value
+  const mapped = (await client.applyMapping(editorial, mapping)).value
+  const opts = { budget, imageConversion }
+  const project = (target, host, extra) => projectDocument(client, mapped, target, writer, host, { ...opts, ...extra })
+  await assert.rejects(project({ format: 'markdown', imageConversion: 'tiff-to-png-v1' }, bookSource.resourceHost,
+    { imageConversion: undefined }), /requires an image conversion port/)
+  await assert.rejects(project({ format: 'markdown' }, { async read(...args) {
+    const supply = await bookSource.resourceHost.read(...args)
+    if (supply.status === 'ok') supply.bytes[0] ^= 1
+    return supply
+  } }), /TIFF source differs/)
+  assert.equal(conversions, 0)
+  await assert.rejects(project({ format: 'markdown' }, bookSource.resourceHost, { imageConversion: {
+    async convert(...args) {
+      const result = await codec.convert(...args)
+      result.bytes[0] ^= 1
+      return result
+    },
+  } }), /output digest differs/)
+  const reference = execFileSync('python3', ['tests/fixtures/writers/reference.py', 'odt'])
+  let originalHash, expected, finalized
+  const finalize = client.toPandoc
+  client.toPandoc = async (...args) => { finalized = await finalize(...args); return finalized }
+  for (const format of ['markdown', 'odt', 'docx']) {
+    const before = conversions
+    const out = await project({ format }, bookSource.resourceHost, format === 'odt' ? { referenceDoc: { filename: 'house.odt', bytes: reference } } : {})
+    const images = out.receipt.media.filter(m => m.derivation)
+    assert.equal(conversions - before, 3)
+    assert.deepEqual(images.map(m => m.origin.kind), ['manifest', 'manifest', 'package', 'embedded'])
+    assert.deepEqual(images[0].derivation, images[1].derivation)
+    assert.equal(images[0].filename, images[1].filename)
+    assert.match(images[0].path, /-1\.png$/)
+    assert.equal(images[0].derivation.sourceSha256, hash(plate))
+    assert.equal(out.receipt.artifact.sha256, hash(out.bytes))
+    assert.equal(out.receipt.artifact.byteLength, out.bytes.length)
+    assert.equal(out.receipt.math.length, 1)
+    if (format === 'docx') assert.ok(out.receipt.options.docx.styles.length)
+    if (format === 'markdown') {
+      originalHash = out.receipt.sourceHash
+      expected = images.map(m => hash(out.files[m.filename]))
+      for (const [i, m] of images.entries()) assert.equal(m.derivation.outputSha256, expected[i])
+      const { handleRequest } = await import('../../dist/node/collection.js')
+      const encoded = b => Buffer.from(b).toString('base64')
+      const data = { projection: finalized.value, versions: finalized.versions, generation: 1,
+        diagnostics: [], reference: null, resources: {}, derivatives: {} }
+      for (const media of out.receipt.media) {
+        if (media.derivation) data.derivatives[media.derivation.index] = encoded(out.files[media.filename])
+        else if (media.filename && media.origin.kind === 'manifest') data.resources[media.origin.id] = encoded(out.files[media.filename])
+      }
+      const config = { budget, timeoutMs: 30000, pandocWasmPath: wasm }
+      const extraReceipt = structuredClone(data)
+      extraReceipt.projection.resources.find(r => r.derivation).derivation.extra = 1
+      const extraOrigin = structuredClone(data)
+      extraOrigin.projection.resources.find(r => r.derivation).origin.extra = 1
+      for (const altered of [
+        extraReceipt, extraOrigin,
+        { ...data, derivatives: { ...data.derivatives, 999: '' } },
+        { ...data, derivatives: {} },
+        { ...data, resources: { ...data.resources, [images[0].origin.id]: encoded(plate) } },
+      ]) await assert.rejects(handleRequest({ kind: 'write', config, data: altered }, new AbortController().signal, 3),
+        /Invalid native helper protocol/)
+      const { png } = await import('./fixtures/png.mjs')
+      assert.deepEqual(png(out.files[images[0].filename]).pixels,
+        [255, 0, 10, 255, 0, 255, 20, 255, 0, 30, 255, 255, 101, 102, 103, 255, 37, 19, 93, 255, 219, 39, 25, 255])
+      const embedded = png(out.files[images[3].filename])
+      assert.deepEqual([embedded.w, embedded.h], [2, 3])
+      assert.deepEqual(embedded.icc, await readFile(join(root, 'tests/fixtures/images/gray.icc')))
+    } else {
+      assert.equal(out.receipt.sourceHash, originalHash)
+      assert.deepEqual(images.map(m => m.derivation.outputSha256), expected)
+      assert.ok(images.every(m => m.disposition === 'embedded' && m.locations.length >= 1))
+    }
+  }
+  assert.equal(loads, 1)
+  assert.equal(source.ownedBytes, 0)
+})
+
+test('native CLI rejects altered image replies, derived provenance and mismatched Markdown sidecars', async t => {
+  const dir = await setup(t)
+  await rm(join(dir, 'assembly/Second.idml'))
+  await cp(join(root, 'tests/fixtures/images/rgb.tif'), join(dir, 'assembly/Links/plate.tif'))
+  const installed = await pack(dir, `
+    import { readFileSync } from 'node:fs'
+    const change = readFileSync('change', 'utf8')
+    const write = process.stdout.write.bind(process.stdout)
+    process.stdout.write = raw => {
+      const msg = JSON.parse(raw)
+      const value = msg.value
+      if (value?.supplement && change === 'unknown') value.extra = 1
+      const image = value?.receipt?.media.find(m => m.derivation)
+      if (image && change === 'source') image.derivation.sourceSha256 = '0'.repeat(64)
+      if (image && change === 'size') image.byteLength++
+      if (image && change === 'office-primary') image.location = 'word/media/other.png'
+      if (image && change === 'office-multiple') image.locations.push('word/media/other.png')
+      if (image && change === 'office-duplicate') { image.locations.push(image.location); image.location = null }
+      if (image && change === 'office-empty') { image.locations = ['']; image.location = '' }
+      if (image && change === 'sidecar') value.files[image.filename] = 'AAAA'
+      if (image && change === 'alias') {
+        delete value.files[image.filename]
+        image.filename = value.receipt.media.find(m => !m.derivation && m.filename).filename
+        image.location = image.filename
+        image.locations = [image.filename]
+      }
+      return write(JSON.stringify(msg))
+    }
+    await import(${JSON.stringify(realHelper)})
+  `)
+  for (const [change, error] of [['unknown', /unknown field/], ['source', /media provenance/],
+    ['size', /media provenance/], ['sidecar', /linked file digest/], ['alias', /linked file|media provenance/i],
+    ...['office-primary', 'office-multiple', 'office-duplicate', 'office-empty'].map(mode => [mode, /media provenance/])]) {
+    await writeFile(join(dir, 'change'), change)
+    const format = change.startsWith('office-') ? 'docx' : 'markdown'
+    const result = await run(dir, [...args(dir, format), '--image-wasm', join(root, 'assets/images/magick.wasm')], installed).done
+    assert.notEqual(result.code, 0, change)
+    assert.match(result.stderr, error)
+    assert.deepEqual(await readdir(join(dir, 'out')), [])
+  }
+})
+
+test('image helper rejects extra fields on nested identities before opening the asset', async () => {
+  const { handleRequest } = await import('../../dist/node/collection.js')
+  const { runtimeProfiles } = await import('@spectral_labs/idmlflow')
+  const { createHash } = await import('node:crypto')
+  const source = await readFile(join(root, 'tests/fixtures/images/rgb.tif'))
+  const config = { pandocWasmPath: wasm, budget: runtimeProfiles.cli.pandoc, timeoutMs: 30000 }
+  const data = { id: { session: 1, slot: 0 }, generation: 1, modelHash: 'a'.repeat(64), profileHash: 'b'.repeat(64),
+    imageWasmPath: join(root, 'absent-codec-for-protocol-test.wasm'),
+    request: { index: 0, source: { part: 'Stories/Book.xml', nativeId: null, locator: { line: 1, column: 1, unit: 'unicodeScalar' } },
+      origin: { kind: 'manifest', id: 'plate' }, sourceMediaType: 'image/tiff', sourceSha256: createHash('sha256').update(source).digest('hex'),
+      sourceByteLength: source.length, width: 3, height: 2, orientation: 1, recipe: 'tiff-to-png-v1', sourceData: source.toString('base64') } }
+  const run = data => handleRequest({ kind: 'image', config, data }, new AbortController().signal, 3)
+  await assert.rejects(run(data), /ENOENT/)
+  await assert.rejects(run({ ...data, imageWasmPath: join(root, 'tests/fixtures/images/rgb.tif') }),
+    { diagnostic: { code: 'asset_integrity', phase: 'image.load', part: 'magick.wasm', severity: 'error',
+        locator: null, message: 'magick.wasm differs from manifest' } })
+  for (const key of ['id', 'source', 'locator', 'manifest', 'package', 'embedded']) {
+    const malformed = structuredClone(data)
+    if (key === 'id') malformed.id.extra = true
+    else if (key === 'source') malformed.request.source.extra = true
+    else if (key === 'locator') malformed.request.source.locator.extra = true
+    else malformed.request.origin = { kind: key, id: key === 'embedded' ? 0 : 'plate', extra: true }
+    await assert.rejects(run(malformed), /^Error: Invalid native helper protocol$/, key)
+  }
+})

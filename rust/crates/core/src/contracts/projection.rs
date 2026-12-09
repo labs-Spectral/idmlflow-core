@@ -57,6 +57,8 @@ pub struct ProjectionTarget {
     pub raw_contracts: Vec<RawContract>,
     pub metadata: BTreeMap<String, ProjectionMetadata>,
     pub unavailable_resources: BTreeMap<ResourceId, MediaPlaceholder>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub image_conversion: Option<ImageConversionRecipe>,
 }
 impl Default for ProjectionTarget {
     fn default() -> Self {
@@ -69,6 +71,7 @@ impl Default for ProjectionTarget {
             raw_contracts: vec![],
             metadata: BTreeMap::new(),
             unavailable_resources: BTreeMap::new(),
+            image_conversion: None,
         }
     }
 }
@@ -118,6 +121,71 @@ pub struct MathSupplement {
     pub diagnostics: Vec<Diagnostic>,
 }
 #[cfg_attr(feature = "contract-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ImageConversionRecipe {
+    #[serde(rename = "tiff-to-png-v1")]
+    TiffToPngV1,
+}
+#[cfg_attr(feature = "contract-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImageConversionRequest {
+    pub index: SafeInteger,
+    pub source: SourceRef,
+    pub origin: MediaOrigin,
+    pub source_media_type: String,
+    pub source_sha256: String,
+    pub source_byte_length: SafeInteger,
+    pub width: SafeInteger,
+    pub height: SafeInteger,
+    pub orientation: SafeInteger,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub icc_sha256: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub icc_byte_length: Option<SafeInteger>,
+    pub recipe: ImageConversionRecipe,
+    /// Canonical base64 for package or embedded originals. Manifest bytes stay with the host.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source_data: Option<String>,
+}
+/// Caller-supplied provenance and PNG. Native validation checks structure and identity.
+/// The host is responsible for verifying and executing the pinned codec.
+#[cfg_attr(feature = "contract-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ImageDerivativeSupplement {
+    pub preparation: PreparationId,
+    pub generation: SafeInteger,
+    pub model_hash: String,
+    pub profile_hash: String,
+    pub index: SafeInteger,
+    pub source_sha256: String,
+    pub recipe: ImageConversionRecipe,
+    pub converter: String,
+    pub converter_version: String,
+    pub asset_sha256: String,
+    pub output_sha256: String,
+    pub png_base64: String,
+}
+#[cfg_attr(feature = "contract-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImageDerivativeReceipt {
+    pub index: SafeInteger,
+    pub recipe: ImageConversionRecipe,
+    pub source_media_type: String,
+    pub source_sha256: String,
+    pub source_byte_length: SafeInteger,
+    pub output_media_type: String,
+    pub output_sha256: String,
+    pub output_byte_length: SafeInteger,
+    pub width: SafeInteger,
+    pub height: SafeInteger,
+    pub converter: String,
+    pub converter_version: String,
+    pub asset_sha256: String,
+}
+#[cfg_attr(feature = "contract-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectionResource {
@@ -137,6 +205,8 @@ pub struct ProjectionResource {
     pub sha256: Option<String>,
     /// Embedded or package bytes owned by the IDML source. External files stay with the manifest host.
     pub bytes: Option<Vec<u8>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub derivation: Option<ImageDerivativeReceipt>,
 }
 #[cfg_attr(feature = "contract-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Serialize)]
@@ -149,6 +219,8 @@ pub struct ProjectionPreparation {
     pub target: ProjectionTarget,
     pub resources: Vec<ProjectionResource>,
     pub math_requests: Vec<MathRequest>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub image_requests: Vec<ImageConversionRequest>,
 }
 #[cfg_attr(feature = "contract-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Serialize)]

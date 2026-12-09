@@ -1,7 +1,7 @@
 use super::*;
 impl Renderer<'_> {
     pub(super) fn image_content(&mut self, k: usize, id: Option<&str>) -> Result<Vec<Value>> {
-        let r = &self.prep.public.resources[k];
+        let r = &self.resources[k];
         spend(&mut self.left, id.map_or(0, str::len))?;
         let alt = r.alternative.as_deref().unwrap_or("");
         Ok(if let Some(reason) = r.placeholder {
@@ -42,7 +42,7 @@ impl Renderer<'_> {
         let mut captions = BTreeSet::new();
         for j in 0..self.figures[&pos].len() {
             let k = self.figures[&pos][j];
-            let r = &self.prep.public.resources[k];
+            let r = &self.resources[k];
             if let Some(c) = r.caption_node {
                 captions.insert(c);
             }

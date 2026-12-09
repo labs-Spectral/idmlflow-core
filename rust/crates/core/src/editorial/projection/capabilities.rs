@@ -14,7 +14,7 @@ pub(super) fn raw_compatible(target: ProjectionFormat, format: &str) -> bool {
 }
 pub(super) fn collect(
     ast: &Value,
-    s: &Prepared,
+    resources: &[ProjectionResource],
     m: &MappedDocument,
     e: &EditorialDocument,
     index_placements: usize,
@@ -45,12 +45,7 @@ pub(super) fn collect(
             _ => {}
         }
     }
-    let placeholder = s
-        .public
-        .resources
-        .iter()
-        .filter(|r| r.placeholder.is_some())
-        .count();
+    let placeholder = resources.iter().filter(|r| r.placeholder.is_some()).count();
     if placeholder > 0 {
         counts.insert("MediaPlaceholder", placeholder);
     }

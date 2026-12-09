@@ -201,9 +201,11 @@ function harness(t, version = '0.1.4') {
     state.assets.set(filename, { id: 500 + state.assets.size, name: filename, size: data.length, data, state: 'uploaded' })
   }
   const journal = []
+  let elapsed = 0
   const options = {
     source: releaseSource, manifest, archive, directory, gh, npm, now,
-    delay: async () => { seen.push('wait') },
+    monotonicNow: () => elapsed,
+    delay: async ms => { elapsed += ms; seen.push('wait') },
     record: evidence => journal.push(structuredClone(evidence)),
     verifySource: async () => { state.verified = true },
     verifyPublished: async (manifest, verifiedArchive) => {
@@ -246,6 +248,127 @@ test('acknowledgment loss and delayed version visibility never cause a second pu
   await sdk.reconcileRelease(f.options)
   assert.equal(f.seen.filter(operation => operation === 'npm-public').length, 1)
   assert.equal(f.seen.filter(operation => operation === 'wait').length, 2)
+})
+
+function delayedVersion(t, visibleAfter) {
+  const f = harness(t, '0.3.0')
+  f.state.latest = '0.2.0'
+  let elapsed = 0, publishedAt
+  const reads = []
+  const { publish, version } = f.options.npm
+  f.options.delay = async ms => { elapsed += ms }
+  f.options.now = () => now() + elapsed
+  f.options.monotonicNow = () => elapsed
+  f.options.npm.publish = async path => {
+    publishedAt = elapsed
+    await publish(path)
+  }
+  f.options.npm.version = async requested => {
+    if (publishedAt !== undefined) {
+      reads.push(elapsed - publishedAt)
+      if (elapsed - publishedAt < visibleAfter) {
+        assert.deepEqual(f.seen, ['npm-public'], 'Mirror and promotion must wait for exact public version')
+        return null
+      }
+    }
+    return version(requested)
+  }
+  return { ...f, reads, elapsed: () => elapsed }
+}
+
+for (const ackLost of [false, true]) {
+  test(`waits for 101-second npm visibility with ${ackLost ? 'lost' : 'received'} acknowledgment`, async t => {
+    const f = delayedVersion(t, 101_000)
+    f.state.ackLost = ackLost
+    const evidence = await sdk.reconcileRelease(f.options)
+    assert.ok(f.reads.at(-1) >= 101_000 && f.reads.at(-1) <= 120_000)
+    assert.equal(f.seen.filter(operation => operation === 'npm-public').length, 1)
+    assert.equal(evidence.tags.latest, '0.3.0')
+  })
+}
+
+test('stops exact-version polling after 120 seconds and recovers the same release run', async t => {
+  const f = delayedVersion(t, Infinity)
+  f.state.ackLost = true
+  await assert.rejects(sdk.reconcileRelease(f.options), /Acknowledgment lost/)
+  assert.equal(f.elapsed(), 120_000)
+  assert.ok(f.reads.at(-1) < 120_000)
+  assert.deepEqual(f.seen, ['npm-public'])
+  assert.equal(f.state.latest, '0.2.0')
+  f.options.npm.version = async () => f.state.version
+  f.options.source = { ...f.options.source, attempt: 2 }
+  const evidence = await sdk.reconcileRelease(f.options)
+  assert.equal(f.seen.filter(operation => operation === 'npm-public').length, 1)
+  assert.equal(evidence.npm.provenance.attempt, 1)
+  assert.equal(evidence.tags.latest, '0.3.0')
+})
+
+test('slow exact-version reads use the remaining deadline and never cause a second npm write', async t => {
+  const f = delayedVersion(t, Infinity)
+  const read = f.options.npm.version
+  const budgets = []
+  f.options.npm.version = async (version, timeoutMs) => {
+    const result = await read(version)
+    if (f.seen.includes('npm-public')) {
+      budgets.push(timeoutMs)
+      await f.options.delay(timeoutMs === undefined ? 19_000 : Math.min(timeoutMs, 19_000))
+    }
+    return result
+  }
+  await assert.rejects(sdk.reconcileRelease(f.options), /completion of npm-publish-requested/)
+  assert.equal(f.elapsed(), 120_000)
+  assert.equal(budgets.at(-1), 120_000 - f.reads.at(-1))
+  assert.ok(budgets.at(-1) < 19_000)
+  assert.deepEqual(f.seen, ['npm-public'])
+  assert.equal(f.state.latest, '0.2.0')
+})
+
+test('a backwards wall clock cannot extend exact-version polling', async t => {
+  const f = delayedVersion(t, Infinity)
+  f.state.ackLost = true
+  f.options.now = () => now() + f.elapsed() - (f.elapsed() >= 30_000 ? 60_000 : 0)
+  const read = f.options.npm.version
+  f.options.npm.version = async (version, timeoutMs) => {
+    const result = await read(version)
+    if (timeoutMs !== undefined) await f.options.delay(Math.min(timeoutMs, 19_000))
+    return result
+  }
+  await assert.rejects(sdk.reconcileRelease(f.options), /Acknowledgment lost/)
+  assert.equal(f.elapsed(), 120_000)
+  assert.ok(f.reads.at(-1) < 120_000)
+  assert.deepEqual(f.seen, ['npm-public'])
+  assert.equal(f.state.latest, '0.2.0')
+  assert.equal(f.journal[0].observedAt, new Date(now()).toISOString())
+})
+
+test('an exact version that settles at the elapsed deadline stays unobserved in this attempt', async t => {
+  const f = delayedVersion(t, 119_000)
+  const read = f.options.npm.version
+  f.options.npm.version = async version => {
+    const result = await read(version)
+    if (result) await f.options.delay(1_000)
+    return result
+  }
+  await assert.rejects(sdk.reconcileRelease(f.options), /completion of npm-publish-requested/)
+  assert.equal(f.elapsed(), 120_000)
+  assert.deepEqual(f.seen, ['npm-public'])
+  assert.equal(f.state.latest, '0.2.0')
+})
+
+test('passes a positive integer remaining budget after a fractional clock tick', async t => {
+  const f = delayedVersion(t, 1_000)
+  const read = f.options.npm.version
+  const delay = f.options.delay
+  f.options.delay = ms => delay(ms + 0.25)
+  f.options.npm.version = async (version, timeoutMs) => {
+    if (timeoutMs !== undefined) {
+      assert.ok(Number.isSafeInteger(timeoutMs) && timeoutMs > 0)
+      assert.ok(timeoutMs <= 120_000 - f.elapsed())
+    }
+    return read(version)
+  }
+  const evidence = await sdk.reconcileRelease(f.options)
+  assert.equal(evidence.tags.latest, '0.3.0')
 })
 
 test('missing provenance after an OIDC write remains an incomplete public staging result', async t => {

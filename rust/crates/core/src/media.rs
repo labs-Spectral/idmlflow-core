@@ -145,6 +145,7 @@ pub(crate) fn expected_format(
 }
 #[path = "media/containers.rs"]
 mod containers;
+pub(crate) use containers::derivative_png;
 use containers::{Container, classify};
 
 pub(crate) fn admit_image(
