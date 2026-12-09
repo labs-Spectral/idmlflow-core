@@ -103,7 +103,7 @@ pnpm check:delivery delivery/idmlflow-sdk-0.3.0.json delivery/idmlflow-sdk-0.3.0
 
 Choose an output directory on a filesystem that supports hard links. The producer uses hard links to install completed files without overwriting existing ones. After verification, you can copy the ordinary manifest and tarball to another filesystem.
 
-The package command rebuilds with Docker. To reuse the canonical bindings after a build, pass `--verified-wasm wasm` after the output directory. The current compiler-input digest and all four output hashes and lengths must match the committed manifest. Consumers can run `pnpm verify:sdk MANIFEST ARCHIVE --manifest-sha256 DIGEST` with an independently obtained manifest digest. To exercise a fresh tarball and text-snapshot install, build the CLI with `node scripts/cargo.mjs build -p idmlflow-cli --locked`, then run `pnpm test:consumers MANIFEST ARCHIVE REPORT_DIRECTORY` with Chromium and registry access.
+The package command rebuilds with Docker. To reuse the canonical bindings after a build, pass `--verified-wasm wasm` after the output directory. The current compiler-input digest and all four output hashes and lengths must match the committed manifest. Consumers can run `pnpm verify:sdk MANIFEST ARCHIVE --manifest-sha256 DIGEST` with an independently obtained manifest digest. To exercise a fresh tarball and text-snapshot install, provision both external WASM assets with `pnpm download:pandoc` and `pnpm download:images`. Build the CLI with `node scripts/cargo.mjs build -p idmlflow-cli --locked`, then run `pnpm test:consumers MANIFEST ARCHIVE REPORT_DIRECTORY` with Chromium and registry access.
 
 ## Release the SDK
 

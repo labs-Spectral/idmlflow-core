@@ -608,6 +608,9 @@ test('image helper rejects extra fields on nested identities before opening the 
       sourceByteLength: source.length, width: 3, height: 2, orientation: 1, recipe: 'tiff-to-png-v1', sourceData: source.toString('base64') } }
   const run = data => handleRequest({ kind: 'image', config, data }, new AbortController().signal, 3)
   await assert.rejects(run(data), /ENOENT/)
+  await assert.rejects(run({ ...data, imageWasmPath: join(root, 'tests/fixtures/images/rgb.tif') }),
+    { diagnostic: { code: 'asset_integrity', phase: 'image.load', part: 'magick.wasm', severity: 'error',
+        locator: null, message: 'magick.wasm differs from manifest' } })
   for (const key of ['id', 'source', 'locator', 'manifest', 'package', 'embedded']) {
     const malformed = structuredClone(data)
     if (key === 'id') malformed.id.extra = true

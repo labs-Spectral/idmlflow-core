@@ -283,7 +283,9 @@ test('wrong_wasm_hash_fails_closed', async t => {
     await cp(wasmPath, filename)
     const fd = await open(filename, 'r+')
     try { await fd.write(Uint8Array.of(255), 0, 1, 0) } finally { await fd.close() }
-    await assert.rejects(port.exportAst(ast, 'markdown', { budget }), code('asset_integrity'))
+    await assert.rejects(port.exportAst(ast, 'markdown', { budget }),
+      { diagnostic: { code: 'asset_integrity', phase: 'pandoc.load', part: 'pandoc.wasm', severity: 'error',
+        locator: null, message: 'pandoc.wasm differs from manifest' } })
   } finally { await port.dispose() }
 })
 

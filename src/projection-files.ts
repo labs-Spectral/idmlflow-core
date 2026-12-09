@@ -27,6 +27,7 @@ export async function sha256(bytes: Uint8Array<ArrayBuffer>, accounting?: Runtim
 }
 const extensions: Record<string, string> = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' }
 function requireEqualBytes(bytes: ArrayLike<number> | null, existing: Uint8Array, path: string) {
+  if (bytes === existing) return
   if (!bytes || bytes.length !== existing.length || existing.some((v, index) => v !== bytes[index])) {
     throw failure('asset_integrity', 'pandoc.resources', 'Conflicting bytes for shared writer image', path)
   }

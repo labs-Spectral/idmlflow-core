@@ -15,9 +15,10 @@ import { sampleOwnedRss, supervise } from './pandoc-supervisor.js'
 
 export type NodePandocBudget = PandocAstBudget & { maxRssBytes: number }
 type Config = { budget: NodePandocBudget; timeoutMs: number; pandocWasmPath: string }
-export async function readPinnedWasm(path: string, pin: { bytes: number; sha256: string }, name: string, check: () => void) {
+export async function readPinnedWasm(path: string, pin: { bytes: number; sha256: string }, name: string, check: () => void,
+  phase: 'pandoc.load' | 'image.load' = 'pandoc.load') {
   const file = await open(path, constants.O_RDONLY | constants.O_NONBLOCK)
-  const mismatch = () => failure('asset_integrity', 'pandoc.load', name + ' differs from manifest', name)
+  const mismatch = () => failure('asset_integrity', phase, name + ' differs from manifest', name)
   try {
     const stat = await file.stat()
     if (!stat.isFile() || stat.size !== pin.bytes) throw mismatch()

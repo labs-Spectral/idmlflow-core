@@ -13,7 +13,7 @@ export class PandocError extends Error {
   }
 }
 
-export function failure(code: Code, phase: PandocPhase, message: string, part: string | null = null) {
+export function failure(code: Code, phase: PandocPhase | 'image.load', message: string, part: string | null = null) {
   return new PandocError({ code, phase, message, part, locator: null, severity: 'error' })
 }
 

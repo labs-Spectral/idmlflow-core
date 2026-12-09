@@ -34,6 +34,7 @@ export async function runInstalledBrowser(root) {
   try {
     browser = await chromium.launch()
     const page = await browser.newPage(), workers = [], retired = [], external = []
+    const closures = []
     const origin = 'http://127.0.0.1:' + server.address().port
     await page.route('**/*', route => {
       if (new URL(route.request().url()).origin === origin) return route.continue()
@@ -43,7 +44,10 @@ export async function runInstalledBrowser(root) {
     page.on('worker', worker => {
       const path = new URL(worker.url()).pathname
       workers.push(path)
-      worker.on('close', () => retired.push(path))
+      closures.push(new Promise(resolve => worker.once('close', () => {
+        retired.push(path)
+        resolve()
+      })))
     })
     await page.goto(origin)
     const output = await page.evaluate(() => window.proof)
@@ -56,6 +60,13 @@ export async function runInstalledBrowser(root) {
     assert.match(workers[2], /images\.worker/)
     assert.equal(image.imageLoads, 1)
     assert.equal(image.ownedAfterDispose, 0)
+    let timer
+    try {
+      await Promise.race([
+        Promise.all(closures),
+        new Promise((_, reject) => { timer = setTimeout(() => reject(Error('Timed out waiting for Workers to close')), 10000) }),
+      ])
+    } finally { clearTimeout(timer) }
     assert.deepEqual([...retired].sort(), [...workers].sort())
     assert.deepEqual(external, [])
     return {

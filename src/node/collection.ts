@@ -102,7 +102,7 @@ export async function handleRequest(
             'width', 'height', 'orientation', 'iccSha256', 'iccByteLength', 'recipe', 'sourceData'].includes(k))) protocol()
       const source = bytes(image.sourceData, image.sourceByteLength)
       const codec = createNodeImageConversionPort({
-        loadWasm: active => readPinnedWasm(imageWasmPath, imageMagickAsset.wasm, 'magick.wasm', () => active.throwIfAborted()),
+        loadWasm: active => readPinnedWasm(imageWasmPath, imageMagickAsset.wasm, 'magick.wasm', () => active.throwIfAborted(), 'image.load'),
       })
       try {
         const { supplement } = await convertPreparedImage({ id, generation, modelHash, profileHash }, image, source,
