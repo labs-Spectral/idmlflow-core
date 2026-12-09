@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { readFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { readFileSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -381,6 +381,41 @@ test('waits for the public staging tag to become visible before mirroring a fres
   await sdk.reconcileRelease(f.options)
   const draft = f.seen.indexOf('draft')
   assert.deepEqual(f.seen.slice(0, draft), ['npm-public', 'wait', 'wait'])
+})
+
+test('downloads bounded GitHub archive bytes with the media type each endpoint accepts', async t => {
+  const { createGitHub } = await import('../scripts/release-services.mjs')
+  const directory = mkdtempSync(join(tmpdir(), 'idmlflow-gh-test-'))
+  t.after(() => rmSync(directory, { recursive: true, force: true }))
+  const ciZip = Buffer.from('504b0506000000000000000000000000000000000000', 'hex') // Empty ZIP.
+  const releaseAsset = Buffer.from('1f8b080000000000000303000000000000000000', 'hex') // Empty gzip.
+  const endpoints = {
+    [`repos/${repository}/actions/artifacts/102/zip`]: ['application/vnd.github+json', ciZip.toString('base64')],
+    [`repos/${repository}/releases/assets/205`]: ['application/octet-stream', releaseAsset.toString('base64')],
+  }
+  symlinkSync(process.execPath, join(directory, 'node'))
+  writeFileSync(join(directory, 'gh'), `#!/usr/bin/env node
+const args = process.argv.slice(2)
+const endpoint = ${JSON.stringify(endpoints)}[args.at(-1)]
+if (args[0] !== 'api' || !endpoint) {
+  console.error('HTTP 404')
+  process.exit(1)
+}
+const [mediaType, payload] = endpoint
+const accept = args.filter((arg, index) => args[index - 1] === '-H' && arg.startsWith('Accept:'))
+if (accept.length !== 1 || accept[0] !== 'Accept: ' + mediaType) {
+  console.error('HTTP 415')
+  process.exit(1)
+}
+process.stdout.write(Buffer.from(payload, 'base64'))
+`, { mode: 0o700 })
+
+  const gh = createGitHub(repository, { PATH: directory })
+  // Each download is buffered up to the reported size plus one byte.
+  assert.deepEqual(gh.downloadArtifact(102, ciZip.length - 1), ciZip)
+  assert.throws(() => gh.downloadArtifact(102, ciZip.length - 2), /Download verified CI artifact failed \(ENOBUFS\)/)
+  assert.deepEqual(gh.downloadAsset(205, releaseAsset.length - 1), releaseAsset)
+  assert.throws(() => gh.downloadAsset(205, releaseAsset.length - 2), /Download release asset failed \(ENOBUFS\)/)
 })
 
 test('only admits a bounded pair of exact CI artifact ZIP entries', async t => {
