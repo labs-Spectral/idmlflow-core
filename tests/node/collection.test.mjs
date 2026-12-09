@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { Readable } from 'node:stream'
+import { browserFacts } from './fixtures/browser-facts.mjs'
 
 test('built helper rejects oversized and unknown protocol requests before dispatch', async () => {
   const module = await import('../../dist/node/collection.js').catch((e) =>
@@ -122,7 +123,6 @@ async function pack(dir, source) {
 test('native binary formats preserve qualified book structures and an explicit ODT reference', async (t) => {
   const dir = await setup(t)
   await rm(join(dir, 'assembly/Second.idml'))
-  const expected = JSON.parse(await readFile(new URL('./fixtures/browser-facts.json', import.meta.url)))
   const mappingPath = join(dir, 'mapping.json')
   const mapping = JSON.parse(await readFile(mappingPath, 'utf8'))
   // Generate a reference entirely from the installed WASM writer. Its default
@@ -175,8 +175,8 @@ with ZipFile(sys.argv[1]) as source, ZipFile(sys.argv[2],'w') as out:
       const facts = JSON.parse(
         execFileSync('python3', [join(root, 'tests/node/fixtures/package-facts.py'), format], { input: bytes }),
       )
-      assert.equal(facts.sha256, expected[format].sha256)
-      assert.equal(facts.members, expected[format].members)
+      assert.equal(facts.sha256, browserFacts[format].sha256)
+      assert.equal(facts.members, browserFacts[format].members)
     }
     await rm(join(dir, 'out'), { recursive: true })
   }

@@ -177,7 +177,8 @@ async function proof(){
    const out=await runtime.convert([{relativePath:'Book.idml',file:new Blob([book])}],mapping,{format:'docx'},
      {referenceDoc:{filename:'house.docx',bytes:ref}})
    if(out.receipt.media.some(m=>m.disposition!=='embedded'))throw Error('Lost embedded media')
-   return {bytes:out.bytes.length,media:out.receipt.media.length,sha256:out.receipt.artifact.sha256,artifact:Array.from(out.bytes)}
+   return {bytes:out.receipt.artifact.byteLength,engineVersion:out.receipt.runtime.engine.engineVersion,
+     media:out.receipt.media.length,sha256:out.receipt.artifact.sha256,artifact:Array.from(out.bytes)}
  }finally{await runtime.dispose()}
 }
 Object.assign(window,{proof:proof()})`
@@ -205,6 +206,8 @@ Object.assign(window,{proof:proof()})`
       const observed = Buffer.from(browser.output.artifact)
       delete browser.output.artifact
       assert.equal(sha(observed), browser.output.sha256)
+      assert.equal(observed.length, browser.output.bytes)
+      assert.equal(browser.output.engineVersion, delivery.engineVersion)
       const inspect = (bytes) =>
         JSON.parse(
           execFileSync(
@@ -242,6 +245,7 @@ Object.assign(window,{proof:proof()})`
         run(process.execPath, ['proof.mjs', asset, join(reportDir, 'node-installed.json')])
         node = JSON.parse(readFileSync(join(reportDir, 'node-installed.json')))
         assert.deepEqual(node.idmlWasm, { bytes: expected.bytes, sha256: expected.sha256 })
+        assert.ok(node.rows.every(row => row.engineVersion === delivery.engineVersion))
         const args = [
           'convert',
           '--input',
@@ -265,7 +269,8 @@ Object.assign(window,{proof:proof()})`
         const receipt = JSON.parse(readFileSync(join(cwd, 'converted/Book/receipt.json')))
         assert.ok(receipt.media.length === 2 && receipt.media.every((m) => m.disposition === 'embedded'))
         const artifact = readFileSync(join(cwd, 'converted/Book/document.docx'))
-        assert.equal(sha(artifact), receipt.artifact.sha256)
+        assert.deepEqual(receipt.artifact, { byteLength: artifact.length, sha256: sha(artifact) })
+        assert.equal(receipt.runtime.engine.engineVersion, delivery.engineVersion)
         assert.deepEqual(inspect(artifact), browser.readback)
         const nodeOutput = readFileSync(join(cwd, 'node-output.docx'))
         assert.deepEqual(inspect(nodeOutput), browser.readback)

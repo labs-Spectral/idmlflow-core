@@ -1,5 +1,5 @@
 {
-  "compilerInputsSha256": "021004c079eec2841ea15a515ac2b3f79ffbb5447093fbd0ea92e064e0ce1725",
+  "compilerInputsSha256": "10653c0197532864952cccb3494d585949ba703ed2e86b6eb7658da95e8ef84b",
   "wasmBindgenVersion": "0.2.108",
   "target": "web",
   "files": {

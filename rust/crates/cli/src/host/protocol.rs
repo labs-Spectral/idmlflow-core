@@ -115,6 +115,23 @@ pub(super) fn parse<T: DeserializeOwned>(bytes: &[u8], success: bool) -> Result<
         _ => Err("Invalid helper response envelope or exit status".into()),
     }
 }
+fn valid_docx_report(report: &Value) -> bool {
+    let nonempty = |value: &Value| value.as_str().is_some_and(|text| !text.is_empty());
+    report.as_object().is_some_and(|fields| fields.len() == 2)
+        && report["policy"] == "word-primary-names-v1"
+        && report["styles"].as_array().is_some_and(|styles| {
+            styles.iter().all(|style| {
+                style.as_object().is_some_and(|fields| fields.len() == 4)
+                    && matches!(style["family"].as_str(), Some("paragraph" | "character"))
+                    && style["roles"]
+                        .as_array()
+                        .is_some_and(|roles| !roles.is_empty() && roles.iter().all(nonempty))
+                    && nonempty(&style["name"])
+                    && nonempty(&style["styleId"])
+            })
+        })
+}
+
 // The native core supplies the authoritative receipt, capabilities and media
 // descriptors. Compare against them directly instead of maintaining a second
 // schema for native projection semantics.
@@ -152,9 +169,21 @@ pub(super) fn check_receipt(
         .as_object_mut()
         .ok_or("Invalid native budget")?
         .remove("maxRssBytes");
+    let options = receipt["options"]
+        .as_object()
+        .ok_or("Invalid writer provenance")?;
+    let common = [
+        ("budget", &ast_budget),
+        ("writer", &policies[format]),
+        ("reference", reference),
+    ];
+    let docx = format == "docx";
     if receipt["runtime"] != serde_json::json!({"pandoc":"3.9","engine":versions})
-        || receipt["options"]
-            != serde_json::json!({"budget":ast_budget,"writer":policies[format],"reference":reference})
+        || options.len() != common.len() + usize::from(docx)
+        || !common
+            .iter()
+            .all(|(key, value)| options.get(*key) == Some(*value))
+        || (docx && !valid_docx_report(&receipt["options"]["docx"]))
         || receipt["capabilities"] != serde_json::to_value(&projection.capabilities)?
         || !receipt["writerStderr"].is_string()
         || receipt["artifact"].as_object().is_none_or(|m| {
@@ -220,6 +249,100 @@ mod tests {
     use super::*;
     use serde::{Serialize, ser::SerializeSeq};
     use std::cell::Cell;
+    #[test]
+    fn accepts_docx_style_report_only_with_closed_writer_provenance() {
+        use idmlflow_core::{ListAnalysis, ProjectionReceipt};
+        use serde_json::json;
+
+        let handle = json!({"session": 1, "slot": 1});
+        let projection = PandocProjection {
+            ast: Value::Null,
+            resources: vec![],
+            capabilities: vec![],
+            receipt: ProjectionReceipt {
+                preparation: serde_json::from_value(handle.clone()).unwrap(),
+                source_hash: "source".into(),
+                model_hash: "model".into(),
+                profile_hash: "profile".into(),
+                list_analysis: ListAnalysis {
+                    mapped: serde_json::from_value(handle).unwrap(),
+                    method: "fixture",
+                    lists: vec![],
+                    markers: vec![],
+                    omitted_numbers: serde_json::from_value(json!(0)).unwrap(),
+                    neutralized_bullets: serde_json::from_value(json!(0)).unwrap(),
+                },
+                math_field_rules: BTreeMap::new(),
+                index_placements: vec![],
+                events: vec![],
+                paragraphs: vec![],
+                math: vec![],
+                target: Default::default(),
+            },
+        };
+        let versions = Versions::default();
+        let budget = json!({"maxInputBytes": 1024, "maxRssBytes": 8192});
+        let reference = json!({"sha256": "template", "originalPath": "Press.docx"});
+        let policies: Value =
+            serde_json::from_str(include_str!("../../../../../src/pandoc/writer-policy.json"))
+                .unwrap();
+        let mut receipt = serde_json::to_value(&projection.receipt).unwrap();
+        receipt["runtime"] = json!({"pandoc": "3.9", "engine": versions});
+        receipt["media"] = json!([]);
+        receipt["artifact"] = json!({"sha256": "artifact", "byteLength": 17});
+        receipt["writerStderr"] = json!("");
+        receipt["capabilities"] = json!([]);
+        let common_options = json!({"budget": {"maxInputBytes": 1024}, "reference": reference});
+        receipt["options"] = common_options.clone();
+        receipt["options"]["writer"] = policies["docx"].clone();
+        let report = json!({"policy": "word-primary-names-v1", "styles": [{
+            "family": "paragraph", "roles": ["epigraph"], "name": "Epigraph", "styleId": "PressQuote"
+        }]});
+        receipt["options"]["docx"] = report.clone();
+        let check = |candidate: &Value, format| {
+            check_receipt(
+                &projection,
+                &versions,
+                candidate,
+                &budget,
+                &reference,
+                format,
+            )
+        };
+        check(&receipt, "docx").unwrap();
+        let mut no_styles = receipt.clone();
+        no_styles["options"]["docx"]["styles"] = json!([]);
+        check(&no_styles, "docx").unwrap();
+        for (path, value) in [
+            ("/options/docx", Value::Null),
+            ("/options/docx/policy", json!("unknown")),
+            ("/options/docx/styles/0", json!({"family":"paragraph"})),
+            ("/options/docx/styles/0/family", json!("table")),
+            ("/options/docx/styles/0/roles", json!([])),
+            ("/options/docx/styles/0/roles/0", json!(1)),
+            ("/options/docx/styles/0/name", json!(42)),
+            ("/options/docx/styles/0/styleId", json!("")),
+            ("/options/reference/sha256", json!("another template")),
+            ("/options/budget/maxInputBytes", json!(2048)),
+            ("/options/writer", json!({})),
+        ] {
+            let mut changed = receipt.clone();
+            *changed.pointer_mut(path).unwrap() = value;
+            assert!(check(&changed, "docx").is_err(), "{path}");
+        }
+        let mut unknown = receipt.clone();
+        unknown["options"]["docx"]["styles"][0]["extra"] = json!(true);
+        assert!(check(&unknown, "docx").is_err());
+        unknown["options"]["other"] = json!(true);
+        assert!(check(&unknown, "docx").is_err());
+        receipt["options"]["docx"]["extra"] = json!(true);
+        assert!(check(&receipt, "docx").is_err());
+        receipt["options"] = common_options;
+        receipt["options"]["writer"] = policies["markdown"].clone();
+        check(&receipt, "markdown").unwrap();
+        receipt["options"]["docx"] = report;
+        assert!(check(&receipt, "markdown").is_err());
+    }
     #[test]
     fn request_stops_visiting_media_at_the_wire_budget() {
         struct Octets(Cell<usize>);
