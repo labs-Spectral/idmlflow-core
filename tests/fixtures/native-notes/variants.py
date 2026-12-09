@@ -43,3 +43,21 @@ with ZipFile(folder / "base.docx") as archive, ZipFile(folder / "house.docx", "w
             data = data.replace(b"</w:styles>", b'<w:style w:type="paragraph" w:customStyle="1" w:styleId="HouseNote"><w:name w:val="IDML-P-footnote"/><w:basedOn w:val="BodyText"/><w:next w:val="FootnoteText"/><w:link w:val="FootnoteReference"/><w:pPr><w:ind w:left="360"/></w:pPr></w:style></w:styles>')
             ET.fromstring(data)
         target.writestr(entry, data)
+
+for variant in ["alternate", "header"]:
+    with ZipFile(folder / "house.docx") as archive, ZipFile(folder / (variant + ".docx"), "w") as target:
+        for entry in archive.infolist():
+            data = archive.read(entry)
+            if variant == "alternate" and entry.filename.endswith(".xml"):
+                data = data.replace(b'"FootnoteText"', b'"HouseFootnoteBody"')
+                data = data.replace(b'"FootnoteReference"', b'"HouseFootnoteMarker"')
+            if variant == "header":
+                if entry.filename == "word/document.xml":
+                    data = data.replace(b"<w:sectPr>", b'<w:sectPr><w:headerReference w:type="default" r:id="rId99"/>')
+                if entry.filename == "word/_rels/document.xml.rels":
+                    data = data.replace(b"</Relationships>", b'<Relationship Id="rId99" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header1.xml"/></Relationships>')
+                if entry.filename == "[Content_Types].xml":
+                    data = data.replace(b"</Types>", b'<Override PartName="/word/header1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/></Types>')
+            target.writestr(entry, data)
+        if variant == "header":
+            target.writestr("word/header1.xml", b'<w:hdr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:p><w:bookmarkStart w:id="88" w:name="IdmlNote0"/><w:r><w:t>House header</w:t></w:r><w:bookmarkEnd w:id="88"/></w:p></w:hdr>')

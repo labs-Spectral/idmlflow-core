@@ -20,9 +20,9 @@ with ZipFile(sys.argv[1]) as archive:
     assert set(calls) == set(note_by_id)
     marker_styles = [value(r.find(W + "rPr/" + W + "rStyle")) for root in [document, notes]
                      for r in root.iter(W + "r") if any(c.tag in [W + "footnoteReference", W + "footnoteRef"] for c in r)]
-    assert marker_styles == ["FootnoteReference"] * 4
+
     paragraphs = [note_by_id[n].findall(W + "p") for n in calls]
-    facts = {"counts": [len(ps) for ps in paragraphs],
+    facts = {"markerStyles": marker_styles, "counts": [len(ps) for ps in paragraphs],
              "markers": [[len(list(p.iter(W + "footnoteRef"))) for p in ps] for ps in paragraphs],
              "text": [["".join(t.text or "" for t in p.iter(W + "t")) for p in ps] for ps in paragraphs],
              "styles": [value(p.find(W + "pPr/" + W + "pStyle")) for ps in paragraphs for p in ps],
@@ -42,7 +42,15 @@ with ZipFile(sys.argv[1]) as archive:
     if house is not None:
         facts["house"] = [value(house.find(W + prop)) for prop in ["name", "basedOn", "next", "link"]]
         facts["indent"] = value(house.find(W + "pPr/" + W + "ind"), "left")
-        native = {value(s, "styleId"): s for s in styles}
-        facts["tab"] = value(native["FootnoteText"].find(".//" + W + "tab"), "pos")
-        facts["markerColor"] = value(native["FootnoteReference"].find(".//" + W + "color"))
+        native = {value(s.find(W + "name")): s for s in styles}
+        facts["tab"] = value(native["Footnote Text"].find(".//" + W + "tab"), "pos")
+        facts["markerColor"] = value(native["Footnote Reference"].find(".//" + W + "color"))
+    facts["headerBookmarks"] = []
+    for rel in rels:
+        if rel.get("Type").endswith("/header"):
+            header = ET.fromstring(archive.read("word/" + rel.get("Target")))
+            starts = list(header.iter(W + "bookmarkStart"))
+            assert [value(s, "id") for s in starts] == [value(e, "id") for e in header.iter(W + "bookmarkEnd")]
+            assert "".join(t.text or "" for t in header.iter(W + "t")) == "House header"
+            facts["headerBookmarks"].extend(value(n, "name") for n in starts)
     print(json.dumps(facts))

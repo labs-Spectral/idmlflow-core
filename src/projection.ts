@@ -10,6 +10,7 @@ import type { RuntimeAccounting, RuntimeLease } from './runtime-accounting.js'
 import { fixedByteView } from './wasm/bytes.js'
 import { prepareWriterDocument, projectionFiles, sha256, verifyPackage, verifyReference, type ProjectedMedia } from './projection-files.js'
 import { prepareDocxNotes, finalizeDocxNotes } from './docx/notes.js'
+import type { DocxReference } from './docx/styles.js'
 import { editDocxPackage } from './docx/package.js'
 import capabilities from './pandoc/writer-policy.json' with { type: 'json' }
 import type WriterPolicy from './pandoc/writer-policy.json'
@@ -124,7 +125,7 @@ export async function writeProjection(target: ProjectionTarget, port: PandocAstP
   let handedOff = false
   try {
     const input = options.referenceDoc
-    let referenceParagraphs: ReadonlyMap<string, string> | undefined
+    let docxReference: DocxReference | undefined
     let referenceDoc: PandocAstOptions['referenceDoc']
     let reference: Receipt['options']['reference'] = null
     if (input) {
@@ -139,7 +140,7 @@ export async function writeProjection(target: ProjectionTarget, port: PandocAstP
       const bytes = new Uint8Array(view)
       const hash = await sha256(bytes, accounting)
       if (expectedHash !== undefined && expectedHash !== hash) throw failure('asset_integrity', 'pandoc.resources', 'Reference document hash mismatch')
-      referenceParagraphs = await verifyReference(bytes, format, budget, signal, originalPath, accounting, verification)
+      docxReference = await verifyReference(bytes, format, budget, signal, originalPath, accounting, verification)
       const filename = 'ref-' + hash + '.' + format
       reference = { originalPath, filename, sha256: hash }
       referenceDoc = { filename, bytes }
@@ -170,8 +171,8 @@ export async function writeProjection(target: ProjectionTarget, port: PandocAstP
     if (snapshot.bytes > remaining) throw failure('limit_exceeded', 'pandoc.export', 'Final AST and reference exceed input budget')
     const { files, paths, media } = await projectionFiles(projection.resources, resources, generation, format,
       remaining - snapshot.bytes, budget.maxFiles - (referenceDoc ? 1 : 0), signal, writerInput, accounting, verification)
-    const styles = prepareWriterDocument(snapshot.document, paths, format, format === 'markdown' ? writerInput : verification, referenceParagraphs)
-    const notes = format === 'docx' ? prepareDocxNotes(snapshot.document, verification, referenceParagraphs) : undefined
+    const styles = prepareWriterDocument(snapshot.document, paths, format, format === 'markdown' ? writerInput : verification, docxReference?.paragraphs)
+    const notes = format === 'docx' ? prepareDocxNotes(snapshot.document, verification, docxReference) : undefined
     if (format === 'odt' && styles.size && !referenceDoc) throw failure('unsupported_rule', 'pandoc.export', 'Named ODT styles require a matching reference document')
     for (const bytes of Object.values(files)) remaining -= bytes.length
     validateOwnedPandocAst(snapshot.document, { ...budget, maxInputBytes: remaining })

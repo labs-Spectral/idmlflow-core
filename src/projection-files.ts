@@ -1,9 +1,10 @@
 import type { RuntimeAccounting, RuntimeLease } from './runtime-accounting.js'
 import { markupBytes, utf8Length } from './pandoc/budget.js'
 import { parseXml } from './docx/xml.js'
-import { referenceParagraphStyles } from './docx/styles.js'
+import { readContentTypes } from './docx/opc.js'
+import { readReferenceStyles, reserveReferenceBookmarks, type DocxReference } from './docx/styles.js'
 import { SaxesParser, type SaxesTagNS } from 'saxes'
-import { zipIndex } from './assembly/zip-index.js'
+import { zipIndex, type SourceFile } from './assembly/zip-index.js'
 import { fixedByteView } from './wasm/bytes.js'
 import type { Output } from './generated/contracts.js'
 import type { ResourceHost, ResourceRequest } from './resource-host.js'
@@ -262,41 +263,51 @@ function readXml(bytes: Uint8Array, budget: PandocAstBudget, open: (node: SaxesT
 /** Validate the actual expanded reference once before Pandoc receives the original ZIP bytes. */
 export async function verifyReference(bytes: Uint8Array<ArrayBuffer>, format: PandocAstFormat, budget: PandocAstBudget,
   signal: AbortSignal, name: string, accounting?: RuntimeAccounting, referenceOwner?: RuntimeLease) {
-  let paragraphs: ReadonlyMap<string, string> | undefined
+  const refs: DocxReference | undefined = format === 'docx' ? { paragraphs: new Map(), bookmarks: new Set() } : undefined
   let remaining = budget.maxInputBytes
   const members = new Set<string>()
+  const files: SourceFile[] = []
+  let manifest: SourceFile | undefined
   let matchesFormat = false
   const archive = accounting?.reserve({ 'reference Blob': bytes.length })
   try {
-    for await (const entry of zipIndex(new Blob([bytes]), { maxPackageBytes: budget.maxInputBytes }, budget.maxInputBytes, n => archive?.grow('reference ZIP index', n), signal, accounting)) {
+    for await (const entry of zipIndex(new Blob([bytes]), { maxPackageBytes: budget.maxInputBytes }, budget.maxInputBytes, n => archive?.grow('retained reference ZIP directory', 8 * n), signal, accounting)) {
       if (members.size >= budget.maxNodes) throw limit()
       if (members.has(entry.sourcePath)) throw invalid('Duplicate reference member')
-      archive?.grow('reference package member', 128 + 2 * entry.sourcePath.length)
+      archive?.grow('reference package member and extraction handle', 256 + 2 * entry.sourcePath.length)
       members.add(entry.sourcePath)
       if (entry.directory) continue
       if (entry.file.size > remaining) throw limit()
       remaining -= entry.file.size
-      const working = accounting?.reserve({ 'reference expanded entry': entry.file.size })
+      if (refs && entry.sourcePath === '[Content_Types].xml') manifest = entry.file
+      else files.push(entry.file)
+    }
+    // A source handle borrows compressed bytes from the indexed Blob. Read
+    // the manifest first even when the ZIP puts it after a reference header.
+    let types: ReturnType<typeof readContentTypes> | undefined
+    if (manifest) {
+      const working = accounting?.reserve({ 'reference expanded manifest': manifest.size })
       try {
-        const data = await entry.file.read(signal)
-        if (format === 'odt' && entry.sourcePath === 'mimetype') {
+        types = readContentTypes(parseXml(manifest.sourcePath, await manifest.read(signal), budget, working), archive)
+      } finally { working?.release() }
+    }
+    for (const file of files) {
+      const working = accounting?.reserve({ 'reference expanded entry': file.size })
+      try {
+        const data = await file.read(signal)
+        if (format === 'odt' && file.sourcePath === 'mimetype') {
           working?.grow('reference decoded MIME', 4 * data.length)
           matchesFormat = new TextDecoder().decode(data) === 'application/vnd.oasis.opendocument.text'
-        } else if (format === 'docx' && entry.sourcePath === 'word/styles.xml') {
-          paragraphs = referenceParagraphStyles(parseXml(entry.sourcePath, data, budget, working), referenceOwner)
-        } else if (format === 'docx' && entry.sourcePath === '[Content_Types].xml') {
-          working?.grow('reference XML parsing', markupBytes(data))
-          readXml(data, budget, node => {
-            if (node.uri === 'http://schemas.openxmlformats.org/package/2006/content-types' && node.local === 'Override' &&
-              attribute(node, '', 'ContentType') === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml') {
-              matchesFormat = true
-            }
-          })
+        } else if (refs && file.sourcePath === 'word/styles.xml') {
+          readReferenceStyles(parseXml(file.sourcePath, data, budget, working), refs, referenceOwner)
+        } else if (refs && types?.isStory(file.sourcePath)) {
+          reserveReferenceBookmarks(parseXml(file.sourcePath, data, budget, working), refs, referenceOwner)
+          if (types.isDocument(file.sourcePath)) matchesFormat = true
         }
       } finally { working?.release() }
     }
     if (!matchesFormat) throw invalid('Reference document has a different package format')
-    return paragraphs
+    return refs
   } catch (error) {
     signal.throwIfAborted()
     const e = error as { code?: string; diagnostic?: { code: string } }

@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest'
+import { verifyReference } from '../src/projection-files.js'
 import { writeProjection } from '../src/projection.js'
 import { budget } from './fixtures/projection-book.js'
 import type { PandocAstPort } from '../src/pandoc/port.js'
@@ -46,6 +47,7 @@ const plan = () => prepareDocxNotes(structuredClone(input))
 test.each([
   ['misplaced private anchor', one(fallback + '<x:tbl/>' + target), /intervening/i],
   ['duplicate private anchor', one(fallback + target.replace(sentinel, sentinel + sentinel)), /duplicate/i],
+  ['non-XML whitespace in synthetic paragraph', one(fallback.replace('</x:p>', '\u00A0</x:p>') + target), /synthetic/i],
   ['authored content in synthetic paragraph', one(fallback.replace('</x:p>', '<x:r><x:t>keep</x:t></x:r></x:p>') + target), /synthetic/i],
   ['conflicting native/body identity', one(fallback + target).replace('x:id="8"', 'x:id="9"'), /reference ids/i],
   ['malformed XML', '<w:x>', /xml|prefix/i],
@@ -103,7 +105,10 @@ test('edited XML must still be well formed before it can become a package member
 
 test('a private bookmark repeated in another Word story fails', async () => {
   const story = '<x:hdr xmlns:x="' + word + '">' + sentinel + '</x:hdr>'
-  const raw = zip([...packageParts(one(fallback + target)), ['word/header1.xml', new TextEncoder().encode(story)]])
+  const rows = packageParts(one(fallback + target))
+  const manifest = new TextDecoder().decode(rows[2][1]).replace('</Types>', '<Override PartName="/word/header1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/></Types>')
+  rows[2][1] = new TextEncoder().encode(manifest)
+  const raw = zip([...rows, ['word/header1.xml', new TextEncoder().encode(story)]])
   await expect(editDocxPackage(raw, budget, new AbortController().signal, undefined, undefined,
     parts => finalizeDocxNotes(parts, plan()))).rejects.toThrow(/bookmark/)
 })
@@ -115,4 +120,52 @@ test('direct native note verification returns the original package bytes', async
   const finalized = await editDocxPackage(data, budget, new AbortController().signal, undefined, undefined,
     parts => finalizeDocxNotes(parts, prepareDocxNotes(direct)))
   expect(finalized).toBe(data)
+})
+
+const directInput = { ...input, blocks: [para({ t: 'Note', c: [para(text)] })] }
+const directContent = '<x:r><x:t>authored</x:t></x:r>'
+test.each([
+  ['content before the native marker', '<x:p>' + noteProperties + directContent + nativeRun + directContent + '</x:p>'],
+  ['structural leading child', '<x:tbl/><x:p>' + noteProperties + nativeRun + directContent + '</x:p>'],
+])('direct-only notes reject %s', async (_name, children) => {
+  const raw = zip(packageParts(one(children)))
+  await expect(editDocxPackage(raw, budget, new AbortController().signal, undefined, undefined,
+    parts => finalizeDocxNotes(parts, prepareDocxNotes(directInput)))).rejects.toThrow(/first|start/i)
+})
+test.each([
+  ['wrong relationships root', 1, '<Relationships ', '<Other ', '</Relationships>', '</Other>'],
+  ['missing relationship ID', 1, ' Id="r1"', '', '', ''],
+  ['invalid relationship ID', 1, 'Id="r1"', 'Id="1a"', '', ''],
+  ['duplicate relationship ID', 1, '</Relationships>', '<Relationship Id="r1" Type="urn:custom" Target="more.xml"/></Relationships>', '', ''],
+  ['invalid internal target mode', 1, 'Id="r1"', 'Id="r1" TargetMode="remote"', '', ''],
+  ['wrong content types root', 2, '<Types ', '<Other ', '</Types>', '</Other>'],
+] as const)('footnote packaging rejects %s', async (_name, index, before, after, closing, newClosing) => {
+  const rows = packageParts(one(fallback + target))
+  const source = new TextDecoder().decode(rows[index][1]).replace(before, after)
+  rows[index][1] = new TextEncoder().encode(closing ? source.replace(closing, newClosing) : source)
+  await expect(editDocxPackage(zip(rows), budget, new AbortController().signal, undefined, undefined,
+    parts => finalizeDocxNotes(parts, plan()))).rejects.toThrow(/relationship|content type/i)
+})
+test('a nonstandard header path cannot publish an extra private anchor', async () => {
+  const rows = packageParts(one(fallback + target))
+  const path = 'word/layout/folio.xml'
+  const types = new TextDecoder().decode(rows[2][1]).replace('</Types>', '<Override PartName="/' + path + '" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/></Types>')
+  rows[2][1] = new TextEncoder().encode(types)
+  rows.push([path, new TextEncoder().encode('<x:hdr xmlns:x="' + word + '">' + sentinel + '</x:hdr>')])
+  await expect(editDocxPackage(zip(rows), budget, new AbortController().signal, undefined, undefined,
+    parts => finalizeDocxNotes(parts, plan()))).rejects.toThrow(/bookmark/)
+})
+
+test('reference bookmarks use declared story types with the manifest last', async () => {
+  const encoder = new TextEncoder()
+  const path = 'word/folio/even.story'
+  const rows: [string, Uint8Array][] = [
+    ['word/document.xml', encoder.encode('<x:document xmlns:x="' + word + '"/>')],
+    [path, encoder.encode('<x:ftr xmlns:x="' + word + '"><x:p><x:bookmarkStart x:id="0" x:name="IDMLNOTE0"/><x:bookmarkEnd x:id="0"/></x:p></x:ftr>')],
+    ['[Content_Types].xml', encoder.encode('<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Default Extension="story" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/></Types>')],
+  ]
+  const signal = new AbortController().signal
+  const reference = await verifyReference(zip(rows), 'docx', budget, signal, 'folio.docx')
+  const writer = prepareDocxNotes(structuredClone(input), undefined, reference)
+  expect([...writer.bookmarks.keys()]).toEqual(['IdmlNote1'])
 })
