@@ -82,7 +82,8 @@ export function createGitHub(repository, env) {
       'Read CI attempt jobs', 'jobs'),
     artifacts: runId => list('actions/runs/' + runId + '/artifacts?per_page=100', 'Find CI attempt artifacts', 'artifacts'),
     artifact: id => single('actions/artifacts/' + id, 'Read immutable CI artifact'),
-    downloadArtifact: (id, size) => binary('actions/artifacts/' + id + '/zip', 'Download verified CI artifact', size),
+    downloadArtifact: (id, size) => api('actions/artifacts/' + id + '/zip',
+      ['-H', 'Accept: application/vnd.github+json'], 'Download verified CI artifact', size + 1),
     release: tag => {
       // Listing with contents:write also finds drafts. The public tag endpoint is insufficient for recovery.
       const matches = list('releases?per_page=100', 'Find GitHub release').filter(release => release.tag_name === tag)
