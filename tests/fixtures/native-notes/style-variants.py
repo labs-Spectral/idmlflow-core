@@ -24,9 +24,15 @@ transform(Path(__file__).with_name("Archive-notes.idml"), folder / "roles.idml",
 
 def reference(path, data):
     if path == "word/styles.xml":
-        styles = b'<w:style w:styleId="PressQuote" w:type="paragraph"><w:name w:val="IDML-P-epigraph"/><w:basedOn w:val="BodyText"/><w:next w:val="Caption"/><w:link w:val="PressCaps"/><w:pPr><w:ind w:left="753"/></w:pPr></w:style><w:style w:styleId="IDML-P-figure-caption" w:type="paragraph"><w:name w:val="Plate Legend"/></w:style><w:style w:styleId="PressCaps" w:type="character"><w:name w:val="Press Emphasis"/><w:rPr><w:color w:val="872345"/></w:rPr></w:style>'
+        styles = b'<w:style w:styleId="PressQuote" w:type="paragraph"><w:name w:val="IDML-P-epigraph"/><w:basedOn w:val="BodyText"/><w:next w:val="Caption"/><w:link w:val="PressCaps"/><w:pPr><w:ind w:left="753"/></w:pPr></w:style><w:style w:styleId="IDML-P-figure-caption" w:type="paragraph"><w:name w:val="Plate Legend"/></w:style><w:style w:styleId="PressCaps" w:type="character" w:customStyle="1"><w:name w:val="Press Emphasis"/><w:rPr><w:color w:val="872345"/></w:rPr></w:style>'
         data = data.replace(b"</w:styles>", styles + b"</w:styles>")
         begin, tail = data.split(b'w:styleId="FirstParagraph">', 1)
         data = begin + b'w:styleId="FirstParagraph">' + tail.replace(b"<w:qFormat />", b'<w:qFormat /><w:pPr><w:ind w:left="579"/></w:pPr>', 1)
     return data
 transform(folder / "stock.docx", folder / "house.docx", reference)
+
+def unnamed(path, data):
+    if path == "word/styles.xml":
+        return data.replace(b"</w:styles>", b'<w:style w:type="paragraph" w:styleId="UnusedHouse"><w:basedOn w:val="BodyText"/></w:style></w:styles>')
+    return data
+transform(folder / "stock.docx", folder / "unnamed.docx", unnamed)

@@ -32,9 +32,9 @@ test('saved mapped IDML uses the resolved primary Word styles and source numberi
       { source: { category: 'character', name: 'Appel de note' }, target: { kind: 'Neutral' } }
     ]
   })).value
-  for (const variant of ['default', 'stock', 'explicit', 'independent', 'unbound-custom']) await t.test(variant, async () => {
-    const custom = !['default', 'stock'].includes(variant)
-    const ref = variant === 'default' ? undefined : { filename: 'reference.docx', bytes: new Uint8Array(await readFile(join(folder, custom ? 'house.docx' : 'stock.docx'))) }
+  for (const variant of ['default', 'stock', 'unnamed', 'explicit', 'independent', 'unbound-custom']) await t.test(variant, async () => {
+    const custom = !['default', 'stock', 'unnamed'].includes(variant)
+    const ref = variant === 'default' ? undefined : { filename: 'reference.docx', bytes: new Uint8Array(await readFile(join(folder, custom ? 'house.docx' : variant + '.docx'))) }
     const wordStyleNames = custom ? [
       { family: 'character', roles: ['largecaps'], name: 'Caps & "Letters"', referenceStyleId: 'PressCaps' },
       ...(variant === 'explicit' ? [{ family: 'paragraph', roles: ['first-paragraph'], name: 'First Paragraph', referenceStyleId: 'FirstParagraph' }] :
@@ -48,6 +48,7 @@ test('saved mapped IDML uses the resolved primary Word styles and source numberi
     assert.deepEqual(artifact.receipt.artifact, { byteLength: saved.length, sha256: hash(saved) })
     if (ref) assert.equal(artifact.receipt.options.reference.sha256, hash(ref.bytes))
     const { styles, body, notes, noteRuns, numbering } = JSON.parse(execFileSync('python3', [join(fixtures, 'inspect-styles.py'), output], { encoding: 'utf8' }))
+    if (variant === 'unnamed') assert.deepEqual(styles.UnusedHouse.slice(0,3), ['paragraph', null, 'BodyText'])
     const firstId = variant === 'independent' ? 'IDML-P-first-paragraph' : 'FirstParagraph'
     const caps = custom ? 'PressCaps' : 'IDML-C-largecaps', quote = custom ? 'PressQuote' : 'IDML-P-epigraph'
     for (const [passage, id, name] of [['Automatic passage', 'FirstParagraph', 'First Paragraph'], ['Mapped first', firstId, variant === 'independent' ? 'Opening Paragraph' : 'First Paragraph'],

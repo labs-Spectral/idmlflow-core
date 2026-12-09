@@ -2,7 +2,7 @@ import type { ProjectedMedia } from './projection.js'
 import type { RuntimeAccounting, RuntimeLease } from './runtime-accounting.js'
 import { markupBytes, utf8Length } from './pandoc/budget.js'
 import { parseXml } from './docx/xml.js'
-import { readContentTypes } from './docx/opc.js'
+import { checkStyleRelationships, effectsPath, mainRelationships, readContentTypes, rootRelationships, stylePartTypes, stylesPath } from './docx/opc.js'
 import { readReferenceStyles, reserveReferenceBookmarks, WordStylePlan, type DocxReference } from './docx/styles.js'
 import { SaxesParser, type SaxesTagNS } from 'saxes'
 import { zipIndex, type SourceFile } from './assembly/zip-index.js'
@@ -283,6 +283,7 @@ export async function verifyReference(bytes: Uint8Array<ArrayBuffer>, format: Pa
         types = readContentTypes(parseXml(manifest.sourcePath, await manifest.read(signal), budget, working), archive)
       } finally { working?.release() }
     }
+    const styleTypes = types && stylePartTypes(types, members)
     for (const file of files) {
       const working = accounting?.reserve({ 'reference expanded entry': file.size })
       try {
@@ -290,7 +291,9 @@ export async function verifyReference(bytes: Uint8Array<ArrayBuffer>, format: Pa
         if (format === 'odt' && file.sourcePath === 'mimetype') {
           working?.grow('reference decoded MIME', 4 * data.length)
           matchesFormat = new TextDecoder().decode(data) === 'application/vnd.oasis.opendocument.text'
-        } else if (refs && ['word/styles.xml', 'word/stylesWithEffects.xml'].includes(file.sourcePath)) {
+        } else if (refs && (file.sourcePath === rootRelationships || file.sourcePath === mainRelationships)) {
+          checkStyleRelationships(parseXml(file.sourcePath, data, budget, working), path => members.has(path), styleTypes, working)
+        } else if (refs && (file.sourcePath === stylesPath || file.sourcePath === effectsPath)) {
           readReferenceStyles(parseXml(file.sourcePath, data, budget, working), refs, referenceOwner)
         } else if (refs && types?.isStory(file.sourcePath)) {
           reserveReferenceBookmarks(parseXml(file.sourcePath, data, budget, working), refs, referenceOwner)
@@ -305,7 +308,7 @@ export async function verifyReference(bytes: Uint8Array<ArrayBuffer>, format: Pa
     const e = error as { code?: string; diagnostic?: { code: string } }
     const code = e?.code === 'limit_exceeded' || e?.diagnostic?.code === 'limit_exceeded' ? 'limit_exceeded' : 'invalid_contract'
     if (error instanceof PandocError && error.diagnostic.part &&
-        ['word/styles.xml', 'word/stylesWithEffects.xml'].includes(error.diagnostic.part))
+        [stylesPath, effectsPath, rootRelationships, mainRelationships, '[Content_Types].xml'].includes(error.diagnostic.part))
       throw failure(code, 'pandoc.resources', error.message, error.diagnostic.part)
     throw failure(code, 'pandoc.resources', 'Invalid or over-budget ' + format.toUpperCase() + ' reference package', name)
   } finally { archive?.release() }

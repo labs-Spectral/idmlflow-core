@@ -42,30 +42,78 @@ const relationshipId = new RegExp('^[' + nameStart + '][' + nameStart + '0-9.\\u
 const officeRelations = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/'
 const storyRelations = new Set(['header', 'footer', 'endnotes', 'comments', 'glossaryDocument'].map(kind => officeRelations + kind))
 
-function documentStoryPath(target: string | undefined, mode: string, part: string) {
-  if (!target || mode !== 'Internal' || /[\\?#]/.test(target) || /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(target))
-    throw invalidDocx('Invalid internal Word story relationship target', part)
-  // Target URIs are relative to the source part (word/document.xml), including
-  // when a header resides in a different directory of the package.
-  const resolved = new URL(target, 'https://package.invalid/word/document.xml')
-  if (resolved.origin !== 'https://package.invalid') throw invalidDocx('External Word story target in internal relationship', part)
-  return resolved.pathname.slice(1)
+function internalPartPath(target: string | undefined, mode: string, source: string) {
+  if (!target || target !== target.trim() || mode !== 'Internal' || /[\\?#\x00-\x1f]/.test(target) || /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(target)) return
+  const resolved = new URL(target, 'https://package.invalid/' + source)
+  if (resolved.origin === 'https://package.invalid') return resolved.pathname.slice(1)
 }
 
-export function checkFootnoteRelationship(part: XmlPart, scratch?: RuntimeLease, onStory?: (path: string) => void) {
+function* relationshipEntries(part: XmlPart, scratch?: RuntimeLease) {
   if (!isElement(part.root, 'Relationships', relationships)) throw invalidDocx('Invalid DOCX relationships root', part.path)
   const ids = new Set<string>()
-  let found = false
   for (const rel of part.root.children) {
     if (!isElement(rel, 'Relationship', relationships)) continue
     const id = attribute(rel, 'Id', '')
     if (!id || !relationshipId.test(id) || ids.has(id)) throw invalidDocx('Invalid or duplicate DOCX relationship ID', part.path)
     scratch?.grow('DOCX relationship ID index', 128)
     ids.add(id)
+    yield rel
+  }
+}
+
+export const rootRelationships = '_rels/.rels'
+export const mainRelationships = 'word/_rels/document.xml.rels'
+export const stylesPath = 'word/styles.xml'
+export const effectsPath = 'word/stylesWithEffects.xml'
+const mainPath = 'word/document.xml'
+const effectsRel = 'http://schemas.microsoft.com/office/2007/relationships/stylesWithEffects'
+const strictRelations = 'http://purl.oclc.org/ooxml/officeDocument/relationships/'
+
+// The pinned writer uses canonical part locations. Reject another linked
+// layout before any canonical decoy could satisfy a style expectation.
+export function stylePartTypes(types: ReturnType<typeof readContentTypes>, paths: Iterable<string>) {
+  for (const path of paths) if (path !== mainPath && types.isDocument(path))
+    throw invalidDocx('Unsupported Word main document part for styles: ' + path, '[Content_Types].xml')
+  return {
+    [mainPath]: types.isDocument(mainPath),
+    [stylesPath]: types.typeOf(stylesPath) === wordType + 'styles+xml',
+    [effectsPath]: types.typeOf(effectsPath) === 'application/vnd.ms-word.stylesWithEffects+xml',
+  }
+}
+
+export function checkStyleRelationships(part: XmlPart, has: (path: string) => boolean,
+  types: ReturnType<typeof stylePartTypes> | undefined, scratch?: RuntimeLease) {
+  const root = part.path === rootRelationships
+  const seen = new Set<string>()
+  for (const rel of relationshipEntries(part, scratch)) {
+    const type = attribute(rel, 'Type', '')
+    let path: typeof mainPath | typeof stylesPath | typeof effectsPath
+    if (root && (type === officeRelations + 'officeDocument' || type === strictRelations + 'officeDocument')) path = mainPath
+    else if (!root && (type === officeRelations + 'styles' || type === strictRelations + 'styles')) path = stylesPath
+    else if (!root && type === effectsRel) path = effectsPath
+    else continue
+    const target = attribute(rel, 'Target', '')
+    const mode = attribute(rel, 'TargetMode', '') ?? 'Internal'
+    if (internalPartPath(target, mode, root ? '' : mainPath) !== path)
+      throw invalidDocx('Unsupported Word style or main document part relationship target: ' + target, part.path)
+    if (seen.has(path)) throw invalidDocx('Ambiguous Word style or main document part relationship: ' + path, part.path)
+    if (!has(path) || !types?.[path])
+      throw invalidDocx('Missing Word style or main document part or conflicting content type: ' + path, part.path)
+    seen.add(path)
+  }
+}
+
+export function checkFootnoteRelationship(part: XmlPart, scratch?: RuntimeLease, onStory?: (path: string) => void) {
+  let found = false
+  for (const rel of relationshipEntries(part, scratch)) {
     const type = attribute(rel, 'Type', '')
     const mode = attribute(rel, 'TargetMode', '') ?? 'Internal'
     const target = attribute(rel, 'Target', '')
-    if (onStory && type && storyRelations.has(type)) onStory(documentStoryPath(target, mode, part.path))
+    if (onStory && type && storyRelations.has(type)) {
+      const path = internalPartPath(target, mode, mainPath)
+      if (!path) throw invalidDocx('Invalid internal Word story relationship target', part.path)
+      onStory(path)
+    }
     if (type !== officeRelations + 'footnotes') continue
     if (found || mode !== 'Internal' || !['footnotes.xml', '/word/footnotes.xml'].includes(target ?? ''))
       throw invalidDocx('Unexpected native footnotes relationship', part.path)

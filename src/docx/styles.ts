@@ -1,18 +1,17 @@
 import { applyXmlEdits, attribute, invalidDocx, isElement, word, type XmlEdit, type XmlElement, type XmlPart } from './xml.js'
-import { defaultPrimary, displayKey, roleKey, type ResolvedWordStyle, type StyleFamily, type WordStyleName, type WordStyleReceipt } from './style-names.js'
+import { defaultPrimary, displayKey, roleKey, validWordPrimary, type ResolvedWordStyle, type StyleFamily, type WordStyleName, type WordStyleReceipt } from './style-names.js'
 import { failure } from '../pandoc/error.js'
 import type { DocxParts } from './package.js'
 import type { RuntimeLease } from '../runtime-accounting.js'
-
-const stylesPath = 'word/styles.xml'
-const effectsPath = 'word/stylesWithEffects.xml'
+import { checkStyleRelationships, effectsPath, mainRelationships, readContentTypes, rootRelationships, stylePartTypes, stylesPath } from './opc.js'
 export const privateBookmarkName = /^IdmlNote[0-9]+$/i
 
 interface Definition {
   id: string
   family: string
-  primary: string
+  primary?: string
   stockFirst: boolean
+  custom: boolean
   native: boolean
   formatting?: Property[]
 }
@@ -88,7 +87,24 @@ function stockFirst(style: XmlElement, part: XmlPart) {
 // helpers. FirstParagraph has its own explicit shared-style policy.
 const functionalId = /^(?:Normal|BodyText(?:Char)?|Compact|Title(?:Char)?|Subtitle(?:Char)?|Author|Date|Abstract(?:Title)?|Bibliography|Heading[1-9](?:Char)?|BlockText|Footnote(?:Text|BlockText|Reference)|Endnote(?:Text|Reference)|DefaultParagraphFont|Table|Definition(?:Term)?|Caption|TableCaption|ImageCaption|Figure|CaptionedFigure|VerbatimChar|SectionNumber|Hyperlink|TOCHeading)$/
 
-function indexStyles(part: XmlPart, owner?: RuntimeLease, visit?: (definition: Definition, name: XmlElement) => void, retainFormatting = false): Index {
+// Conventional Word text-style IDs. Keep known native IDs protected even
+// if a template gives one a historical technical primary or a custom flag.
+const wordTextIds = new Set((
+  'BookTitle Closing CommentReference CommentText CommentSubject BalloonText EndnoteText EndnoteReference ' +
+  'EnvelopeAddress EnvelopeReturn FollowedHyperlink Footer Header Emphasis Strong IntenseEmphasis ' +
+  'IntenseQuote IntenseReference SubtleEmphasis SubtleReference Quote NoSpacing ListParagraph ' +
+  'IndexHeading LineNumber MacroText MessageHeader DocumentMap NormalIndent NormalWeb NoteHeading ' +
+  'PageNumber PlainText Salutation Signature TableofAuthorities TableofFigures TOAHeading'
+).split(' '))
+function knownNativeId(id: string) {
+  const base = id.endsWith('Char') ? id.slice(0, -4) : id
+  return functionalId.test(id) || functionalId.test(base) || wordTextIds.has(base) ||
+    /^(?:Index|TOC)[1-9]$/.test(base) || /^List(?:Bullet|Continue|Number)?[2-5]?$/.test(base) ||
+    /^BodyText(?:FirstIndent|Indent)?[2-3]?$/.test(base) ||
+    /^HTML(?:Acronym|Address|Cite|Code|Definition|Keyboard|Preformatted|Sample|Typewriter|Variable)$/.test(base)
+}
+
+function indexStyles(part: XmlPart, owner?: RuntimeLease, visit?: (definition: Definition, name: XmlElement | undefined) => void, retainFormatting = false): Index {
   if (!isElement(part.root, 'styles')) throw invalidDocx('Invalid Word styles root', part.path)
   const ids = new Map<string, Definition>(), names = new Map<string, string | null>()
   for (const style of part.root.children) {
@@ -96,12 +112,13 @@ function indexStyles(part: XmlPart, owner?: RuntimeLease, visit?: (definition: D
     const id = attribute(style, 'styleId'), family = attribute(style, 'type')
     const nameNodes = style.children.filter(child => isElement(child, 'name'))
     const primary = attribute(nameNodes[0], 'val')
-    if (!id || !family || !primary || nameNodes.length !== 1) throw invalidDocx('Invalid Word style definition or primary name: ' + id, part.path)
+    if (!id || !family || nameNodes.length > 1 || (nameNodes.length && primary === undefined)) throw invalidDocx('Invalid Word style definition or primary name: ' + id, part.path)
     if (ids.has(id)) throw invalidDocx('Duplicate Word style ID: ' + id, part.path)
-    owner?.grow('Word style identities', 384 + 4 * (id.length + family.length + primary.length))
+    owner?.grow('Word style identities', 384 + 4 * (id.length + family.length + (primary?.length ?? 0)))
     const definition = {
       id, family, primary, stockFirst: id === 'FirstParagraph' && stockFirst(style, part),
-      native: functionalId.test(id) || ['true', '1', 'on'].includes(attribute(style, 'default') ?? '') ||
+      custom: ['true', '1', 'on'].includes(attribute(style, 'customStyle') ?? ''),
+      native: knownNativeId(id) || ['true', '1', 'on'].includes(attribute(style, 'default') ?? '') ||
         ['false', '0', 'off'].includes(attribute(style, 'customStyle') ?? ''),
       formatting: retainFormatting ? styleFormatting(style, owner) : undefined
     }
@@ -112,7 +129,7 @@ function indexStyles(part: XmlPart, owner?: RuntimeLease, visit?: (definition: D
       const key = displayKey(name)
       if (key) names.set(key, !names.has(key) || names.get(key) === id ? id : null)
     }
-    register(primary)
+    if (primary) register(primary)
     for (const aliases of style.children.filter(child => isElement(child, 'aliases'))) {
       const values = attribute(aliases, 'val') ?? ''
       owner?.grow('Word aliases', 64 + 32 * values.length)
@@ -126,7 +143,7 @@ function indexStyles(part: XmlPart, owner?: RuntimeLease, visit?: (definition: D
 export function readReferenceStyles(part: XmlPart, refs: DocxReference, owner?: RuntimeLease) {
   if (part.path === effectsPath) { refs.effects = indexStyles(part, owner, undefined, true); return }
   refs.styles = indexStyles(part, owner, ({ family, primary, id }) => {
-    if (family === 'paragraph') {
+    if (primary && family === 'paragraph') {
       if (primary === 'Footnote Text' && refs.paragraphs.has(primary)) throw invalidDocx('Ambiguous native note paragraph style', part.path)
       owner?.grow('DOCX reference paragraph style name', 128)
       refs.paragraphs.set(primary, id)
@@ -204,6 +221,8 @@ export class WordStylePlan {
         def = legacy
       }
     }
+    if (def && !validWordPrimary(def.primary))
+      throw invalidDocx('Reference style ' + def.id + ' requires a usable primary name', stylesPath)
     if (def && def.family !== family) throw invalidDocx('Wrong reference style family for ' + def.id, stylesPath)
     // A note-only paragraph is native unless the template intentionally binds
     // this tuple. A stock helper in a supplied template is still implicit.
@@ -211,10 +230,9 @@ export class WordStylePlan {
     if (note && family === 'paragraph' && !fromReference) return
     const helper = index?.ids.get('FirstParagraph')
     const shared = !def && technical === 'IDML-P-first-paragraph' && name === 'First Paragraph' && (!this.reference || !!helper)
-    if (shared) {
-      def = helper
-      if (def && !def.stockFirst) throw invalidDocx('Customized FirstParagraph requires explicit referenceStyleId', stylesPath)
-    }
+    if (shared) def = helper
+    if (def?.id === 'FirstParagraph' && !def.stockFirst && required !== def.id)
+      throw invalidDocx('Customized FirstParagraph requires explicit referenceStyleId', stylesPath)
     const styleId = def?.id ?? (shared ? 'FirstParagraph' : technical)
     const writerName = def?.primary ?? (shared ? 'First Paragraph' : technical)
     if (def?.id === 'FirstParagraph' && name !== def.primary)
@@ -222,6 +240,8 @@ export class WordStylePlan {
     if (def && name !== def.primary && (def.native || this.reference?.marker === def.id ||
       this.reference?.paragraphs.get('Footnote Text') === def.id))
       throw invalidDocx('Cannot rename a native Word style: ' + def.id, stylesPath)
+    if (def && name !== def.primary && !def.custom && def.id !== technical && def.primary !== technical)
+      throw invalidDocx('Ambiguous Word style identity for rename: ' + def.id, stylesPath)
     this.owner?.grow('Word active role binding and normalized keys', 640 + 80 * (name.length + writerName.length + styleId.length))
     available(index, name, styleId, stylesPath)
     available(index, writerName, styleId, stylesPath)
@@ -305,6 +325,13 @@ function rename(part: XmlPart, node: XmlElement, name: string): XmlEdit {
 }
 
 export async function finalizeWordStyles(parts: DocxParts, plan: WordStylePlan) {
+  let types: ReturnType<typeof stylePartTypes> | undefined
+  if (parts.has('[Content_Types].xml')) await parts.xml('[Content_Types].xml', (part, scratch) => {
+    types = stylePartTypes(readContentTypes(part, scratch), parts.paths())
+  })
+  for (const path of [rootRelationships, mainRelationships]) {
+    if (parts.has(path)) await parts.xml(path, (part, scratch) => checkStyleRelationships(part, parts.has, types, scratch))
+  }
   for (const path of [stylesPath, effectsPath]) {
     const effects = path === effectsPath
     if (!parts.has(path)) {
@@ -319,10 +346,13 @@ export async function finalizeWordStyles(parts: DocxParts, plan: WordStylePlan) 
       const index = indexStyles(part, scratch, (def, node) => {
         const binding = plan.byId.get(def.id)
         if (!binding) return
+        if (!node || !validWordPrimary(def.primary))
+          throw invalidDocx('Writer style ' + def.id + ' requires a usable primary name', path)
         if (def.family !== binding.family || def.primary !== binding.writerName || (binding.stockFirst && !def.stockFirst))
           throw invalidDocx('Contradictory writer ' + (effects ? 'stylesWithEffects' : 'style') + ' definition for ' + def.id, path)
         plan.verifyFormatting(def.id, node.parent!, path, scratch)
         if (def.primary !== binding.name) {
+          if (def.native) throw invalidDocx('Cannot rename a native Word style: ' + def.id, path)
           scratch?.grow('Word style primary edit', 128 + 16 * binding.name.length)
           edits.push(rename(part, node, binding.name))
         }

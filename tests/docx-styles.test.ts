@@ -12,23 +12,24 @@ const p = 'paragraph', c = 'character'
 const div = (roles: string[]) => ({ t: 'Div', c: [['', roles, []], [{ t: 'Para', c: [{ t: 'Str', c: 'text' }] }]] })
 const definition = (id: string, name = id, family = p, extra = '') =>
   '<x:style x:type="' + family + '" x:styleId="' + id + '"><x:name foreign:val="unchanged" x:val=\'' + name + '\'/>' + extra + '</x:style>'
+const custom = (definition: string) => definition.replace('<x:style ', '<x:style x:customStyle="1" ')
 const technical = 'IDML-P-epigraph'
-function packageBytes(defs: string, uses = '<x:p><x:pPr><x:pStyle x:val="' + technical + '"/></x:pPr></x:p>', effects?: string) {
+function packageBytes(defs: string, uses = '<x:p><x:pPr><x:pStyle x:val="' + technical + '"/></x:pPr></x:p>', effects?: string, extra: string[][] = [], declarations = '') {
   const styles = (s: string) => '<x:styles xmlns:x="' + word + '" xmlns:foreign="urn:extra">' + s + '</x:styles>'
   return zip([
-    ['[Content_Types].xml', '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>'],
+    ['[Content_Types].xml', '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>' + declarations + '</Types>'],
     ['word/document.xml', '<x:document xmlns:x="' + word + '"><x:body>' + uses + '</x:body></x:document>'],
-    ['word/styles.xml', styles(defs)], ...(effects === undefined ? [] : [['word/stylesWithEffects.xml', styles(effects)]])
+    ['word/styles.xml', styles(defs)], ...(effects === undefined ? [] : [['word/stylesWithEffects.xml', styles(effects)]]), ...extra
   ].map(([name, xml]) => [name, enc.encode(xml)]))
 }
 const entry = (roles: string[], name: string, referenceStyleId?: string) => ({ family: p, roles, name, ...(referenceStyleId ? { referenceStyleId } : {}) })
-function run({ options = {}, reference, defs = definition(technical), effects, uses, roles = [['epigraph']], format = 'docx', observe }:
-  { options?: object; reference?: Uint8Array; defs?: string; effects?: string; uses?: string; roles?: string[][]; format?: 'docx' | 'markdown'; observe?: (ast: unknown) => void } = {}) {
+function run({ options = {}, reference, defs = definition(technical), effects, uses, roles = [['epigraph']], format = 'docx', observe, output }:
+  { options?: object; output?: Uint8Array; reference?: Uint8Array; defs?: string; effects?: string; uses?: string; roles?: string[][]; format?: 'docx' | 'markdown'; observe?: (ast: unknown) => void } = {}) {
   const projection = { ast: { 'pandoc-api-version': [1, 23, 1, 1], meta: {}, blocks: roles.map(div) }, resources: [], capabilities: [], receipt: { paragraphs: [], target: { format, metadata: {} } } }
   const port = {
     async exportAst(ast: unknown) {
       observe?.(ast); return {
-        bytes: packageBytes(defs, uses, effects), runtimeVersion: '3.9',
+        bytes: output ?? packageBytes(defs, uses, effects), runtimeVersion: '3.9',
         mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', stderr: ''
       }
     }
@@ -46,7 +47,7 @@ test('default primary replaces only the namespaced value in the original style d
 })
 test('captures ordered tuple overrides and reference bytes before yielding; unused requirements have no effect', async () => {
   const first = entry(['one', 'two'], 'A & B', 'House')
-  const defs = definition('House', 'Existing') + definition('IDML-P-two+one')
+  const defs = custom(definition('House', 'Existing')) + definition('IDML-P-two+one')
   const reference = packageBytes(defs)
   const result = run({
     options: { wordStyleNames: [first, entry(['absent'], 'Unused', 'Missing')] }, reference, defs,
@@ -77,7 +78,7 @@ test.each([
   ['writer changed bound formatting', { reference: packageBytes(definition(technical, technical, p, '<x:basedOn x:val="BodyText"/><x:pPr><x:ind x:left="25"/></x:pPr>')), defs: definition(technical, technical, p, '<x:basedOn x:val="BodyText"/><x:pPr><x:ind x:left="5"/></x:pPr>') }, /changed.*formatting/i],
   ['normalized whitespace alias', { options: { wordStyleNames: [entry(['epigraph'], 'Two Names')] }, defs: definition(technical) + definition('Foreign', 'foreign', c, '<x:aliases x:val="Two&#133;Names"/>') }, /collision/i],
   ['different effects name', { effects: definition(technical, 'Inconsistent') }, /effects|contradict/i],
-  ['two tuples bind same style', { roles: [['epigraph'], ['other']], reference: packageBytes(definition('House', 'Reference')), options: { wordStyleNames: [entry(['epigraph'], 'A', 'House'), entry(['other'], 'B', 'House')] } }, /multiple tuples|already bound/i],
+  ['two tuples bind same style', { roles: [['epigraph'], ['other']], reference: packageBytes(custom(definition('House', 'Reference'))), options: { wordStyleNames: [entry(['epigraph'], 'A', 'House'), entry(['other'], 'B', 'House')] } }, /multiple tuples|already bound/i],
 ] as const)('%s is a specific failure with an offending part', async (_name, spec, reason) => {
   await expect(run(spec as Parameters<typeof run>[0])).rejects.toMatchObject({ diagnostic: { message: expect.stringMatching(reason), part: expect.any(String) } })
 })
@@ -128,4 +129,122 @@ test('reference style depth exhaustion retains the limit diagnostic and part', a
   const reference = packageBytes(definition(technical, technical, p, nested))
   await expect(verifyReference(reference, 'docx', { ...budget, maxDepth: 8 }, new AbortController().signal, 'house.docx'))
     .rejects.toMatchObject({ diagnostic: { code: 'limit_exceeded', part: 'word/styles.xml' } })
+})
+
+const unnamed = '<x:style x:type="paragraph" x:styleId="HouseQuote"><x:basedOn x:val="Normal"/></x:style>'
+
+test('unrelated unnamed template style survives alongside active bindings', async () => {
+  const defs = definition(technical) + unnamed
+  const out = await run({ reference: packageBytes(defs), defs })
+  expect(readStyles(out.bytes)).toContain(unnamed)
+})
+
+test.each([
+  ['duplicate ID', unnamed + definition('HouseQuote', 'Other', c), /duplicate.*ID/i],
+  ['alias collision', unnamed.replace('</x:style>', '<x:aliases x:val="epigraph"/></x:style>'), /collision/i],
+])('unnamed definitions still participate in %s checks', async (_label, other, expected) => {
+  await expect(run({ defs: definition(technical) + other })).rejects.toThrow(expected as RegExp)
+})
+
+test('an explicit active unnamed binding requires a usable Word primary', async () => {
+  await expect(run({ reference: packageBytes(unnamed), options: { wordStyleNames: [entry(['epigraph'], 'Epigraph', 'HouseQuote')] } }))
+    .rejects.toThrow(/HouseQuote.*usable primary/i)
+})
+
+test.each(['ListParagraph', 'TOC3', 'ListBullet4', 'IntenseEmphasis'])('the unflagged Word built-in %s keeps its primary', async id => {
+  const family = id === 'IntenseEmphasis' ? c : p
+  const defs = definition(id, 'Existing primary', family)
+  const row = { ...entry(['epigraph'], 'Opening Quote', id), family }
+  if (family === c) {
+    const { WordStylePlan, readReferenceStyles } = await import('../src/docx/styles.js')
+    const { parseXml } = await import('../src/docx/xml.js')
+    const ref = { paragraphs: new Map<string, string>(), bookmarks: new Set<string>() }
+    readReferenceStyles(parseXml('word/styles.xml', enc.encode('<x:styles xmlns:x="' + word + '" xmlns:foreign="urn:extra">' + defs + '</x:styles>'), budget), ref)
+    const plan = new WordStylePlan(new Map([['["character","epigraph"]', { ...row, family: 'character' }]]), ref)
+    expect(() => plan.writerName('character', ['epigraph'], 'IDML-C-epigraph', false)).toThrow(/native|built-in/i)
+  } else {
+    await expect(run({ reference: packageBytes(defs), options: { wordStyleNames: [row] } })).rejects.toThrow(/native|built-in/i)
+  }
+})
+
+test.each([false, true])('customized FirstParagraph identified by technical primary requires an explicit ID (note=%s)', async note => {
+  const { WordStylePlan, readReferenceStyles } = await import('../src/docx/styles.js')
+  const { parseXml } = await import('../src/docx/xml.js')
+  const primary = 'IDML-P-first-paragraph'
+  const style = definition('FirstParagraph', primary, p, '<x:pPr><x:ind x:left="900"/></x:pPr>')
+  const ref = { paragraphs: new Map<string, string>(), bookmarks: new Set<string>() }
+  readReferenceStyles(parseXml('word/styles.xml', enc.encode('<x:styles xmlns:x="' + word + '" xmlns:foreign="urn:extra">' + style + '</x:styles>'), budget), ref)
+  const row = { family: 'paragraph' as const, roles: ['first-paragraph'], name: primary }
+  const key = '["paragraph","first-paragraph"]'
+  expect(() => new WordStylePlan(new Map([[key, row]]), ref).writerName('paragraph', row.roles, primary, note)).toThrow(/customized.*explicit/i)
+  expect(new WordStylePlan(new Map([[key, { ...row, referenceStyleId: 'FirstParagraph' }]]), ref).writerName('paragraph', row.roles, primary, note)).toBe(primary)
+})
+
+test('Word primary names exclude commas even on unused entries', async () => {
+  await expect(run({ options: { wordStyleNames: [entry(['unused'], 'Opening, Quotation')] } })).rejects.toThrow(/comma|Word style name/i)
+})
+
+const relationshipPart = 'word/_rels/document.xml.rels'
+const relRoot = 'http://schemas.openxmlformats.org/package/2006/relationships'
+const office = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/'
+const effectsRel = 'http://schemas.microsoft.com/office/2007/relationships/stylesWithEffects'
+const ordinaryType = 'application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml'
+const effectsType = 'application/vnd.ms-word.stylesWithEffects+xml'
+const rel = (type: string, target: string, id = 'r1', mode = '') => '<Relationship Id="' + id + '" Type="' + type + '" Target="' + target + '"' + mode + '/>'
+const override = (path: string, type: string) => '<Override PartName="/' + path + '" ContentType="' + type + '"/>'
+function linked(styles: string, declarations: string, part = relationshipPart) {
+  const xml = '<x:styles xmlns:x="' + word + '" xmlns:foreign="urn:extra">' + definition(technical, 'Unexpected') + '</x:styles>'
+  return packageBytes(definition(technical), undefined, undefined, [
+    [part, '<Relationships xmlns="' + relRoot + '">' + styles + '</Relationships>'],
+    ['word/house/effects.xml', xml], ['word/house/styles.xml', xml],
+  ], declarations)
+}
+
+for (const [label, links, decl, part] of [
+  ['relocated effects', rel(effectsRel, 'house/effects.xml'), override('word/house/effects.xml', effectsType)],
+  ['relocated styles', rel(office + 'styles', 'house/styles.xml'), override('word/house/styles.xml', ordinaryType)],
+  ['external styles', rel(office + 'styles', 'https://example.org/styles.xml', 'r1', ' TargetMode="External"'), ''],
+  ['absolute target with surrounding spaces', rel(office + 'styles', ' https://package.invalid/word/styles.xml'), override('word/styles.xml', ordinaryType)],
+  ['duplicate links', rel(office + 'styles', 'styles.xml') + rel(office + 'styles', 'styles.xml', 'r2'), override('word/styles.xml', ordinaryType)],
+  ['wrong linked type', rel(office + 'styles', 'styles.xml'), override('word/styles.xml', effectsType)],
+  ['missing effects target', rel(effectsRel, 'stylesWithEffects.xml'), override('word/stylesWithEffects.xml', effectsType)],
+  ['relocated main document', rel(office + 'officeDocument', 'house/doc.xml'), '', '_rels/.rels'],
+]) {
+  test.each(['reference', 'output'])('%s refuses ' + label + ' with a part diagnostic', async side => {
+    const data = linked(links, decl, part)
+    await expect(run(side === 'reference' ? { reference: data } : { output: data })).rejects.toMatchObject({
+      diagnostic: { message: expect.stringMatching(/style|document.*part/i), part: expect.stringMatching(/\.rels|\[Content_Types\]\.xml/) }
+    })
+  })
+}
+
+test('unflagged foreign template ID and primary have no provenance for a rename', async () => {
+  const defs = definition('House', 'Existing')
+  const reference = packageBytes(defs)
+  const options = { wordStyleNames: [entry(['epigraph'], 'New Name', 'House')] }
+  await expect(run({ reference, defs, options })).rejects.toThrow(/ambiguous.*identity/i)
+  const unchanged = await run({
+    reference, defs, options: { wordStyleNames: [entry(['epigraph'], 'Existing', 'House')] },
+    uses: '<x:p><x:pPr><x:pStyle x:val="House"/></x:pPr></x:p>'
+  })
+  expect(readStyles(unchanged.bytes)).toContain(defs)
+})
+
+test('a recognized native ID stays protected under a historical technical primary', async () => {
+  const defs = definition('ListParagraph', technical)
+  await expect(run({ reference: packageBytes(defs), defs })).rejects.toThrow(/native|built-in/i)
+})
+
+test('an injected writer cannot relabel an explicitly native output style', async () => {
+  const defs = definition(technical).replace('<x:style ', '<x:style x:customStyle="0" ')
+  await expect(run({ defs })).rejects.toThrow(/native|built-in/i)
+})
+
+test('canonical linked primary and effects parts are qualified together', async () => {
+  const defs = definition(technical)
+  const links = rel(office + 'styles', './styles.xml') + rel(effectsRel, '/word/stylesWithEffects.xml', 'r2')
+  const raw = packageBytes(defs, undefined, defs, [[relationshipPart, '<Relationships xmlns="' + relRoot + '">' + links + '</Relationships>']],
+    override('word/styles.xml', ordinaryType) + override('word/stylesWithEffects.xml', effectsType))
+  const result = await run({ output: raw, reference: raw })
+  for (const path of ['word/styles.xml', 'word/stylesWithEffects.xml']) expect(readStyles(result.bytes, path)).toContain("x:val='Epigraph'")
 })

@@ -28,6 +28,7 @@ export function displayKey(name: string) {
 
 const validText = (s: unknown): s is string => typeof s === 'string' && /[^\s\p{White_Space}]/u.test(s) &&
   !/[^\u0009\u000A\u000D\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/u.test(s)
+export const validWordPrimary = (s: unknown): s is string => validText(s) && !s.includes(',')
 const validRole = (s: unknown) => typeof s === 'string' && /^\p{Alphabetic}[\p{Alphabetic}\p{Number}_-]*$/u.test(s)
 const fields = new Set(['family', 'roles', 'name', 'referenceStyleId'])
 
@@ -41,7 +42,7 @@ export function captureWordStyleNames(input: unknown, format: string | undefined
   for (const row of snapshot as WordStyleName[]) {
     if (!row || typeof row !== 'object' || Object.keys(row).some(k => !fields.has(k)) ||
       !['paragraph', 'character'].includes(row.family) || !Array.isArray(row.roles) || !row.roles.length ||
-      !row.roles.every(validRole) || !validText(row.name) || (row.referenceStyleId !== undefined && !validText(row.referenceStyleId))) throw invalid()
+      !row.roles.every(validRole) || !validWordPrimary(row.name) || (row.referenceStyleId !== undefined && !validText(row.referenceStyleId))) throw invalid()
     owner?.grow('Word option index', 256 + row.roles.reduce((sum, role) => sum + 16 + 8 * role.length, 0))
     if (new Set(row.roles).size !== row.roles.length) throw invalid()
     const key = roleKey(row.family, row.roles)
