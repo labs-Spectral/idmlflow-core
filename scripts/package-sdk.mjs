@@ -31,7 +31,7 @@ const stagedPackage = sdkPackage(pkg)
 const engineVersion = /^version = "(\d+\.\d+\.\d+)"/m.exec(
   readFileSync(join(root, 'rust/crates/wasm/Cargo.toml'), 'utf8'),
 )[1]
-if (engineVersion !== '0.2.0' || pkg.version !== engineVersion) throw Error('Unsupported SDK version')
+if (engineVersion !== '0.3.0' || pkg.version !== engineVersion) throw Error('Unsupported SDK version')
 const name = 'idmlflow-sdk-' + engineVersion
 const output = outputPath ?? join(root, 'delivery')
 const filenames = [name + '.tgz', name + '.json']

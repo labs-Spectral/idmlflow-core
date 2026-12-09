@@ -28,7 +28,7 @@ afterAll(() => rmSync(notices, { recursive: true, force: true }))
 
 function fixture({
   brokenExport = false, license = 'AGPL-3.0-only', schema = 1, changes = {},
-  exportChanges = {}, extraPath = '', version = '0.1.4',
+  exportChanges = {}, extraPath = '', version = '0.1.4', omit = '', alter = '',
 } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'sdk-check-'))
   const manifest = join(root, `idmlflow-sdk-${version}.json`),
@@ -41,6 +41,7 @@ function fixture({
     './worker': 'worker/runtime',
     './pandoc': 'pandoc/port',
     './node': 'node/index',
+    ...(version === '0.3.0' ? { './images': 'images/index' } : {}),
   }
   const exports = Object.fromEntries(
     Object.entries(entries).map(([name, entry]) => [
@@ -99,11 +100,19 @@ function fixture({
   }
   cpSync(join(notices, 'collected'), join(pkg, 'notices'), { recursive: true })
   cpSync('src/pandoc/upstream', join(pkg, 'dist/pandoc/upstream'), { recursive: true })
+  if (version === '0.3.0') {
+    cpSync('src/images/upstream', join(pkg, 'dist/images/upstream'), { recursive: true })
+    cpSync('src/images/asset-manifest.json', join(pkg, 'dist/images/asset-manifest.json'))
+    for (const folder of ['images', 'node'])
+      writeFileSync(join(pkg, 'dist', folder, 'images.worker.js'), 'self.onmessage = () => {}')
+  }
   for (const name of ['worker', 'pandoc']) {
     const dest = join(pkg, 'dist', name, 'upstream')
     mkdirSync(dest, { recursive: true })
     cpSync(join(notices, name, 'DEPENDENCIES.md'), join(dest, 'DEPENDENCIES.md'))
   }
+  if (omit) rmSync(join(pkg, omit))
+  if (alter) writeFileSync(join(pkg, alter), 'altered contents')
   const inventory: { path: string; role: string; bytes: number; sha256: string }[] =
     JSON.parse(execFileSync('python3', ['scripts/sdk-archive.py', 'pack', pkg, archive], { encoding: 'utf8' }))
   if (extraPath) {
@@ -128,7 +137,7 @@ with tarfile.open(sys.argv[1]) as source, tarfile.open(sys.argv[2], 'w:gz', form
     engineVersion: version,
     wasmBindgenVersion: '0.2.108',
     source: {
-      revision: 'a'.repeat(40),
+      revision: 'a'.repeat(version === '0.3.0' ? 64 : 40),
       inputs: [{ path: 'src/index.ts', sha256: sha('source') }],
       sha256: sha(JSON.stringify([{ path: 'src/index.ts', sha256: sha('source') }])),
     },
@@ -228,7 +237,62 @@ test('verifies the schema-2 0.2.0 candidate and published pair', () => {
   } finally { rmSync(f.root, { recursive: true, force: true }) }
 })
 
-test.each([[1, '0.2.0'], [2, '0.2.1']] as const)(
+const imageMembers = [
+  'dist/images/images.worker.js', 'dist/node/images.worker.js', 'dist/images/asset-manifest.json',
+  'dist/images/upstream/LICENSE', 'dist/images/upstream/NOTICE', 'dist/images/upstream/README.md',
+]
+
+test('schema-2 0.3.0 retains the image members in both deliveries and only the engine in binary hydration', () => {
+  const f = fixture({ schema: 2, version: '0.3.0' })
+  try {
+    for (const [flag, directory] of [['--full', 'full'], ['--snapshot', 'snapshot']]) {
+      const output = join(f.root, directory)
+      cli([...f.args, flag, output])
+      for (const name of imageMembers)
+        expect(readFileSync(join(output, name))).toEqual(readFileSync(join(f.pkg, name)))
+    }
+    const assets = join(f.root, 'binary')
+    cli([...f.args, '--binary', assets])
+    expect(readFileSync(join(assets, 'idmlflow_bg.wasm'), 'utf8')).toBe('binary')
+    writeFileSync(f.manifest, JSON.stringify(published(f)))
+    const verified = JSON.parse(cli([...f.args, '--published']).toString())
+    expect(Object.keys(verified.package.exports)).toHaveLength(8)
+    expect(verified.package.exports['./images']).toEqual({
+      types: './dist/images/index.d.ts', import: './dist/images/index.js',
+    })
+    expect(f.meta.inventory.filter(row => row.path.endsWith('.wasm')).map(row => row.path))
+      .toEqual(['wasm/idmlflow_bg.wasm'])
+  } finally { rmSync(f.root, { recursive: true, force: true }) }
+})
+
+test.each(imageMembers)('0.3.0 rejects a missing or corrupted image member %s', path => {
+  const f = fixture({ schema: 2, version: '0.3.0', omit: path })
+  try { expect(() => cli(f.args)).toThrow(/missing|altered required/) }
+  finally { rmSync(f.root, { recursive: true, force: true }) }
+  if (!path.endsWith('.worker.js')) {
+    const changed = fixture({ schema: 2, version: '0.3.0', alter: path })
+    try { expect(() => cli(changed.args)).toThrow(/altered required/) }
+    finally { rmSync(changed.root, { recursive: true, force: true }) }
+  } else {
+    const changed = fixture({ schema: 2, version: '0.3.0' })
+    try {
+      writeFileSync(join(changed.pkg, path), 'corrupted worker')
+      expect(() => cli([...changed.args, '--cache', changed.pkg])).toThrow(/corrupt cache/i)
+    } finally { rmSync(changed.root, { recursive: true, force: true }) }
+  }
+})
+
+test.each([
+  { exportChanges: { './images': { types: './dist/node/index.d.ts', import: './dist/node/index.js' } } },
+  { changes: { dependencies: { '@imagemagick/magick-wasm': '0.0.46' } } },
+  { changes: { devDependencies: { '@imagemagick/magick-wasm': '0.0.46' } } },
+])('0.3.0 rejects an altered image export or dependency inventory %#', change => {
+  const f = fixture({ schema: 2, version: '0.3.0', ...change })
+  try { expect(() => cli(f.args)).toThrow(/public SDK (exports|dependencies|package fields)/) }
+  finally { rmSync(f.root, { recursive: true, force: true }) }
+})
+
+test.each([[1, '0.2.0'], [1, '0.3.0'], [2, '0.2.1']] as const)(
   'rejects unsupported schema %i release %s', (schema, version) => {
     const f = fixture({ schema, version })
     try { expect(() => cli(f.args)).toThrow(/unsupported SDK release/) }
@@ -322,7 +386,7 @@ test.each([1, 2])('schema %i admits the publication workflow as a source input o
   } finally { rmSync(f.root, { recursive: true, force: true }) }
 })
 
-test.each([[1, '0.1.4'], [2, '0.1.4'], [2, '0.2.0']] as const)(
+test.each([[1, '0.1.4'], [2, '0.1.4'], [2, '0.2.0'], [2, '0.3.0']] as const)(
   'schema %i acquires pinned release %s and rechecks the shared cache', async (schema, version) => {
   const script = '../scripts/verify-sdk.mjs'
   const { acquireSdk } = await import(new URL(script, import.meta.url).href)

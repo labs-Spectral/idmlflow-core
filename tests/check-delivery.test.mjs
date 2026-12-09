@@ -11,7 +11,7 @@ const json = path => JSON.parse(readFileSync(path))
 
 test('SDK and all first-party engine crates have the same release identity', () => {
   const version = json('package.json').version
-  assert.equal(version, '0.2.0')
+  assert.equal(version, '0.3.0')
   for (const name of ['cli', 'core', 'wasm']) {
     assert.equal(readFileSync('rust/crates/' + name + '/Cargo.toml', 'utf8').match(/^version = "(.*?)"/m)[1], version)
   }
@@ -88,21 +88,33 @@ test('delivery check binds package identity and each WASM member to the source',
   const assets = json('src/wasm/asset-manifest.json')
   const input = { path: 'README.md', sha256: hash('readme') }
   const copy = {
-    name: '@spectral_labs/idmlflow', version: '0.2.0', type: 'module', license: 'AGPL-3.0-only',
+    name: '@spectral_labs/idmlflow', version: '0.3.0', type: 'module', license: 'AGPL-3.0-only',
     engines: { node: '>=22' }, exports: pkg.exports, dependencies: pkg.dependencies,
     repository: { type: 'git', url: 'git+https://github.com/labs-Spectral/idmlflow-core.git' },
     publishConfig: { access: 'public', registry: 'https://registry.npmjs.org/' },
   }
-  const verified = { schemaVersion: 2, source: { inputs: [input] }, package: copy, wasmBindgenVersion: assets.wasmBindgenVersion,
-    inventory: [{ ...input }, ...Object.entries(assets.files).map(([name, pin]) => ({ path: 'wasm/' + name, ...pin }))] }
+  const imagePaths = ['dist/images/images.worker.js', 'dist/node/images.worker.js']
+  const imageSources = ['src/images/worker.ts', 'src/node/images-worker.ts', 'src/images/runtime.ts']
+  const imageNotice = { path: 'src/images/upstream/NOTICE', sha256: hash('image notice') }
+  const verified = { schemaVersion: 2,
+    source: { inputs: [input, imageNotice, ...imageSources.map(path => ({ path, sha256: hash(path) }))] },
+    package: copy, wasmBindgenVersion: assets.wasmBindgenVersion,
+    inventory: [{ ...input }, ...Object.entries(assets.files).map(([name, pin]) => ({ path: 'wasm/' + name, ...pin })),
+      ...imagePaths.map(path => ({ path, sha256: hash(path) })),
+      { ...imageNotice, path: 'dist/images/upstream/NOTICE' }] }
   checkPackagedSource(verified, pkg, assets)
   const unguarded = { ...pkg, private: false }
   assert.throws(() => checkPackagedSource(verified, unguarded, assets), /source.*private/i)
   assert.throws(() => sdkPackage(unguarded), /source.*private/i)
   for (const row of verified.inventory) {
+    if (imagePaths.includes(row.path)) continue
     const changed = structuredClone(verified)
     changed.inventory.find(item => item.path === row.path).sha256 = hash('changed')
     assert.throws(() => checkPackagedSource(changed, pkg, assets), /member/i)
+  }
+  for (const path of imagePaths) {
+    const inventory = verified.inventory.filter(row => row.path !== path)
+    assert.throws(() => checkPackagedSource({ ...verified, inventory }, pkg, assets), /missing SDK member/i)
   }
   const path = 'src/runtime-calibration.json'
   const dest = 'dist/runtime-calibration.json'

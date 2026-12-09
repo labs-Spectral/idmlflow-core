@@ -1,6 +1,6 @@
 # Using IDMLFlow
 
-Install the exact npm version with `npm install --save-exact @spectral_labs/idmlflow@0.2.0` once it is public. A verified tarball is also supported. See the [package installation instructions](../README.md#use-the-package).
+Install the exact npm version with `npm install --save-exact @spectral_labs/idmlflow@0.3.0` once it is public. A verified tarball is also supported. See the [package installation instructions](../README.md#use-the-package).
 
 ## Low-level IDML WASM
 
@@ -66,6 +66,20 @@ The host supplies `loadPandocWasm`. For the pinned Pandoc 3.9 asset, preallocate
 
 `createQualifiedBrowserRuntime` accepts `profile: runtimeProfiles.browser` in place of `hostPolicy` and checks the exact shipped asset and measured profile. The reference profile applies to the measured reference-document journey. File size, media and document structure can change the memory required.
 
+## Optional TIFF conversion
+
+Supply `loadImageMagickWasm` when creating a browser runtime to enable the `tiff-to-png-v1` recipe for eligible selected TIFFs in DOCX, ODT and Markdown. A runtime configured with an image loader starts the image Worker and requests the WASM on the first eligible TIFF. Ordinary PNG and JPEG, missing TIFFs and pruned placements leave that path idle. For explicit selection, set `imageConversion: 'tiff-to-png-v1'` on the projection target and provide a runtime loader or an image port. The native CLI enables the recipe when given `--image-wasm`.
+
+The `@spectral_labs/idmlflow/images` export contains `imageMagickAsset`, `imageConversionDefaults`, `createBrowserImageConversionPort` and SDK-owned port types. The full package and verified text snapshot carry the browser and Node image Workers plus `dist/images/asset-manifest.json`, `dist/images/upstream/LICENSE`, `dist/images/upstream/NOTICE` and the upstream source and build references. The host provisions ImageMagick WASM separately. The archive bundles only the IDML WASM, and the npm runtime dependency list stays the same.
+
+Use `pnpm download:images --output PATH` from a source checkout, with `--archive PATH` for a local upstream archive. The helper checks the registry archive and extracts its portable wasm32 build. The runtime checks the original 15,488,888-byte WASM with SHA-256 `9d4d47d8cce4317c8dd2c05a57d896d71d99af454ac5d2ab51b43058cee417ae` before bounding its linear memory. The recipe uses `@imagemagick/magick-wasm@0.0.46` and ImageMagick 7.1.2-35 Q8 wasm32. Consult the full native notice and source references when redistributing the external asset. [Pinned asset manifest](../src/images/asset-manifest.json) · [Upstream notices and provenance](../src/images/upstream/README.md)
+
+For a hosted browser or offline desktop build, ship the module Worker files with the application and serve the independently verified WASM at app-controlled URLs. Pass an abort-aware loader that reads exactly `imageMagickAsset.wasm.bytes` into a buffer and rejects oversized responses or early EOF. A Tauri host can include the WASM as a packaged resource and expose it through its local asset transport, or read it via a capability granted to the application. Keep the module Workers same-origin. Local WebKit and Chromium journeys have been exercised with self-hosted module Workers and `script-src 'self' 'wasm-unsafe-eval'`. Tauri packaging, its custom origin and individual app integration require verification in the target application.
+
+The default profile allows up to 64 MiB each for input and output, 25 million pixels, 4 MiB of ICC data, a 256 MiB image WASM linear-memory ceiling and 30 seconds per conversion. Host ownership and writer budgets apply separately. The recipe handles the supported single-page, at-most-8-bit grayscale, RGB and indexed TIFF cases. It applies orientation to pixels and retains supported ICC bytes and resolution. Unsupported inputs such as true multipage TIFF, high precision or unsupported color models are refused. These limits describe the qualified codec profile. Process memory and general TIFF fidelity vary with inputs and hosts.
+
+DOCX and ODT use the derivative in the document package, and Markdown returns it as a sidecar. Read the receipt’s `media` entries for the original placement, identity, disposition and output locations. Each derivative records the original TIFF digest and length, exact PNG digest and length, dimensions, recipe, converter version and codec asset digest. Compare the derivative’s output digest with the embedded file or sidecar. Use the artifact digest for the main document. Preserve the original TIFF if it is needed for archival use.
+
 ## Editorial output
 
 Pass a semantic mapping from source paragraph or character styles to editorial roles. Supply `referenceDoc: {filename, bytes}` for a reference DOCX or ODT. The returned `bytes`, `files` and `receipt` describe the main output, sidecars and observed media handling. Markdown links sidecars. DOCX and ODT can embed supported media. Callers should inspect each media disposition before reporting a complete export. Named styles for ODT must exist in the supplied reference.
@@ -98,7 +112,40 @@ The `@spectral_labs/idmlflow/contracts` export contains the Rust-derived engine 
 
 Node hosts import `createNodeIdmlWorkerFactory` and `createNodePandocAstPort` from `@spectral_labs/idmlflow/node`. Supply the factory to `createIdmlClient`. Construct the Pandoc port with a finite `budget`, `timeoutMs` and a `pandocWasmPath` pointing at the verified binary. Pass the port and a resource host to `projectDocument`. Release document handles and dispose both client and port when finished.
 
+For TIFFs, create a caller-owned Node image port and pass it in `projectDocument` options.
+
+```ts
+import { openAsBlob } from 'node:fs'
+import { projectDocument } from '@spectral_labs/idmlflow'
+import { imageMagickAsset } from '@spectral_labs/idmlflow/images'
+import { createNodeImageConversionPort } from '@spectral_labs/idmlflow/node'
+
+const imageConversion = createNodeImageConversionPort({
+  async loadWasm(signal) {
+    signal.throwIfAborted()
+    const file = await openAsBlob(magickWasmPath)
+    if (file.size !== imageMagickAsset.wasm.bytes) throw new Error('Unexpected codec size')
+    const bytes = new Uint8Array(await file.arrayBuffer())
+    signal.throwIfAborted()
+    return bytes
+  },
+})
+try {
+  const output = await projectDocument(client, mapped, { format: 'docx' },
+    pandoc, resourceHost, { budget, imageConversion })
+  // Save output.bytes and output.receipt.
+} finally {
+  await imageConversion.dispose()
+}
+```
+
 The CLI uses the same Rust engine. The `convert` command takes `--mapping`, `--format` and `--pandoc-wasm`; `--reference-doc` selects an Office template. The other commands read their optional settings from `--options` or `--request`. The limits JSON object contains `schemaVersion: 1` and `engine`; conversion additionally uses `pandoc` and a positive `timeoutMs`. CLI output uses exclusive directory creation on supported local APFS and Linux filesystems.
+
+```sh
+pnpm cli convert --input selected-assembly --limits limits.json --mapping mapping.json \
+  --format docx --output-dir converted --pandoc-wasm assets/pandoc/pandoc.wasm \
+  --image-wasm assets/images/magick.wasm
+```
 
 ## Serving a text snapshot
 

@@ -35,6 +35,8 @@ pnpm download:pandoc
 
 The SDK ships the IDML bindings, Workers and WASM. Hosts supply a separate Pandoc 3.9 WASM for DOCX, ODT and Markdown exports. The downloader verifies the archive and extracted program. To use an existing upstream archive, run `pnpm download:pandoc --archive PATH`. Serve the extracted `assets/pandoc/pandoc.wasm` from an application-controlled URL. Browser conversion runs locally in Workers. Node conversion uses a supervised Pandoc child process.
 
+Version 0.3.0 can convert selected TIFFs to PNG for DOCX, ODT and Markdown. Run `pnpm download:images` to provision the separate pinned codec, or pass `--archive PATH` to use a local upstream archive. Supply the verified bytes through the SDK’s lazy image loader or give the CLI `--image-wasm assets/images/magick.wasm`. See the [image setup, provenance and supported TIFF profile](docs/api.md#optional-tiff-conversion).
+
 To convert the sample with the native CLI and built Node helper:
 
 ```sh
@@ -48,21 +50,21 @@ pnpm cli convert --input basic.idml --limits limits.json --mapping mapping.json 
 Install the exact SDK version after it appears on npm.
 
 ```sh
-npm install --save-exact @spectral_labs/idmlflow@0.2.0
+npm install --save-exact @spectral_labs/idmlflow@0.3.0
 ```
 
 To install from an archive, download the published pair from [GitHub Releases](https://github.com/labs-Spectral/idmlflow-core/releases) and obtain the final manifest SHA-256 from an independent release record. Verify the pair with `scripts/verify-sdk.mjs` from an IDMLFlow checkout that supports the selected version.
 
 ```sh
-gh release download idmlflow-v0.2.0 --repo labs-Spectral/idmlflow-core \
-  --pattern idmlflow-sdk-0.2.0.json --pattern idmlflow-sdk-0.2.0.tgz --dir ./idmlflow-release
+gh release download idmlflow-v0.3.0 --repo labs-Spectral/idmlflow-core \
+  --pattern idmlflow-sdk-0.3.0.json --pattern idmlflow-sdk-0.3.0.tgz --dir ./idmlflow-release
 node "$IDMLFLOW_SOURCE/scripts/verify-sdk.mjs" \
-  ./idmlflow-release/idmlflow-sdk-0.2.0.json ./idmlflow-release/idmlflow-sdk-0.2.0.tgz \
+  ./idmlflow-release/idmlflow-sdk-0.3.0.json ./idmlflow-release/idmlflow-sdk-0.3.0.tgz \
   --published --manifest-sha256 "$IDMLFLOW_MANIFEST_SHA256"
-npm install --save-exact ./idmlflow-release/idmlflow-sdk-0.2.0.tgz
+npm install --save-exact ./idmlflow-release/idmlflow-sdk-0.3.0.tgz
 ```
 
-A browser host passes selected files, a mapping profile, finite memory budgets and URLs for the two programs. The SDK returns document bytes with a receipt that describes the actual artifact and media dispositions. Check diagnostics and refusals when importing books with unsupported structures or resources. Full conversion parity has not been established.
+A browser host passes selected files, a mapping profile, finite memory budgets and asset locations. The SDK returns document bytes with a receipt that describes the actual artifact and media dispositions. Check diagnostics and refusals when importing books with unsupported structures or resources.
 
 ### Upgrading to 0.2.0
 
@@ -96,7 +98,7 @@ From a clean, committed checkout, create and verify a local SDK pair:
 
 ```sh
 pnpm package:sdk delivery
-pnpm check:delivery delivery/idmlflow-sdk-0.2.0.json delivery/idmlflow-sdk-0.2.0.tgz
+pnpm check:delivery delivery/idmlflow-sdk-0.3.0.json delivery/idmlflow-sdk-0.3.0.tgz
 ```
 
 Choose an output directory on a filesystem that supports hard links. The producer uses hard links to install completed files without overwriting existing ones. After verification, you can copy the ordinary manifest and tarball to another filesystem.

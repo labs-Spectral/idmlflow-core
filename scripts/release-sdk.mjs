@@ -168,8 +168,10 @@ export async function reconcileRelease({ source, manifest, archive, directory, g
   const save = (phase = journal.phase) => { journal.phase = phase; record({ ...journal, observedAt: new Date(now()).toISOString() }) }
   save()
 
-  async function waitFor(read) {
-    for (const interval of [0, 1000, 2000, 4000, 8000]) {
+  const shortPoll = [0, 1000, 2000, 4000, 8000]
+  const exactVersionPoll = [...shortPoll, ...Array(7).fill(15_000)]
+  async function waitFor(read, intervals = shortPoll) {
+    for (const interval of intervals) {
       if (interval) await delay(interval)
       const result = await read()
       if (result !== null) return result
@@ -178,7 +180,7 @@ export async function reconcileRelease({ source, manifest, archive, directory, g
   }
 
   let checkedBeforeMutation = false
-  async function mutateOnce(phase, write, read) {
+  async function mutateOnce(phase, write, read, intervals) {
     if (!checkedBeforeMutation) {
       await verifySource()
       checkedBeforeMutation = true
@@ -186,7 +188,7 @@ export async function reconcileRelease({ source, manifest, archive, directory, g
     save(phase)
     let failure
     try { await write() } catch (error) { failure = error }
-    const observed = await waitFor(read)
+    const observed = await waitFor(read, intervals)
     if (observed !== null) return observed
     throw failure ?? Error('Could not observe completion of ' + phase)
   }
@@ -255,13 +257,14 @@ export async function reconcileRelease({ source, manifest, archive, directory, g
   if (metadata === null) {
     // Trusted publishing needs an existing public package, even if this exact version returns 404.
     const { latest, staging } = await readTags()
-    if (ownerBootstrap || latest === source.version || staging === source.version || mirror) {
-      metadata = await waitFor(readVersion)
+    const expected = latest === source.version || staging === source.version || mirror
+    if (ownerBootstrap || expected) {
+      metadata = await waitFor(readVersion, expected ? exactVersionPoll : shortPoll)
       require(metadata !== null, 'Expected existing public npm version is not visible')
     }
   }
   const existing = metadata !== null
-  if (!existing) metadata = await mutateOnce('npm-publish-requested', () => npm.publish(archive), readVersion)
+  if (!existing) metadata = await mutateOnce('npm-publish-requested', () => npm.publish(archive), readVersion, exactVersionPoll)
   checkVersion(metadata)
   const tarball = canonicalTarball(metadata.dist.tarball, source.version)
   const downloaded = await npm.download(tarball, archivePin.bytes)

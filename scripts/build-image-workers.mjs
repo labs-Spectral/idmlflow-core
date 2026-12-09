@@ -32,6 +32,7 @@ export async function buildImageWorkers(dist) {
   }
   // The published glue is contained in the Workers and never imported from a dev package.
   for (const extension of ['.js', '.d.ts']) rmSync(join(dist, 'images', 'runtime' + extension), { force: true })
+  cpSync(new URL('src/images/asset-manifest.json', root), join(dist, 'images/asset-manifest.json'))
   cpSync(upstream, join(dist, 'images/upstream'), { recursive: true })
 }
 

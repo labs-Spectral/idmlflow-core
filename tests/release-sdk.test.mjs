@@ -248,6 +248,57 @@ test('acknowledgment loss and delayed version visibility never cause a second pu
   assert.equal(f.seen.filter(operation => operation === 'wait').length, 2)
 })
 
+function delayedVersion(t, visibleAfter) {
+  const f = harness(t, '0.3.0')
+  f.state.latest = '0.2.0'
+  let elapsed = 0, publishedAt
+  const reads = []
+  const { publish, version } = f.options.npm
+  f.options.delay = async ms => { elapsed += ms }
+  f.options.now = () => now() + elapsed
+  f.options.npm.publish = async path => {
+    publishedAt = elapsed
+    await publish(path)
+  }
+  f.options.npm.version = async requested => {
+    if (publishedAt !== undefined) {
+      reads.push(elapsed - publishedAt)
+      if (elapsed - publishedAt < visibleAfter) {
+        assert.deepEqual(f.seen, ['npm-public'], 'Mirror and promotion must wait for exact public version')
+        return null
+      }
+    }
+    return version(requested)
+  }
+  return { ...f, reads }
+}
+
+for (const ackLost of [false, true]) {
+  test(`waits for 101-second npm visibility with ${ackLost ? 'lost' : 'received'} acknowledgment`, async t => {
+    const f = delayedVersion(t, 101_000)
+    f.state.ackLost = ackLost
+    const evidence = await sdk.reconcileRelease(f.options)
+    assert.ok(f.reads.at(-1) >= 101_000 && f.reads.at(-1) <= 120_000)
+    assert.equal(f.seen.filter(operation => operation === 'npm-public').length, 1)
+    assert.equal(evidence.tags.latest, '0.3.0')
+  })
+}
+
+test('stops exact-version polling after 120 seconds and recovers the same release run', async t => {
+  const f = delayedVersion(t, Infinity)
+  f.state.ackLost = true
+  await assert.rejects(sdk.reconcileRelease(f.options), /Acknowledgment lost/)
+  assert.equal(f.reads.at(-1), 120_000)
+  assert.deepEqual(f.seen, ['npm-public'])
+  assert.equal(f.state.latest, '0.2.0')
+  f.options.npm.version = async () => f.state.version
+  f.options.source = { ...f.options.source, attempt: 2 }
+  const evidence = await sdk.reconcileRelease(f.options)
+  assert.equal(f.seen.filter(operation => operation === 'npm-public').length, 1)
+  assert.equal(evidence.npm.provenance.attempt, 1)
+  assert.equal(evidence.tags.latest, '0.3.0')
+})
+
 test('missing provenance after an OIDC write remains an incomplete public staging result', async t => {
   const f = harness(t)
   const original = f.options.npm.publish

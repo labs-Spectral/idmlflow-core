@@ -27,7 +27,9 @@ const [manifest, archive, reportDir] = process.argv.slice(2).map((p) => resolve(
 const delivery = JSON.parse(readFileSync(manifest)),
   pkg = JSON.parse(readFileSync(join(root, 'package.json')))
 const profile = JSON.parse(readFileSync(join(root, 'src/runtime-calibration.json')))
+const imageManifest = JSON.parse(readFileSync(join(root, 'src/images/asset-manifest.json')))
 const asset = join(root, 'assets/pandoc/pandoc.wasm'),
+  imageAsset = join(root, 'assets/images/magick.wasm'),
   sha = (bytes) => createHash('sha256').update(bytes).digest('hex')
 const mapping = {
   name: 'Body',
@@ -104,17 +106,21 @@ await test('clean_consumer_build_needs_no_rust', async () => {
       assert.ok(!existsSync(cache) && !existsSync(join(cwd, 'node_modules')))
       assert.equal(run('sh', ['-c', 'command -v cargo']).toString().trim(), join(masked, 'cargo'))
       run('pnpm', ['install', '--store-dir', cache, '--registry', 'https://registry.npmjs.org'])
+      assert.doesNotMatch(readFileSync(join(cwd, 'pnpm-lock.yaml'), 'utf8'), /@imagemagick\/magick-wasm/)
       const installed = join(cwd, 'node_modules', pkg.name)
-      if (mode === 'full') {
-        verifySdk(manifest, local, '--cache', realpathSync(installed))
-        writeFileSync(join(cwd, 'installed.ts'), `
+      if (mode === 'full') verifySdk(manifest, local, '--cache', realpathSync(installed))
+      writeFileSync(join(cwd, 'installed.ts'), `
 import { readFile } from 'node:fs/promises'
 import { createBrowserRuntime, projectDocument, type WordStyleName } from '@spectral_labs/idmlflow'
 export { createIdmlClient } from '@spectral_labs/idmlflow'
-export { createNodeIdmlWorkerFactory } from '@spectral_labs/idmlflow/node'
+import { createNodeImageConversionPort } from '@spectral_labs/idmlflow/node'
+import { createBrowserImageConversionPort, imageMagickAsset, type ImageConversionConfig, type ImageConversionPort } from '@spectral_labs/idmlflow/images'
 import init, { RawEngine } from '@spectral_labs/idmlflow/wasm'
 import { defaultIdmlWasmUrl } from '@spectral_labs/idmlflow/wasm-url'
 
+declare const imageConfig: ImageConversionConfig
+export const imagePorts: ImageConversionPort[] = [createBrowserImageConversionPort(imageConfig), createNodeImageConversionPort(imageConfig)]
+export const imagePin: string = imageMagickAsset.wasm.sha256
 declare const program: Parameters<typeof projectDocument>
 declare const runtime: ReturnType<typeof createBrowserRuntime>
 declare const selection: Parameters<typeof runtime.convert>
@@ -132,13 +138,12 @@ export async function openRawEngine(): Promise<RawEngine> {
   return new RawEngine()
 }
 `)
-        for (const [resolution, module] of [['NodeNext', 'NodeNext'], ['Bundler', 'ESNext']]) {
-          run('pnpm', [
-            'exec', 'tsc', '--noEmit', '--strict', '--skipLibCheck', 'false',
-            '--moduleResolution', resolution, '--module', module, '--target', 'ES2022',
-            '--lib', 'ES2022,DOM,DOM.Iterable', '--types', 'node', '--resolveJsonModule', 'installed.ts',
-          ])
-        }
+      for (const [resolution, module] of [['NodeNext', 'NodeNext'], ['Bundler', 'ESNext']]) {
+        run('pnpm', [
+          'exec', 'tsc', '--noEmit', '--strict', '--skipLibCheck', 'false',
+          '--moduleResolution', resolution, '--module', module, '--target', 'ES2022',
+          '--lib', 'ES2022,DOM,DOM.Iterable', '--types', 'node', '--resolveJsonModule', 'installed.ts',
+        ])
       }
       const immutable = inventory(join(cwd, 'node_modules'))
       let afterHydration = null
@@ -158,6 +163,13 @@ export async function openRawEngine(): Promise<RawEngine> {
         writeFileSync(join(cwd, file), execFileSync('python3', args, { cwd: root }))
         copyFileSync(join(cwd, file), join(cwd, 'public', file))
       }
+      for (const directory of ['image-input', 'public']) {
+        const target = join(cwd, directory)
+        mkdirSync(join(target, 'Links'), { recursive: true })
+        writeFileSync(join(target, 'Plate.idml'),
+          execFileSync('python3', ['tests/fixtures/writers/repeated-logo.py', '0', 'tiff'], { cwd: root }))
+        copyFileSync(join(root, 'tests/fixtures/images/rgb.tif'), join(target, 'Links/plate.tif'))
+      }
       writeFileSync(join(cwd, 'profile.json'), JSON.stringify(profile.cli))
       writeFileSync(join(cwd, 'mapping.json'), JSON.stringify(mapping))
       const wasmUrl =
@@ -169,19 +181,30 @@ import type {Limits,MappingProfile} from "@spectral_labs/idmlflow/contracts"
 ${wasmUrl}
 const limits: Limits=runtimeProfiles.cli.engine, mapping: MappingProfile=${JSON.stringify(mapping)}
 const bytes=async (url:string,signal?:AbortSignal)=>new Uint8Array(await (await fetch(url,{signal})).arrayBuffer())
+let imageLoads=0
+const runtime=createQualifiedBrowserRuntime({limits,profile:runtimeProfiles.browser,budget:runtimeProfiles.cli.pandoc,
+   wasmAssetUrl:wasm,loadPandocWasm:signal=>bytes('/external/pandoc.wasm',signal),
+   loadImageMagickWasm:signal=>{imageLoads++;return bytes('/external/magick.wasm',signal)}})
 async function proof(){
- const runtime=createQualifiedBrowserRuntime({limits,profile:runtimeProfiles.browser,budget:runtimeProfiles.cli.pandoc,
-   wasmAssetUrl:wasm,loadPandocWasm:signal=>bytes('/external/pandoc.wasm',signal)})
  try{
    const book=await bytes('/Book.idml'),ref=await bytes('/house.docx')
    const out=await runtime.convert([{relativePath:'Book.idml',file:new Blob([book])}],mapping,{format:'docx'},
      {referenceDoc:{filename:'house.docx',bytes:ref}})
    if(out.receipt.media.some(m=>m.disposition!=='embedded'))throw Error('Lost embedded media')
    return {bytes:out.receipt.artifact.byteLength,engineVersion:out.receipt.runtime.engine.engineVersion,
-     media:out.receipt.media.length,sha256:out.receipt.artifact.sha256,artifact:Array.from(out.bytes)}
- }finally{await runtime.dispose()}
+     media:out.receipt.media.length,sha256:out.receipt.artifact.sha256,artifact:Array.from(out.bytes),imageLoads}
+ }catch(error){await runtime.dispose();throw error}
 }
-Object.assign(window,{proof:proof()})`
+async function convertTiff(){
+ let out
+ try{
+   const files=await Promise.all(['Plate.idml','Links/plate.tif'].map(async relativePath=>
+     ({relativePath,file:new Blob([await bytes('/'+relativePath)])})))
+   out=await runtime.convert(files,mapping,{format:'docx'})
+ }finally{await runtime.dispose()}
+ return {receipt:out.receipt,artifact:Array.from(out.bytes),imageLoads,ownedAfterDispose:runtime.ownedBytes}
+}
+Object.assign(window,{proof:proof(),convertTiff})`
       writeFileSync(join(cwd, 'main.ts'), src)
       writeFileSync(
         join(cwd, 'index.html'),
@@ -189,6 +212,7 @@ Object.assign(window,{proof:proof()})`
       )
       mkdirSync(join(cwd, 'public/external'))
       copyFileSync(asset, join(cwd, 'public/external/pandoc.wasm'))
+      copyFileSync(imageAsset, join(cwd, 'public/external/magick.wasm'))
       run('pnpm', [
         'exec',
         'tsc',
@@ -230,22 +254,53 @@ Object.assign(window,{proof:proof()})`
       assert.equal(browser.package.members, Object.keys(browser.package.inventory).length)
       browser.readback = inspect(observed)
       assert.equal(browser.readback.drawingSha256.length, 2)
+      const readImage = (bytes, receipt) => {
+        assert.deepEqual(receipt.artifact, { byteLength: bytes.length, sha256: sha(bytes) })
+        assert.equal(receipt.runtime.engine.engineVersion, delivery.engineVersion)
+        assert.equal(receipt.media.length, 1)
+        const media = receipt.media[0]
+        assert.equal(media.disposition, 'embedded')
+        assert.equal(media.derivation.sourceSha256, sha(readFileSync(join(cwd, 'image-input/Links/plate.tif'))))
+        assert.equal(media.derivation.recipe, 'tiff-to-png-v1')
+        assert.equal(media.derivation.assetSha256, imageManifest.wasm.sha256)
+        assert.equal(media.derivation.outputSha256, '875cdaa72b55b2b509fb287e0e4de3908b9694f7f6d45b1e79b82ae1e25a0c30')
+        const drawing = inspect(bytes)
+        assert.deepEqual(drawing.drawingPaths, [media.location])
+        assert.deepEqual(drawing.drawingSha256, [media.derivation.outputSha256])
+        return drawing
+      }
+      const browserTiff = Buffer.from(browser.image.artifact)
+      delete browser.image.artifact
+      browser.image.readback = readImage(browserTiff, browser.image.receipt)
       const expected = delivery.inventory.find((r) => r.path === delivery.binary)
       assert.ok(browser.network.some((r) => r.sha256 === expected.sha256 && r.bytes === expected.bytes))
       assert.ok(browser.network.some((r) => r.sha256 === sha(readFileSync(asset))))
+      assert.deepEqual(browser.network.filter(row => row.path.endsWith('/magick.wasm')), [{
+        path: '/external/magick.wasm', bytes: imageManifest.wasm.bytes, sha256: imageManifest.wasm.sha256,
+      }])
       if (mode === 'snapshot') {
         const full = JSON.parse(readFileSync(join(reportDir, 'full.json'))).browser
         assert.deepEqual(browser.readback, full.readback)
         assert.deepEqual(browser.package, full.package)
+        assert.deepEqual(browser.image.readback, full.image.readback)
       }
+      const cliEnv = { ...env, IDMLFLOW_PACKAGE_ROOT: installed, IDMLFLOW_NODE: process.execPath }
+      run(bin, [
+        'convert', '--input', 'image-input', '--limits', 'profile.json', '--mapping', 'mapping.json',
+        '--format', 'docx', '--output-dir', 'converted-image', '--pandoc-wasm', asset, '--image-wasm', imageAsset,
+      ], { env: cliEnv })
+      const cliImage = JSON.parse(readFileSync(join(cwd, 'converted-image/Plate/receipt.json')))
+      assert.deepEqual(readImage(readFileSync(join(cwd, 'converted-image/Plate/document.docx')), cliImage),
+        browser.image.readback)
       let cli = null,
         node = null
       if (mode === 'full') {
         copyFileSync(join(root, 'tests/consumer/installed.mjs'), join(cwd, 'proof.mjs'))
-        run(process.execPath, ['proof.mjs', asset, join(reportDir, 'node-installed.json')])
+        run(process.execPath, ['proof.mjs', asset, imageAsset, join(reportDir, 'node-installed.json')])
         node = JSON.parse(readFileSync(join(reportDir, 'node-installed.json')))
         assert.deepEqual(node.idmlWasm, { bytes: expected.bytes, sha256: expected.sha256 })
         assert.ok(node.rows.every(row => row.engineVersion === delivery.engineVersion))
+        assert.deepEqual(readImage(readFileSync(join(cwd, 'node-image.docx')), node.image), browser.image.readback)
         const args = [
           'convert',
           '--input',
@@ -264,7 +319,7 @@ Object.assign(window,{proof:proof()})`
           asset,
         ]
         const started = performance.now()
-        run(bin, args, { env: { ...env, IDMLFLOW_PACKAGE_ROOT: installed, IDMLFLOW_NODE: process.execPath } })
+        run(bin, args, { env: cliEnv })
         const ms = performance.now() - started
         const receipt = JSON.parse(readFileSync(join(cwd, 'converted/Book/receipt.json')))
         assert.ok(receipt.media.length === 2 && receipt.media.every((m) => m.disposition === 'embedded'))
@@ -307,6 +362,7 @@ Object.assign(window,{proof:proof()})`
             installedLock: sha(readFileSync(join(cwd, 'pnpm-lock.yaml'))),
             browser,
             cli,
+            cliImage,
             nodeRows: node?.rows.length ?? null,
           },
           null,
