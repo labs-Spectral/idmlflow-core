@@ -109,10 +109,22 @@ await test('clean_consumer_build_needs_no_rust', async () => {
         verifySdk(manifest, local, '--cache', realpathSync(installed))
         writeFileSync(join(cwd, 'installed.ts'), `
 import { readFile } from 'node:fs/promises'
+import { createBrowserRuntime, projectDocument, type WordStyleName } from '@spectral_labs/idmlflow'
 export { createIdmlClient } from '@spectral_labs/idmlflow'
 export { createNodeIdmlWorkerFactory } from '@spectral_labs/idmlflow/node'
 import init, { RawEngine } from '@spectral_labs/idmlflow/wasm'
 import { defaultIdmlWasmUrl } from '@spectral_labs/idmlflow/wasm-url'
+
+declare const program: Parameters<typeof projectDocument>
+declare const runtime: ReturnType<typeof createBrowserRuntime>
+declare const selection: Parameters<typeof runtime.convert>
+const names: readonly WordStyleName[] = [
+  { family: 'paragraph', roles: ['epigraph'], name: 'House Quote', referenceStyleId: 'PressQuote' },
+]
+projectDocument(program[0], program[1], { format: 'docx' }, program[3], program[4], {
+  ...program[5], wordStyleNames: names,
+})
+runtime.convert(selection[0], selection[1], { format: 'docx' }, { wordStyleNames: names })
 
 export async function openRawEngine(): Promise<RawEngine> {
   const bytes = new Uint8Array(await readFile(defaultIdmlWasmUrl))

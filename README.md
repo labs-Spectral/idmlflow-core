@@ -45,26 +45,30 @@ pnpm cli convert --input basic.idml --limits limits.json --mapping mapping.json 
 
 ## Use the package
 
-Install the npm SDK at an exact version once the release is public.
+Install the exact SDK version after it appears on npm.
 
 ```sh
-npm install --save-exact @spectral_labs/idmlflow@0.1.4
+npm install --save-exact @spectral_labs/idmlflow@0.2.0
 ```
 
-To install the mirrored archive, download the pair from the [v0.1.4 release](https://github.com/labs-Spectral/idmlflow-core/releases/tag/idmlflow-v0.1.4). Obtain the final manifest SHA-256 from an independent release record. With the IDMLFlow source checkout available as `$IDMLFLOW_SOURCE`, verify the published pair before local installation.
+To install from an archive, download the published pair from [GitHub Releases](https://github.com/labs-Spectral/idmlflow-core/releases) and obtain the final manifest SHA-256 from an independent release record. Verify the pair with `scripts/verify-sdk.mjs` from an IDMLFlow checkout that supports the selected version.
 
 ```sh
-gh release download idmlflow-v0.1.4 --repo labs-Spectral/idmlflow-core \
-  --pattern idmlflow-sdk-0.1.4.json --pattern idmlflow-sdk-0.1.4.tgz --dir ./idmlflow-release
+gh release download idmlflow-v0.2.0 --repo labs-Spectral/idmlflow-core \
+  --pattern idmlflow-sdk-0.2.0.json --pattern idmlflow-sdk-0.2.0.tgz --dir ./idmlflow-release
 node "$IDMLFLOW_SOURCE/scripts/verify-sdk.mjs" \
-  ./idmlflow-release/idmlflow-sdk-0.1.4.json ./idmlflow-release/idmlflow-sdk-0.1.4.tgz \
+  ./idmlflow-release/idmlflow-sdk-0.2.0.json ./idmlflow-release/idmlflow-sdk-0.2.0.tgz \
   --published --manifest-sha256 "$IDMLFLOW_MANIFEST_SHA256"
-npm install --save-exact ./idmlflow-release/idmlflow-sdk-0.1.4.tgz
+npm install --save-exact ./idmlflow-release/idmlflow-sdk-0.2.0.tgz
 ```
 
 A browser host passes selected files, a mapping profile, finite memory budgets and URLs for the two programs. The SDK returns document bytes with a receipt that describes the actual artifact and media dispositions. Check diagnostics and refusals when importing books with unsupported structures or resources. Full conversion parity has not been established.
 
-For a DOCX export, the SDK can give a mapped paragraph or character style its primary name in Word. For example, a publisher can bind the `epigraph` role to its reference document's `PressQuote` style and retain the template formatting.
+### Upgrading to 0.2.0
+
+DOCX exports preserve native footnote references and authored note paragraphs, including tabs and inline formatting. The SDK gives five mapped styles readable primary names in Word. The default `first-paragraph` role shares the stock `FirstParagraph` style with automatic first paragraphs, so callers inspecting the generated style ID should expect `FirstParagraph` in place of `IDML-P-first-paragraph`. See the [DOCX style rules and defaults](docs/api.md#word-style-names) for reference binding and ambiguity handling.
+
+Use the DOCX-only `wordStyleNames` option to set a primary name for a mapped role tuple. For example, a publisher can bind the `epigraph` role to its reference document's `PressQuote` style and retain the template formatting.
 
 ```js
 const artifact = await runtime.convert(files, mapping, { format: 'docx' }, {
@@ -73,7 +77,7 @@ const artifact = await runtime.convert(files, mapping, { format: 'docx' }, {
 })
 ```
 
-Version 0.1.4 reports `idmlflow-docbook-v1` in `effectiveOptions.entrypoint` for DocBook conversion. This metadata identifies the option profile. The XML namespace, element names and option defaults retain their format meanings. See the [browser, Node and CLI API guide](docs/api.md).
+DocBook conversion reports `idmlflow-docbook-v1` in `effectiveOptions.entrypoint`. This metadata identifies the option profile. The XML namespace, element names and option defaults retain their format meanings. See the [browser, Node and CLI API guide](docs/api.md).
 
 ## Test and package
 
@@ -92,7 +96,7 @@ From a clean, committed checkout, create and verify a local SDK pair:
 
 ```sh
 pnpm package:sdk delivery
-pnpm check:delivery delivery/idmlflow-sdk-0.1.4.json delivery/idmlflow-sdk-0.1.4.tgz
+pnpm check:delivery delivery/idmlflow-sdk-0.2.0.json delivery/idmlflow-sdk-0.2.0.tgz
 ```
 
 Choose an output directory on a filesystem that supports hard links. The producer uses hard links to install completed files without overwriting existing ones. After verification, you can copy the ordinary manifest and tarball to another filesystem.
@@ -107,49 +111,22 @@ Maintainers release the exact manifest and tarball from full CI on protected `ma
 export CI_RUN_ID='SUCCESSFUL_RUN_ID'
 export CI_RUN_ATTEMPT='SUCCESSFUL_ATTEMPT_NUMBER'
 export SDK_OUTPUT=/absolute/path/to/empty/release-output
+SDK_VERSION=$(node -p 'require("./package.json").version')
+SDK_TAG="idmlflow-v$SDK_VERSION"
 gh run download "$CI_RUN_ID" --repo labs-Spectral/idmlflow-core \
   --name "verified-sdk-$CI_RUN_ATTEMPT" --dir "$SDK_OUTPUT"
-node scripts/check-delivery.mjs "$SDK_OUTPUT/idmlflow-sdk-0.1.4.json" "$SDK_OUTPUT/idmlflow-sdk-0.1.4.tgz"
-```
-
-### First-version npm authorization
-
-An npm owner with access to create `@spectral_labs/idmlflow` and interactive 2FA must bootstrap this first package. For the OIDC route, accept npm's public `0.0.0-stage` placeholder and stage the verified tarball with Node 24.14.1 and npm 11.21.0. Record the returned stage ID and the tarball SHA-256.
-
-```sh
-npm login --registry=https://registry.npmjs.org/
-npm stage publish "$SDK_OUTPUT/idmlflow-sdk-0.1.4.tgz" \
-  --access public --tag staging --ignore-scripts --provenance=false \
-  --registry=https://registry.npmjs.org/ --json
-npm view @spectral_labs/idmlflow@0.0.0-stage version --registry=https://registry.npmjs.org/
-```
-
-In the npm package's [Trusted publishing settings](https://docs.npmjs.com/trusted-publishers/#configuring-trusted-publishing), choose GitHub Actions, owner `labs-Spectral`, repository `idmlflow-core`, workflow filename `publish.yml`, and leave the environment field blank. Enable both **Allow npm publish** and **Allow npm dist-tag**. Reject the staged submission with the owner account, then verify that the reservation is gone, the placeholder still resolves, version `0.1.4` is absent, and the trusted publisher still appears in npm settings. Proceed with the tag within the 48-hour validation window once these conditions hold.
-
-```sh
-export STAGE_ID='ID_FROM_NPM_STAGE_PUBLISH'
-npm stage reject "$STAGE_ID" --registry=https://registry.npmjs.org/
-npm stage list @spectral_labs/idmlflow --registry=https://registry.npmjs.org/
-npm view @spectral_labs/idmlflow@0.0.0-stage version --registry=https://registry.npmjs.org/
-npm view @spectral_labs/idmlflow@0.1.4 version --registry=https://registry.npmjs.org/
-npm trust list @spectral_labs/idmlflow --registry=https://registry.npmjs.org/
-```
-
-For an owner-managed first publication without the placeholder, the authorized npm maintainer can publish the same verified archive directly. This route consumes version `0.1.4` and produces an existing public `latest` with no GitHub Actions provenance. Set the temporary, non-secret repository Actions variable `IDMLFLOW_OWNER_BOOTSTRAP_VERSION` to `0.1.4` for the tag workflow to verify and mirror those existing bytes. Remove it after successful reconciliation. Configure trusted publishing when a subsequent release can exercise OIDC within the validation window.
-
-```sh
-npm login --registry=https://registry.npmjs.org/
-npm publish "$SDK_OUTPUT/idmlflow-sdk-0.1.4.tgz" \
-  --access public --tag latest --ignore-scripts --provenance=false --registry=https://registry.npmjs.org/
+node scripts/check-delivery.mjs "$SDK_OUTPUT/idmlflow-sdk-$SDK_VERSION.json" "$SDK_OUTPUT/idmlflow-sdk-$SDK_VERSION.tgz"
 ```
 
 ### Publish and recover
 
+Before tagging, confirm the npm trusted publisher points to `labs-Spectral/idmlflow-core` and `publish.yml` with the environment field empty and permission for both npm publish and npm dist-tag. Leave `IDMLFLOW_OWNER_BOOTSTRAP_VERSION` unset for OIDC releases. [npm trusted publishing settings](https://docs.npmjs.com/trusted-publishers/)
+
 Push a new tag from the exact clean commit qualified by CI. The workflow checks the remote tag against protected main history before publishing.
 
 ```sh
-git tag idmlflow-v0.1.4 "$(git rev-parse HEAD)"
-git push origin refs/tags/idmlflow-v0.1.4
+git tag "$SDK_TAG" "$(git rev-parse HEAD)"
+git push origin "refs/tags/$SDK_TAG"
 ```
 
 Publishing with `--tag staging` makes the npm version immediately public and permanently uses that package/version. The workflow verifies the registry's exact bytes and GitHub provenance, uploads the same archive, final manifest, and `SHA256SUMS` to a GitHub release, and promotes `latest` after verifying the mirror. Use the [Publish SDK runs](https://github.com/labs-Spectral/idmlflow-core/actions/workflows/publish.yml) to get the release run ID. Keep the journal and final manifest digest in the independent release record.
@@ -169,7 +146,7 @@ An expired CI run that GitHub can no longer rerun requires a new qualified artif
 
 ### Clear an empty GitHub upload placeholder
 
-An HTTP 502 during an asset upload can leave an empty GitHub asset in the `starter` state. The publisher records the draft ID, asset ID and expected filename, then stops. After the run has stopped, use those values to inspect the original draft and its assets. Confirm that the release tag is `idmlflow-v0.1.4` and `draft` is `true`. In that draft's assets, locate the reported ID with the exact filename, `size` equal to `0` and `state` equal to `starter`. [GitHub's upload and cleanup guidance](https://docs.github.com/en/rest/releases/assets#upload-a-release-asset)
+An HTTP 502 during an asset upload can leave an empty GitHub asset in the `starter` state. The publisher records the draft ID, asset ID and expected filename, then stops. After the run has stopped, use those values to inspect the original draft and its assets. Confirm that the release tag matches the original run and `draft` is `true`. In that draft's assets, locate the reported ID with the exact filename, `size` equal to `0` and `state` equal to `starter`. [GitHub's upload and cleanup guidance](https://docs.github.com/en/rest/releases/assets#upload-a-release-asset)
 
 ```sh
 RELEASE_API=repos/labs-Spectral/idmlflow-core/releases

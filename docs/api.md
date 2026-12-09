@@ -1,6 +1,6 @@
 # Using IDMLFlow
 
-Install the exact npm version with `npm install --save-exact @spectral_labs/idmlflow@0.1.4` once it is public. A verified tarball is also supported. See the [package installation instructions](../README.md#use-the-package).
+Install the exact npm version with `npm install --save-exact @spectral_labs/idmlflow@0.2.0` once it is public. A verified tarball is also supported. See the [package installation instructions](../README.md#use-the-package).
 
 ## Low-level IDML WASM
 

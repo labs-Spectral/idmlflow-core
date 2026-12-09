@@ -17,8 +17,9 @@ pub(super) fn digest(bytes: &[u8]) -> String {
 
 pub(super) fn candidate_output(reference: &Value, reference_version: &Value) -> Value {
     assert_eq!(&reference["versions"]["engineVersion"], reference_version);
-    assert_eq!(reference_version, env!("CARGO_PKG_VERSION"));
-    reference.clone()
+    let mut expected = reference.clone();
+    expected["versions"]["engineVersion"] = Value::from(env!("CARGO_PKG_VERSION"));
+    expected
 }
 
 pub(super) fn stage(

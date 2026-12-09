@@ -216,7 +216,7 @@ def positions(meta, published):
             for key in ("sdkVersion", "engineVersion", "wasmBindgenVersion")), "invalid versions")
     require(meta["wasmBindgenVersion"] == "0.2.108", "unsupported binding generator version")
     version = meta["engineVersion"]
-    require(version == "0.1.4", "unsupported SDK release")
+    require(version == "0.1.4" or (schema == 2 and version == "0.2.0"), "unsupported SDK release")
     require(meta["sdkVersion"] == version, "SDK and engine versions differ")
     revision = meta["source"]["revision"]
     require(isinstance(revision, str) and re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", revision)

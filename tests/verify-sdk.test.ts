@@ -28,11 +28,11 @@ afterAll(() => rmSync(notices, { recursive: true, force: true }))
 
 function fixture({
   brokenExport = false, license = 'AGPL-3.0-only', schema = 1, changes = {},
-  exportChanges = {}, extraPath = '',
+  exportChanges = {}, extraPath = '', version = '0.1.4',
 } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'sdk-check-'))
-  const manifest = join(root, 'idmlflow-sdk-0.1.4.json'),
-    archive = join(root, 'idmlflow-sdk-0.1.4.tgz')
+  const manifest = join(root, `idmlflow-sdk-${version}.json`),
+    archive = join(root, `idmlflow-sdk-${version}.tgz`)
   const pkg = join(root, 'package')
   const entries = {
     '.': 'index',
@@ -51,7 +51,7 @@ function fixture({
   if (brokenExport) exports['./node'].types = './dist/missing-node.d.ts'
   const legacy = {
     name: '@labs-spectral/idmlflow',
-    version: '0.1.4',
+    version,
     type: 'module',
     license,
     private: true,
@@ -61,7 +61,7 @@ function fixture({
   }
   const deps = schema === 1 ? legacy : {
     name: publicName,
-    version: '0.1.4',
+    version,
     type: 'module',
     license,
     engines: { node: '>=22' },
@@ -124,8 +124,8 @@ with tarfile.open(sys.argv[1]) as source, tarfile.open(sys.argv[2], 'w:gz', form
   const bytes = readFileSync(archive)
   const meta = {
     schemaVersion: schema,
-    sdkVersion: '0.1.4',
-    engineVersion: '0.1.4',
+    sdkVersion: version,
+    engineVersion: version,
     wasmBindgenVersion: '0.2.108',
     source: {
       revision: 'a'.repeat(40),
@@ -133,7 +133,7 @@ with tarfile.open(sys.argv[1]) as source, tarfile.open(sys.argv[2], 'w:gz', form
       sha256: sha(JSON.stringify([{ path: 'src/index.ts', sha256: sha('source') }])),
     },
     channel: 'unpublished',
-    archive: { name: 'idmlflow-sdk-0.1.4.tgz', assetId: null, bytes: bytes.length, sha256: sha(bytes),
+    archive: { name: `idmlflow-sdk-${version}.tgz`, assetId: null, bytes: bytes.length, sha256: sha(bytes),
       ...(schema === 2 ? { integrity: sri(bytes) } : {}) },
     ...(schema === 2 ? { npm: null } : {}),
     inventory,
@@ -150,7 +150,7 @@ function published(f: ReturnType<typeof fixture>, assetId = 42) {
     ...f.meta,
     channel: modern ? 'npm+github-release' : 'github-release',
     archive: { ...f.meta.archive, assetId },
-    ...(modern ? { npm: { registry, name: publicName, version: '0.1.4', integrity: f.meta.archive.integrity } } : {}),
+    ...(modern ? { npm: { registry, name: publicName, version: f.meta.sdkVersion, integrity: f.meta.archive.integrity } } : {}),
   }
 }
 
@@ -214,6 +214,27 @@ describe('SDK archive and existing cache', () => {
     }
   })
 })
+
+test('verifies the schema-2 0.2.0 candidate and published pair', () => {
+  const f = fixture({ schema: 2, version: '0.2.0' })
+  try {
+    expect(JSON.parse(cli(f.args).toString())).toMatchObject({
+      schemaVersion: 2, channel: 'unpublished', package: { name: publicName, version: '0.2.0' },
+    })
+    const manifest = JSON.stringify(published(f))
+    writeFileSync(f.manifest, manifest)
+    expect(JSON.parse(cli([...f.args, '--published', '--manifest-sha256', sha(manifest)]).toString()))
+      .toMatchObject({ schemaVersion: 2, channel: 'npm+github-release', package: { version: '0.2.0' } })
+  } finally { rmSync(f.root, { recursive: true, force: true }) }
+})
+
+test.each([[1, '0.2.0'], [2, '0.2.1']] as const)(
+  'rejects unsupported schema %i release %s', (schema, version) => {
+    const f = fixture({ schema, version })
+    try { expect(() => cli(f.args)).toThrow(/unsupported SDK release/) }
+    finally { rmSync(f.root, { recursive: true, force: true }) }
+  },
+)
 
 test('schema-2 archives and legacy archives cannot exchange schema or release channel', () => {
   const legacy = fixture()
@@ -301,25 +322,26 @@ test.each([1, 2])('schema %i admits the publication workflow as a source input o
   } finally { rmSync(f.root, { recursive: true, force: true }) }
 })
 
-test.each([1, 2])('schema %i acquires a pinned release and rechecks the shared cache', async (schema) => {
+test.each([[1, '0.1.4'], [2, '0.1.4'], [2, '0.2.0']] as const)(
+  'schema %i acquires pinned release %s and rechecks the shared cache', async (schema, version) => {
   const script = '../scripts/verify-sdk.mjs'
   const { acquireSdk } = await import(new URL(script, import.meta.url).href)
-  const f = fixture({ schema })
+  const f = fixture({ schema, version })
   const directories: string[] = []
   try {
     const manifestData = Buffer.from(JSON.stringify(published(f)))
     const manifestAsset = {
       id: 41,
-      name: 'idmlflow-sdk-0.1.4.json',
+      name: `idmlflow-sdk-${version}.json`,
       size: manifestData.length,
       state: 'uploaded',
     }
     const archiveAsset = { id: 42, name: f.meta.archive.name, size: f.meta.archive.bytes, state: 'uploaded' }
-    const release = { tag_name: 'idmlflow-v0.1.4', draft: false, assets: [manifestAsset, archiveAsset] }
+    const release = { tag_name: `idmlflow-v${version}`, draft: false, assets: [manifestAsset, archiveAsset] }
     const bytes = readFileSync(f.archive)
     let loads = 0
     const config = {
-      version: '0.1.4',
+      version,
       manifestSha256: sha(manifestData),
       cacheDir: join(f.root, 'acquired'),
       release: async () => release,
