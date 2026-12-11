@@ -274,6 +274,7 @@ Object.assign(window,{proof:proof(),convertTiff,projectChapter})`
       const readback = execFileSync('python3', [join(root, 'tests/fixtures/writers/inspect_writer.py'), 'markdown'], { input: doc })
       const targets = JSON.parse(readback).imageRefs.map(uri => uri.split('/').map(decodeURIComponent).join('/'))
       assert.equal(targets.length, 2)
+      assert.equal(targets[0], targets[1])
       assert.deepEqual(targets, media.map(m => m.location))
       assert.deepEqual(Object.keys(files).sort(), [...new Set(targets)].sort())
       for (const row of media) {

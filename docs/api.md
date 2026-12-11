@@ -92,23 +92,43 @@ DOCX places the native footnote marker in the first authored paragraph, includin
 
 Pass `markdownMediaDirectory: 'media'` for Markdown links such as `media/r-….png`. The default puts sidecars beside the Markdown file. Both layouts use the same generated basenames. The main document name and outer directory belong to the caller. Write the returned Markdown bytes and use each `result.files` key literally as a relative path. The receipt records these paths in `media[].filename`, `location` and `locations`. Placeholders have no file. DOCX and ODT keep their embedded media. The native CLI continues to write flat Markdown sidecars.
 
-This browser example takes a configured runtime, selected assembly files, a mapping and a caller-selected directory handle. Use a fresh output directory for each document. The helper creates subdirectories only when a returned file needs them and returns the receipt to the application.
+This browser example takes a configured runtime, selected assembly files, a mapping and a caller-selected directory handle. Use a fresh output directory and a valid document filename for each document. The helper creates subdirectories only when a returned file needs them and returns the receipt after the writes finish.
+
+For portability, the helper compares planned file and directory paths with ASCII letters folded to lowercase. It rejects conflicts before creating any directory or writing any file and preserves the literal spelling of accepted paths. An application that needs to preserve case-distinct names can supply its own adapter for a case-sensitive destination. Each write commits independently. The application coordinates concurrent exports and handles recovery from write failures across documents.
 
 ```js
 async function writeMarkdown(directory, documentName, result) {
+  const plan = [
+    { parts: [documentName], bytes: result.bytes },
+    ...Object.entries(result.files).map(([path, bytes]) => ({ parts: path.split('/'), bytes })),
+  ]
+  const seen = new Map()
+  for (const { parts } of plan) {
+    const path = parts.join('/')
+    for (let i = 0; i < parts.length; i++) {
+      const prefix = parts.slice(0, i + 1).join('/')
+      const folded = prefix.replace(/[A-Z]/g, letter => letter.toLowerCase())
+      const isFile = i === parts.length - 1
+      const prior = seen.get(folded)
+      if (prior && (prior.prefix !== prefix || prior.isFile || isFile)) {
+        throw new Error(`Output paths "${prior.path}" and "${path}" conflict`)
+      }
+      seen.set(folded, { prefix, isFile, path })
+    }
+  }
+
   async function write(parent, name, bytes) {
     const file = await parent.getFileHandle(name, { create: true })
     const stream = await file.createWritable()
     await stream.write(bytes)
     await stream.close()
   }
-  await write(directory, documentName, result.bytes)
-  for (const [path, bytes] of Object.entries(result.files)) {
-    const parts = path.split('/')
-    const name = parts.pop()
+  for (const { parts, bytes } of plan) {
     let parent = directory
-    for (const part of parts) parent = await parent.getDirectoryHandle(part, { create: true })
-    await write(parent, name, bytes)
+    for (const part of parts.slice(0, -1)) {
+      parent = await parent.getDirectoryHandle(part, { create: true })
+    }
+    await write(parent, parts[parts.length - 1], bytes)
   }
   return result.receipt
 }
