@@ -193,7 +193,9 @@ const loadPandocWasm = (signal?: AbortSignal) => bytes('/external/pandoc.wasm', 
 function markdownProof(out: ProjectedArtifact) {
   return {
     artifact: Array.from(out.bytes),
-    receipt: out.receipt,
+    engineVersion: out.receipt.runtime.engine.engineVersion,
+    artifactPin: out.receipt.artifact,
+    media: out.receipt.media,
     files: Object.fromEntries(Object.entries(out.files).map(([path, bytes]) => [path, Array.from(bytes)])),
   }
 }
@@ -265,25 +267,25 @@ Object.assign(window,{proof:proof(),convertTiff,projectChapter})`
       run('pnpm', ['exec', 'vite', 'build', '--target', 'esnext'])
       const browser = await runInstalledBrowser(cwd)
       assert.deepEqual(browser.chapter, browser.output.markdown)
-      const { artifact, files, receipt: markdownReceipt } = browser.chapter
+      const { artifact, artifactPin, files, media, engineVersion } = browser.chapter
       const doc = Buffer.from(artifact)
-      assert.deepEqual(markdownReceipt.artifact, { byteLength: doc.length, sha256: sha(doc) })
-      assert.equal(markdownReceipt.runtime.engine.engineVersion, delivery.engineVersion)
+      assert.deepEqual(artifactPin, { byteLength: doc.length, sha256: sha(doc) })
+      assert.equal(engineVersion, delivery.engineVersion)
       const readback = execFileSync('python3', [join(root, 'tests/fixtures/writers/inspect_writer.py'), 'markdown'], { input: doc })
       const targets = JSON.parse(readback).imageRefs.map(uri => uri.split('/').map(decodeURIComponent).join('/'))
       assert.equal(targets.length, 2)
-      assert.deepEqual(targets, markdownReceipt.media.map(m => m.location))
+      assert.deepEqual(targets, media.map(m => m.location))
       assert.deepEqual(Object.keys(files).sort(), [...new Set(targets)].sort())
-      for (const media of markdownReceipt.media) {
-        assert.match(media.filename, /^media\/[^/]+\.png$/)
-        assert.equal(media.disposition, 'linked')
-        assert.equal(media.location, media.filename)
-        assert.deepEqual(media.locations, [media.filename])
-        const sidecar = Buffer.from(files[media.filename])
-        assert.equal(sidecar.length, media.byteLength)
-        assert.equal(sha(sidecar), media.sha256)
+      for (const row of media) {
+        assert.match(row.filename, /^media\/[^/]+\.png$/)
+        assert.equal(row.disposition, 'linked')
+        assert.equal(row.location, row.filename)
+        assert.deepEqual(row.locations, [row.filename])
+        const sidecar = Buffer.from(files[row.filename])
+        assert.equal(sidecar.length, row.byteLength)
+        assert.equal(sha(sidecar), row.sha256)
       }
-      browser.markdown = { targets, artifact: markdownReceipt.artifact, media: markdownReceipt.media }
+      browser.markdown = { targets, artifact: artifactPin, media }
       delete browser.output.markdown
       delete browser.chapter
       const observed = Buffer.from(browser.output.artifact)
