@@ -365,3 +365,19 @@ test('qualified runtime reads inherited configuration and mixed image loader get
     } finally { await runtime.dispose() }
   }
 })
+
+test('browser runtime refuses an invalid media directory before inspecting assembly files', async () => {
+  const runtime = createBrowserRuntime({ ...browserConfig, hostPolicy: smallerHost })
+  const baseline = runtime.ownedBytes
+  const files = new Proxy([], { get() { throw Error('unexpected assembly inspection') } })
+  try {
+    for (const value of [null, 'media/', true]) {
+      let reads = 0
+      const options = Object.create({ get markdownMediaDirectory() { reads++; return value } })
+      await expect(runtime.convert(files, {}, { format: 'docx' }, options)).rejects.toMatchObject({ diagnostic: { code: 'invalid_contract' } })
+      expect(reads).toBe(1)
+      expect(runtime.ownedBytes).toBe(baseline)
+    }
+  } finally { await runtime.dispose() }
+  expect(runtime.ownedBytes).toBe(0)
+})

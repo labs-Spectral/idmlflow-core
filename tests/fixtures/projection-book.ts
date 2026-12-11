@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
 import { crc32, deflateSync } from 'node:zlib'
 import { assemblyLimits } from './assembly.js'
 import type { MappingProfile } from '../../src/generated/contracts.js'
@@ -27,11 +28,24 @@ function swatch(rgb: readonly number[]) {
   return Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), chunk('IHDR', header),
   chunk('IDAT', deflateSync(Buffer.concat(Array(32).fill(row)))), chunk('IEND', Buffer.alloc(0))])
 }
-export function bookFiles(endnote = false) {
-  const book = execFileSync('python3', ['tests/fixtures/writers/book.py', ...(endnote ? ['endnote'] : [])])
+function writerBook(...variants: string[]) {
+  const book = execFileSync('python3', ['tests/fixtures/writers/book.py', ...variants])
   return [
     { name: 'Book.idml', bytes: [...book] },
     { name: 'Links/plate.tif', bytes: [73, 73, 42, 0] },
     ...['east', 'west'].map(side => ({ name: 'Links/' + side + '/photo.png', bytes: [...swatch(side === 'east' ? [33, 104, 154] : [223, 146, 48])] })),
   ]
+}
+
+export function bookFiles(endnote = false) {
+  return writerBook(...(endnote ? ['endnote'] : []))
+}
+
+export function mediaDirectoryBooks() {
+  const [book, plate, ...swatches] = writerBook('media-directory')
+  plate.bytes = [...readFileSync('tests/fixtures/images/rgb.tif')]
+  // A 2×2 JPEG swatch, generated with ImageMagick and stripped of metadata.
+  const jpeg = '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAYEBQYFBAYGBQYHBwYIChAKCgkJChQODwwQFxQYGBcUFhYaHSUfGhsjHBYWICwgIyYnKSopGR8tMC0oMCUoKSj/2wBDAQcHBwoIChMKChMoGhYaKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCj/wAARCAACAAIDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAb/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFAEBAAAAAAAAAAAAAAAAAAAABf/EABQRAQAAAAAAAAAAAAAAAAAAAAD/2gAMAwEAAhEDEQA/AJoAkAf/2Q=='
+  const images = [book, plate, ...swatches, { name: 'Links/Épreuve %#.jpg', bytes: [...Buffer.from(jpeg, 'base64')] }]
+  return { images, placeholders: [book], empty: [writerBook('no-images')[0]] }
 }

@@ -72,6 +72,7 @@ test('local image runtime verifies derived writer media, lazy ownership and canc
     }
     const files = inputs.map(f => ({ relativePath: f.name, file: new Blob([Uint8Array.from(f.bytes)]) }))
     const compatible = [{ relativePath: 'small.idml', file: new Blob([Uint8Array.from(small)]) }]
+    const mediaDirectory = { markdownMediaDirectory: 'media' as const }
     const runtime = create()
     const base = runtime.ownedBytes
     const readback = []
@@ -93,34 +94,42 @@ test('local image runtime verifies derived writer media, lazy ownership and canc
       let entered!: () => void
       const started = new Promise<void>(resolve => { entered = resolve })
       block = entered
-      const job = runtime.convert(files, mapping, { format: 'markdown' }, { signal: controller.signal }).catch(e => e.name)
+      const job = runtime.convert(files, mapping, { format: 'markdown' }, { ...mediaDirectory, signal: controller.signal }).catch(e => e.name)
       await started
       controller.abort()
       abortError = await job
       block = undefined
       for (const format of ['markdown', 'odt', 'docx'] as const) {
         phase = format
-        const result = await runtime.convert(files, mapping, { format }, format === 'odt' ?
-          { referenceDoc: { filename: 'house.odt', bytes: Uint8Array.from(reference) } } : {})
+        const referenceDoc = format === 'odt' ? { filename: 'house.odt', bytes: Uint8Array.from(reference) } : undefined
+        const result = await runtime.convert(files, mapping, { format }, { ...mediaDirectory, referenceDoc })
         const plate = result.receipt.media.find(r => r.derivation)!
         readback.push({ format, bytes: result.bytes.length, artifact: result.receipt.artifact,
-          derivation: plate.derivation, locations: plate.locations, disposition: plate.disposition,
+          derivation: plate.derivation, filename: plate.filename, locations: plate.locations, disposition: plate.disposition,
+          files: Object.keys(result.files),
           sidecar: plate.filename && result.files[plate.filename] ? [...result.files[plate.filename]] : null })
       }
       warm = runtime.ownedBytes
     } catch (e) { throw new Error(phase + ': ' + ((e as Error).message ?? JSON.stringify(e))) } finally { await runtime.dispose() }
+    const flatRuntime = create()
+    let flatPeak
+    try {
+      const flat = await flatRuntime.convert(files, mapping, { format: 'markdown' })
+      if (Object.keys(flat.files).some(path => path.includes('/'))) throw Error('Expected flat Markdown sidecars')
+      flatPeak = flatRuntime.peakBytes
+    } finally { await flatRuntime.dispose() }
     const peakRuntime = create()
     let peak
-    try { await peakRuntime.convert(files, mapping, { format: 'markdown' }); peak = peakRuntime.peakBytes }
+    try { await peakRuntime.convert(files, mapping, { format: 'markdown' }, mediaDirectory); peak = peakRuntime.peakBytes }
     finally { await peakRuntime.dispose() }
     globalThis.Worker = worker
     const exact = create(peak)
     let exactHash
-    try { exactHash = (await exact.convert(files, mapping, { format: 'markdown' })).receipt.artifact.sha256 }
+    try { exactHash = (await exact.convert(files, mapping, { format: 'markdown' }, mediaDirectory)).receipt.artifact.sha256 }
     finally { await exact.dispose() }
     const short = create(peak - 1)
     try {
-      try { await short.convert(files, mapping, { format: 'markdown' }) }
+      try { await short.convert(files, mapping, { format: 'markdown' }, mediaDirectory) }
       catch (e) { rejected = (e as { diagnostic: { code: string } }).diagnostic.code }
       reused = (await short.convert(compatible, mapping, { format: 'markdown' })).receipt.artifact.sha256
     } finally { await short.dispose() }
@@ -129,11 +138,11 @@ test('local image runtime verifies derived writer media, lazy ownership and canc
     let started!: () => void
     const loader = new Promise<void>(resolve => { started = resolve })
     block = started
-    const cancelled = closing.convert(files, mapping, { format: 'markdown' }).then(() => 'unexpected artifact', e => e.name)
+    const cancelled = closing.convert(files, mapping, { format: 'markdown' }, mediaDirectory).then(() => 'unexpected artifact', e => e.name)
     await loader
     await closing.dispose()
     const disposed = await cancelled
-    return { idleLoads, loads, base, failedOwned, warm, peak, exactHash, exactFinal: exact.ownedBytes,
+    return { idleLoads, loads, base, failedOwned, warm, flatPeak, peak, exactHash, exactFinal: exact.ownedBytes,
       disposed, disposedFinal: closing.ownedBytes, final: runtime.ownedBytes, peakFinal: peakRuntime.ownedBytes,
       shortFinal: short.ownedBytes, abortError, rejected, reused, heaps, lifecycle, readback }
   }, { inputs, small, budget, limits, mapping, profile: profiles.browser, reference })
@@ -154,7 +163,15 @@ test('local image runtime verifies derived writer media, lazy ownership and canc
     expect(read.artifact.byteLength).toBe(read.bytes)
     expect(read.derivation?.sourceSha256).toBe(sha(plate))
     expect(read.derivation?.outputSha256).toBe('875cdaa72b55b2b509fb287e0e4de3908b9694f7f6d45b1e79b82ae1e25a0c30')
-    if (read.sidecar) expect(sha(Uint8Array.from(read.sidecar))).toBe(read.derivation?.outputSha256)
-    expect(read.locations.length).toBeGreaterThan(0)
+    if (read.format === 'markdown') {
+      expect(read.disposition).toBe('linked')
+      expect(read.filename).toMatch(/^media\/r-derivative\./)
+      expect(read.locations).toEqual([read.filename])
+      expect(sha(Uint8Array.from(read.sidecar!))).toBe(read.derivation?.outputSha256)
+    } else {
+      expect(read.disposition).toBe('embedded')
+      expect(read.files).toEqual([])
+      expect(read.locations.length).toBeGreaterThan(0)
+    }
   }
 })

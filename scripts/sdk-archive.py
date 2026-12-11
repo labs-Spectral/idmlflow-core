@@ -47,6 +47,7 @@ NPM_EXPORTS = {
     key: {"types": stem + ".d.ts", "import": stem + ".js"}
     for key, stem in {**EXPORT_STEMS, "./wasm": "./wasm/idmlflow"}.items()
 }
+IMAGE_RELEASES = ("0.3.0", "0.4.0")
 IMAGE_EXPORT = {"types": "./dist/images/index.d.ts", "import": "./dist/images/index.js"}
 IMAGE_REQUIRED = {
     "dist/images/images.worker.js": "browser-image-worker",
@@ -154,7 +155,7 @@ def package_contract(data, meta):
         require(pkg["publishConfig"] == {"access": "public", "registry": NPM_REGISTRY},
                 "unexpected public SDK publishConfig")
         require(pkg["dependencies"] == NPM_DEPENDENCIES, "unexpected public SDK dependencies")
-        expected_exports = {**NPM_EXPORTS, "./images": IMAGE_EXPORT} if meta["sdkVersion"] == "0.3.0" else NPM_EXPORTS
+        expected_exports = {**NPM_EXPORTS, "./images": IMAGE_EXPORT} if meta["sdkVersion"] in IMAGE_RELEASES else NPM_EXPORTS
         require(exports == expected_exports, "unexpected public SDK exports")
     else:
         require(EXPORT_STEMS.keys() <= exports.keys(), "missing required SDK export")
@@ -231,7 +232,7 @@ def positions(meta, published):
             for key in ("sdkVersion", "engineVersion", "wasmBindgenVersion")), "invalid versions")
     require(meta["wasmBindgenVersion"] == "0.2.108", "unsupported binding generator version")
     version = meta["engineVersion"]
-    require(version == "0.1.4" or (schema == 2 and version in ("0.2.0", "0.3.0")), "unsupported SDK release")
+    require(version == "0.1.4" or (schema == 2 and version in ("0.2.0", *IMAGE_RELEASES)), "unsupported SDK release")
     require(meta["sdkVersion"] == version, "SDK and engine versions differ")
     revision = meta["source"]["revision"]
     require(isinstance(revision, str) and re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", revision)
@@ -263,7 +264,7 @@ def positions(meta, published):
         expected[name] = row
     require(len({p.casefold() for p in expected}) == len(entries) and REQUIRED.keys() <= expected.keys(),
             "duplicate or missing SDK member")
-    if version == "0.3.0":
+    if version in IMAGE_RELEASES:
         require(IMAGE_REQUIRED.keys() <= expected.keys(), "missing SDK image member")
         require(expected["dist/images/asset-manifest.json"]["sha256"] == IMAGE_MANIFEST,
                 "altered required image manifest")
@@ -273,7 +274,7 @@ def positions(meta, published):
     require(meta["binary"] == BINARY and meta["textSnapshot"] == sorted(expected.keys() - {BINARY}),
             "invalid text/binary inventory")
     require(sum(row["bytes"] for row in entries) <= MAX_EXPANDED, "expanded inventory too large")
-    notices = {**NOTICE_FILES, **IMAGE_NOTICES} if version == "0.3.0" else NOTICE_FILES
+    notices = {**NOTICE_FILES, **IMAGE_NOTICES} if version in IMAGE_RELEASES else NOTICE_FILES
     for name, digest in notices.items():
         require(name in expected and expected[name]["sha256"] == digest,
                 "missing or altered required notice: " + name)

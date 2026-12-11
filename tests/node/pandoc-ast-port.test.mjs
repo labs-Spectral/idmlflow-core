@@ -27,12 +27,13 @@ async function temporary(t) {
   t.after(() => rm(path, { recursive: true, force: true }))
   return path
 }
-async function book() {
+async function book(withMediaDirectoryFixture = false) {
   // Bundle the existing typed browser fixture for this plain Node test runner.
   const bundle = await build({ configFile: false, logLevel: 'silent', build: { ssr: 'tests/fixtures/projection-book.ts', write: false } })
-  const { bookFiles, limits, mapping } = await import('data:text/javascript;base64,' + Buffer.from(bundle.output[0].code).toString('base64'))
+  const { bookFiles, limits, mapping, mediaDirectoryBooks } = await import('data:text/javascript;base64,' + Buffer.from(bundle.output[0].code).toString('base64'))
   const references = Object.fromEntries(['docx', 'odt'].map(fmt => [fmt, [...execFileSync('python3', ['tests/fixtures/writers/reference.py', fmt])]]))
-  return { inputs: bookFiles(), limits, mapping, references, budget }
+  const mediaCases = withMediaDirectoryFixture ? mediaDirectoryBooks() : undefined
+  return { inputs: mediaCases?.images ?? bookFiles(), limits, mapping, references, budget, mediaCases }
 }
 function facts(bytes, format) {
   const read = script => JSON.parse(execFileSync('python3', [script, format], { input: bytes }))
@@ -247,6 +248,103 @@ test('same_ast_and_resources_as_browser', async () => {
     nodePackageFacts[key] = { ...facts(out.bytes, key.split('-')[0]), input }
   })
   assert.deepEqual(nodePackageFacts, browserFacts)
+})
+
+test('projectDocument publishes a Markdown media directory through the Node writer', async () => {
+  const { projectBook } = await import('./fixtures/project-book.mjs')
+  const { finalMarkdownSidecars } = JSON.parse(await readFile('tests/fixtures/writers/expected.json'))
+  const expected = Object.keys(finalMarkdownSidecars).map(name => 'media/' + name).sort()
+  await projectBook(await book(), wasmPath, ['markdown-media'], (out, _, input) => {
+    assert.deepEqual(Object.keys(out.files).sort(), expected)
+    assert.deepEqual(Object.keys(input.files).sort(), Object.keys(finalMarkdownSidecars).sort())
+    const seen = JSON.parse(execFileSync('python3', ['tests/fixtures/writers/inspect_writer.py', 'markdown'], { input: out.bytes }))
+    assert.deepEqual(seen.imageRefs.sort(), expected)
+    assert.deepEqual(out.receipt.artifact, { sha256: hash(out.bytes), byteLength: out.bytes.length })
+    assert.deepEqual(out.receipt.media[0].locations, [])
+    assert.equal(out.receipt.media[0].filename, null)
+    assert.equal(out.receipt.media[0].location, null)
+    for (const row of out.receipt.media.slice(1)) {
+      assert.equal(row.location, row.filename)
+      assert.deepEqual(row.locations, [row.filename])
+      assert.deepEqual({ sha256: hash(out.files[row.filename]), byteLength: out.files[row.filename].length },
+        finalMarkdownSidecars[row.filename.slice('media/'.length)])
+    }
+  })
+})
+
+test('Node writer rebases PNG, JPEG and reused TIFF sidecars while Office stays embedded', async t => {
+  const { createNodeImageConversionPort } = await api()
+  const { projectBook } = await import('./fixtures/project-book.mjs')
+  const loaded = await book(true)
+  const codec = createNodeImageConversionPort({ loadWasm: () => readFile('assets/images/magick.wasm') })
+  t.after(() => codec.dispose())
+  let conversions = 0
+  const imageConversion = { convert(...args) { conversions++; return codec.convert(...args) } }
+  const required = ['markdown', 'markdown-media', 'docx', 'docx-media', 'odt-reference', 'odt-reference-media']
+  const inspection = (out, name) => JSON.parse(execFileSync('python3', [name, out.format], { input: out.bytes }))
+  const baseline = {}
+  await projectBook({ ...loaded, budget: { ...loaded.budget, maxFiles: 5 }, imageConversion }, wasmPath, required, (out, key, input) => {
+    assert.deepEqual(out.receipt.artifact, { sha256: hash(out.bytes), byteLength: out.bytes.length })
+    if (!key.endsWith('-media')) { baseline[key] = { out, input }; return }
+    const before = baseline[key.slice(0, -'-media'.length)]
+    const rows = out.receipt.media
+    assert.deepEqual(out.receipt.options, before.out.receipt.options)
+    assert.deepEqual(input.files, before.input.files)
+    if (out.format !== 'markdown') {
+      assert.deepEqual(out.files, {})
+      assert.deepEqual(rows, before.out.receipt.media)
+      const read = artifact => inspection(artifact, 'tests/fixtures/writers/inspect-repeated.py')
+      const seen = read(out)
+      assert.deepEqual(seen, read(before.out))
+      assert.deepEqual(seen.drawingSha256.sort(), rows.map(row => row.sha256).sort())
+      assert.deepEqual(inspection(out, 'tests/node/fixtures/package-facts.py'), inspection(before.out, 'tests/node/fixtures/package-facts.py'))
+      return
+    }
+    assert.equal(rows.length, 5)
+    assert.equal(Object.keys(out.files).length, 4)
+    assert.notEqual(input.ast, before.input.ast)
+    const seen = inspection(out, 'tests/fixtures/writers/inspect_writer.py')
+    assert.deepEqual(seen.imageRefs.map(uri => uri.split('/').map(decodeURIComponent).join('/')), rows.map(row => row.filename))
+    assert.deepEqual(seen.imageRefs, rows.map(row => row.filename))
+    for (const [i, row] of rows.entries()) {
+      const original = before.out.receipt.media[i]
+      const filename = 'media/' + original.filename
+      assert.match(filename, /^media\/r-[a-z0-9.]+\.(?:png|jpg)$/)
+      assert.deepEqual(row, { ...original, filename, location: filename, locations: [filename] })
+      assert.deepEqual(out.files[filename], before.out.files[original.filename])
+      assert.equal(hash(out.files[filename]), row.sha256)
+      assert.equal(out.files[filename].length, row.byteLength)
+      if (!row.derivation) assert.equal(row.sha256, hash(Uint8Array.from(loaded.inputs.find(file => file.name === row.path).bytes)))
+    }
+    const photos = rows.filter(row => row.path.endsWith('/photo.png'))
+    assert.equal(photos.length, 2)
+    for (const values of [photos.map(row => row.origin.id), photos.map(row => row.sha256), photos.map(row => row.filename)])
+      assert.equal(new Set(values).size, 2)
+    const jpeg = rows.find(row => row.mediaType === 'image/jpeg')
+    assert.equal(jpeg.path, 'Links/Épreuve %#.jpg')
+    assert.equal(jpeg.originalReference, 'file:///Archive/Links/%C3%89preuve%20%25%23.jpg')
+    const plates = rows.filter(row => row.derivation)
+    assert.equal(plates.length, 2)
+    assert.deepEqual(plates[0].derivation, plates[1].derivation)
+    assert.equal(plates[0].filename, plates[1].filename)
+    assert.notEqual(plates[0].placement, plates[1].placement)
+    assert.equal(plates[0].sha256, '875cdaa72b55b2b509fb287e0e4de3908b9694f7f6d45b1e79b82ae1e25a0c30')
+    assert.equal(plates[0].derivation.sourceSha256, hash(Uint8Array.from(loaded.inputs[1].bytes)))
+  })
+  assert.equal(conversions, required.length)
+  for (const key of ['placeholders', 'empty']) {
+    await projectBook({ ...loaded, inputs: loaded.mediaCases[key] }, wasmPath, ['markdown-media'], out => {
+      assert.deepEqual(out.files, {})
+      assert.deepEqual(inspection(out, 'tests/fixtures/writers/inspect_writer.py').imageRefs, [])
+      assert.equal(out.receipt.media.length, key === 'empty' ? 0 : 5)
+      for (const row of out.receipt.media) {
+        assert.equal(row.disposition, 'placeholder')
+        assert.equal(row.location, null)
+        assert.equal(row.filename, null)
+        assert.deepEqual(row.locations, [])
+      }
+    })
+  }
 })
 
 test('node_worker_runs_the_idml_sdk', async () => {

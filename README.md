@@ -50,21 +50,27 @@ pnpm cli convert --input basic.idml --limits limits.json --mapping mapping.json 
 Install the exact SDK version after it appears on npm.
 
 ```sh
-npm install --save-exact @spectral_labs/idmlflow@0.3.0
+npm install --save-exact @spectral_labs/idmlflow@0.4.0
 ```
 
 To install from an archive, download the published pair from [GitHub Releases](https://github.com/labs-Spectral/idmlflow-core/releases) and obtain the final manifest SHA-256 from an independent release record. Verify the pair with `scripts/verify-sdk.mjs` from an IDMLFlow checkout that supports the selected version.
 
 ```sh
-gh release download idmlflow-v0.3.0 --repo labs-Spectral/idmlflow-core \
-  --pattern idmlflow-sdk-0.3.0.json --pattern idmlflow-sdk-0.3.0.tgz --dir ./idmlflow-release
+gh release download idmlflow-v0.4.0 --repo labs-Spectral/idmlflow-core \
+  --pattern idmlflow-sdk-0.4.0.json --pattern idmlflow-sdk-0.4.0.tgz --dir ./idmlflow-release
 node "$IDMLFLOW_SOURCE/scripts/verify-sdk.mjs" \
-  ./idmlflow-release/idmlflow-sdk-0.3.0.json ./idmlflow-release/idmlflow-sdk-0.3.0.tgz \
+  ./idmlflow-release/idmlflow-sdk-0.4.0.json ./idmlflow-release/idmlflow-sdk-0.4.0.tgz \
   --published --manifest-sha256 "$IDMLFLOW_MANIFEST_SHA256"
-npm install --save-exact ./idmlflow-release/idmlflow-sdk-0.3.0.tgz
+npm install --save-exact ./idmlflow-release/idmlflow-sdk-0.4.0.tgz
 ```
 
 A browser host passes selected files, a mapping profile, finite memory budgets and asset locations. The SDK returns document bytes with a receipt that describes the actual artifact and media dispositions. Check diagnostics and refusals when importing books with unsupported structures or resources.
+
+### Markdown media in 0.4.0
+
+Pass `{ markdownMediaDirectory: 'media' }` to `runtime.convert` or `projectDocument` to place linked Markdown images under `media/`. Save the document under your chosen name and write each entry of `result.files` at its literal relative path. A chapter without linked images produces just the Markdown document. [Browser and per-chapter examples](docs/api.md#markdown-media-directory)
+
+Update the SDK, its bundled Workers and any separately hosted IDML WASM to the same 0.4.0 release. The external assets remain Pandoc 3.9 and `@imagemagick/magick-wasm@0.0.46`.
 
 ### Upgrading to 0.2.0
 
@@ -98,7 +104,7 @@ From a clean, committed checkout, create and verify a local SDK pair:
 
 ```sh
 pnpm package:sdk delivery
-pnpm check:delivery delivery/idmlflow-sdk-0.3.0.json delivery/idmlflow-sdk-0.3.0.tgz
+pnpm check:delivery delivery/idmlflow-sdk-0.4.0.json delivery/idmlflow-sdk-0.4.0.tgz
 ```
 
 Choose an output directory on a filesystem that supports hard links. The producer uses hard links to install completed files without overwriting existing ones. After verification, you can copy the ordinary manifest and tarball to another filesystem.

@@ -11,7 +11,7 @@ const json = path => JSON.parse(readFileSync(path))
 
 test('SDK and all first-party engine crates have the same release identity', () => {
   const version = json('package.json').version
-  assert.equal(version, '0.3.0')
+  assert.equal(version, '0.4.0')
   for (const name of ['cli', 'core', 'wasm']) {
     assert.equal(readFileSync('rust/crates/' + name + '/Cargo.toml', 'utf8').match(/^version = "(.*?)"/m)[1], version)
   }
@@ -88,7 +88,7 @@ test('delivery check binds package identity and each WASM member to the source',
   const assets = json('src/wasm/asset-manifest.json')
   const input = { path: 'README.md', sha256: hash('readme') }
   const copy = {
-    name: '@spectral_labs/idmlflow', version: '0.3.0', type: 'module', license: 'AGPL-3.0-only',
+    name: '@spectral_labs/idmlflow', version: '0.4.0', type: 'module', license: 'AGPL-3.0-only',
     engines: { node: '>=22' }, exports: pkg.exports, dependencies: pkg.dependencies,
     repository: { type: 'git', url: 'git+https://github.com/labs-Spectral/idmlflow-core.git' },
     publishConfig: { access: 'public', registry: 'https://registry.npmjs.org/' },

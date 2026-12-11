@@ -388,6 +388,110 @@ test('unsupported_media_keeps_caption', async () => {
     expect(Object.values(out.files)).toHaveLength(2)
   } finally { await b.close() }
 })
+
+test('captures an inherited Markdown media directory accessor before native preparation', async () => {
+  const b = await book(), port = observer()
+  let reads = 0
+  let directory: 'media' | undefined = 'media'
+  const options = Object.assign(Object.create({ get markdownMediaDirectory() { reads++; return directory } }), { budget })
+  try {
+    const pending = sdk.projectDocument(b.client, b.mapped, { format: 'markdown' }, port, b.host, options)
+    directory = undefined
+    const out = await pending
+    expect(reads).toBe(1)
+    const basenames = Object.keys(vi.mocked(port.exportAst).mock.calls[0][2].files!)
+    expect(basenames).toHaveLength(2)
+    expect(basenames.every(name => /^r-[0-9a-f]+\.png$/.test(name))).toBe(true)
+    expect(Object.keys(out.files)).toEqual(basenames.map(name => 'media/' + name))
+  } finally { await b.close() }
+})
+
+test('rejects invalid Markdown media directory values before native work, including for Office', async () => {
+  const preparePandoc = vi.fn(async () => { throw Error('unexpected native preparation') })
+  const client = { preparePandoc } as unknown as sdk.IdmlClient
+  for (const value of [null, '', 'Media', 'media/', '../media', [], {}, 0, true]) {
+    for (const format of ['markdown', 'docx', 'odt'] as const) {
+      const options = { budget, markdownMediaDirectory: value }
+      await expect(sdk.projectDocument(client, {} as never, { format }, observer(), { read: vi.fn() },
+        options as unknown as sdk.ProjectionOptions)).rejects.toMatchObject({ diagnostic: { code: 'invalid_contract' } })
+    }
+  }
+  expect(preparePandoc).not.toHaveBeenCalled()
+})
+
+test('linked media paths fit the exact Markdown output budget and reuse the existing file slots', async () => {
+  const b = await book()
+  const project = (options: sdk.ProjectionOptions) =>
+    sdk.projectDocument(b.client, b.mapped, { format: 'markdown' }, observer(), b.host, options)
+  function outputBytes({ bytes, files, receipt, diagnostics }: sdk.ProjectedArtifact) {
+    const copy = structuredClone(receipt)
+    const fileBytes = Object.values(files).reduce((total, bytes) => total + bytes.length, bytes.length)
+    let exact = fileBytes
+    let measured: number
+    do {
+      copy.options.budget.maxOutputBytes = exact
+      measured = fileBytes + new TextEncoder().encode(JSON.stringify({ receipt: copy, diagnostics })).length
+      if (measured === exact) return exact
+      exact = measured
+    } while (true)
+  }
+  const accounting = sdk.createRuntimeBudget(8_000_000)
+  const twoFiles = { ...budget, maxFiles: 2 }
+  try {
+    const baseline = await project({ budget: twoFiles, accounting })
+    const defaultPeak = accounting.peakBytes
+    const atDefaultPeak = sdk.createRuntimeBudget(defaultPeak)
+    const again = await project({ budget: twoFiles, accounting: atDefaultPeak, markdownMediaDirectory: undefined })
+    expect(again.files).toEqual(baseline.files)
+    expect(again.receipt.media).toEqual(baseline.receipt.media)
+    expect(atDefaultPeak.peakBytes).toBe(defaultPeak)
+    expect(atDefaultPeak.ownedBytes).toBe(0)
+    const options = { budget: twoFiles, accounting, markdownMediaDirectory: 'media' as const }
+    const optedIn = await project(options)
+    expect(Object.keys(optedIn.files)).toHaveLength(2)
+    expect(accounting.peakBytes).toBeGreaterThan(defaultPeak)
+    const maxOutputBytes = outputBytes(optedIn)
+    expect(maxOutputBytes).toBeGreaterThan(outputBytes(baseline))
+    await expect(project({ ...options, budget: { ...twoFiles, maxOutputBytes } })).resolves.toMatchObject({ files: optedIn.files })
+    for (const tight of [{ ...twoFiles, maxOutputBytes: maxOutputBytes - 1 }, { ...twoFiles, maxFiles: 1 }]) {
+      await expect(project({ ...options, budget: tight })).rejects.toMatchObject({ diagnostic: { code: 'limit_exceeded' } })
+      expect(accounting.ownedBytes).toBe(0)
+      expect(b.source.ownedBytes).toBe(0)
+    }
+  } finally { await b.close() }
+})
+
+test('cancelled Markdown media reads and writes release ownership before retry', async () => {
+  const b = await book()
+  const accounting = sdk.createRuntimeBudget(8_000_000)
+  const options = { budget, accounting, markdownMediaDirectory: 'media' as const }
+  const project = (port: PandocAstPort, host: sdk.ResourceHost, signal?: AbortSignal) =>
+    sdk.projectDocument(b.client, b.mapped, { format: 'markdown' }, port, host, { ...options, signal })
+  try {
+    for (const cancel of ['read', 'write']) {
+      const stop = new AbortController(), port = observer()
+      const host: sdk.ResourceHost = { async read(...args) {
+        const supply = await b.host.read(...args)
+        if (cancel === 'read') stop.abort()
+        return supply
+      } }
+      const exportAst = port.exportAst
+      port.exportAst = async (...args) => {
+        const result = await exportAst(...args)
+        stop.abort()
+        return result
+      }
+      await expect(project(port, host, stop.signal)).rejects.toMatchObject({ name: 'AbortError' })
+      expect(exportAst).toHaveBeenCalledTimes(cancel === 'read' ? 0 : 1)
+      expect(accounting.ownedBytes).toBe(0)
+      expect(b.source.ownedBytes).toBe(0)
+      const retry = await project(observer(), b.host)
+      expect(Object.keys(retry.files)).toHaveLength(2)
+      expect(Object.keys(retry.files).every(name => name.startsWith('media/r-'))).toBe(true)
+      expect(accounting.ownedBytes).toBe(0)
+    }
+  } finally { await b.close() }
+})
 test('checks cancellation after the writer and keeps the caller’s mapping reusable', async () => {
   const b = await book(), port = observer(), stop = new AbortController()
   try {

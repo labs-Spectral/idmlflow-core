@@ -1,8 +1,8 @@
 {
-  "asset": "64cca3c04d52653657b23f80c98d385ca30cbb578320938f19ae5520b728d5ab",
+  "asset": "cf4cad100923b6aba57ee18f6f9f87a5588f621fe619adac52a702930ccec128",
   "browser": {
     "schemaVersion": 1,
-    "evidence": "sha256:ab3eba082dba72db6820e7d4aeee4621089853ebea10a94c235ab7e9ff2d5c85",
+    "evidence": "sha256:127f3745b324cecd484d0e1b22df2b5a31261cd07406a4ecf910b7e27cd435e4",
     "idmlHeapBytes": 738197504,
     "pandocHeapBytes": 872415232,
     "maxSharedBytes": 3623878656,
@@ -35,9 +35,9 @@
   "images": {
     "schemaVersion": 1,
     "scope": "Synthetic 3 \u00d7 2 RGB TIFF through the local browser runtime. Shared ownership is a logical reservation. Codec heap samples are WASM linear memory.",
-    "evidence": "sha256:e2bece216749af0604d7de527eea737f25d18203328d14c730f1a258b18c1e3f",
+    "evidence": "sha256:d9dd7d0438ee40aac7f6f6d868af1db2d9894a7d76b10d8e3bba4f3fa0506b6a",
     "recipe": "tiff-to-png-v1",
-    "engineSha256": "64cca3c04d52653657b23f80c98d385ca30cbb578320938f19ae5520b728d5ab",
+    "engineSha256": "cf4cad100923b6aba57ee18f6f9f87a5588f621fe619adac52a702930ccec128",
     "pandocSha256": "28b8957656c10114bc34e63978503b06be7404c92129fef9299782fd1829eef8",
     "imageMagickWasmSha256": "9d4d47d8cce4317c8dd2c05a57d896d71d99af454ac5d2ab51b43058cee417ae",
     "imageWorkerSha256": "71cd02de45f11f6ea80f81f34f654a7f163d7cce0e8a5a6b1e874976423119fd",
