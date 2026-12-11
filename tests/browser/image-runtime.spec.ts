@@ -111,6 +111,13 @@ test('local image runtime verifies derived writer media, lazy ownership and canc
       }
       warm = runtime.ownedBytes
     } catch (e) { throw new Error(phase + ': ' + ((e as Error).message ?? JSON.stringify(e))) } finally { await runtime.dispose() }
+    const flatRuntime = create()
+    let flatPeak
+    try {
+      const flat = await flatRuntime.convert(files, mapping, { format: 'markdown' })
+      if (Object.keys(flat.files).some(path => path.includes('/'))) throw Error('Expected flat Markdown sidecars')
+      flatPeak = flatRuntime.peakBytes
+    } finally { await flatRuntime.dispose() }
     const peakRuntime = create()
     let peak
     try { await peakRuntime.convert(files, mapping, { format: 'markdown' }, mediaDirectory); peak = peakRuntime.peakBytes }
@@ -135,7 +142,7 @@ test('local image runtime verifies derived writer media, lazy ownership and canc
     await loader
     await closing.dispose()
     const disposed = await cancelled
-    return { idleLoads, loads, base, failedOwned, warm, peak, exactHash, exactFinal: exact.ownedBytes,
+    return { idleLoads, loads, base, failedOwned, warm, flatPeak, peak, exactHash, exactFinal: exact.ownedBytes,
       disposed, disposedFinal: closing.ownedBytes, final: runtime.ownedBytes, peakFinal: peakRuntime.ownedBytes,
       shortFinal: short.ownedBytes, abortError, rejected, reused, heaps, lifecycle, readback }
   }, { inputs, small, budget, limits, mapping, profile: profiles.browser, reference })

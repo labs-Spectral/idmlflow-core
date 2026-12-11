@@ -60,6 +60,8 @@ export async function runInstalledBrowser(root) {
     assert.match(workers[2], /images\.worker/)
     assert.equal(image.imageLoads, 1)
     assert.equal(image.ownedAfterDispose, 0)
+    const chapter = await page.evaluate(() => window.projectChapter())
+    assert.equal(workers.length, 5)
     let timer
     try {
       await Promise.race([
@@ -71,6 +73,7 @@ export async function runInstalledBrowser(root) {
     assert.deepEqual(external, [])
     return {
       output,
+      chapter,
       image,
       workers,
       retired,

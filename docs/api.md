@@ -1,6 +1,6 @@
 # Using IDMLFlow
 
-Install the exact npm version with `npm install --save-exact @spectral_labs/idmlflow@0.3.0` once it is public. A verified tarball is also supported. See the [package installation instructions](../README.md#use-the-package).
+Install the exact npm version with `npm install --save-exact @spectral_labs/idmlflow@0.4.0` once it is public. A verified tarball is also supported. See the [package installation instructions](../README.md#use-the-package).
 
 ## Low-level IDML WASM
 
@@ -87,6 +87,57 @@ The native engine binds each supplied derivative to its live preparation. It val
 Pass a semantic mapping from source paragraph or character styles to editorial roles. Supply `referenceDoc: {filename, bytes}` for a reference DOCX or ODT. The returned `bytes`, `files` and `receipt` describe the main output, sidecars and observed media handling. Markdown links sidecars. DOCX and ODT can embed supported media. Callers should inspect each media disposition before reporting a complete export. Named styles for ODT must exist in the supplied reference.
 
 DOCX places the native footnote marker in the first authored paragraph, including paragraphs wrapped by a role or identifier. The writer keeps later paragraphs and source tabs. Note paragraphs use Word’s Footnote Text unless their role matches a paragraph style in the supplied reference. That style retains its ID, formatting and links to other styles. Body paragraphs can use the same role independently. A note starting with an empty paragraph or structural block produces a writer diagnostic.
+
+### Markdown media directory
+
+Pass `markdownMediaDirectory: 'media'` for Markdown links such as `media/r-….png`. The default puts sidecars beside the Markdown file. Both layouts use the same generated basenames. The main document name and outer directory belong to the caller. Write the returned Markdown bytes and use each `result.files` key literally as a relative path. The receipt records these paths in `media[].filename`, `location` and `locations`. Placeholders have no file. DOCX and ODT keep their embedded media. The native CLI continues to write flat Markdown sidecars.
+
+This browser example takes a configured runtime, selected assembly files, a mapping and a caller-selected directory handle. Use a fresh output directory for each document. The helper creates subdirectories only when a returned file needs them and returns the receipt to the application.
+
+```js
+async function writeMarkdown(directory, documentName, result) {
+  async function write(parent, name, bytes) {
+    const file = await parent.getFileHandle(name, { create: true })
+    const stream = await file.createWritable()
+    await stream.write(bytes)
+    await stream.close()
+  }
+  await write(directory, documentName, result.bytes)
+  for (const [path, bytes] of Object.entries(result.files)) {
+    const parts = path.split('/')
+    const name = parts.pop()
+    let parent = directory
+    for (const part of parts) parent = await parent.getDirectoryHandle(part, { create: true })
+    await write(parent, name, bytes)
+  }
+  return result.receipt
+}
+
+export async function exportMarkdown(runtime, files, mapping, directory) {
+  const result = await runtime.convert(files, mapping, { format: 'markdown' }, {
+    markdownMediaDirectory: 'media',
+  })
+  return writeMarkdown(directory, 'Document.md', result)
+}
+```
+
+For a book, reuse your client and Pandoc port. Pass each chapter's mapped handle, resource host, output directory and document name. With the same `writeMarkdown` helper, each call writes just that chapter's files and returns its own receipt.
+
+```js
+import { projectDocument } from '@spectral_labs/idmlflow'
+
+export async function exportChapters(client, port, budget, chapters) {
+  const receipts = []
+  for (const { mapped, resourceHost, directory, documentName } of chapters) {
+    const result = await projectDocument(client, mapped, { format: 'markdown' },
+      port, resourceHost, { budget, markdownMediaDirectory: 'media' })
+    receipts.push(await writeMarkdown(directory, documentName, result))
+  }
+  return receipts
+}
+```
+
+Keep the 0.4.0 SDK, Workers and IDML WASM together when upgrading a full install, hydrated text snapshot or custom WASM URL. Pandoc 3.9 and the optional ImageMagick 0.0.46 WASM package retain their existing pins.
 
 ### Word style names
 

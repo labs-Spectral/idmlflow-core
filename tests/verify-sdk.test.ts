@@ -26,6 +26,8 @@ beforeAll(async () => {
 }, 60_000)
 afterAll(() => rmSync(notices, { recursive: true, force: true }))
 
+const imageVersions = ['0.3.0', '0.4.0']
+
 function fixture({
   brokenExport = false, license = 'AGPL-3.0-only', schema = 1, changes = {},
   exportChanges = {}, extraPath = '', version = '0.1.4', omit = '', alter = '',
@@ -41,7 +43,7 @@ function fixture({
     './worker': 'worker/runtime',
     './pandoc': 'pandoc/port',
     './node': 'node/index',
-    ...(version === '0.3.0' ? { './images': 'images/index' } : {}),
+    ...(imageVersions.includes(version) ? { './images': 'images/index' } : {}),
   }
   const exports = Object.fromEntries(
     Object.entries(entries).map(([name, entry]) => [
@@ -100,7 +102,7 @@ function fixture({
   }
   cpSync(join(notices, 'collected'), join(pkg, 'notices'), { recursive: true })
   cpSync('src/pandoc/upstream', join(pkg, 'dist/pandoc/upstream'), { recursive: true })
-  if (version === '0.3.0') {
+  if (imageVersions.includes(version)) {
     cpSync('src/images/upstream', join(pkg, 'dist/images/upstream'), { recursive: true })
     cpSync('src/images/asset-manifest.json', join(pkg, 'dist/images/asset-manifest.json'))
     for (const folder of ['images', 'node'])
@@ -137,7 +139,7 @@ with tarfile.open(sys.argv[1]) as source, tarfile.open(sys.argv[2], 'w:gz', form
     engineVersion: version,
     wasmBindgenVersion: '0.2.108',
     source: {
-      revision: 'a'.repeat(version === '0.3.0' ? 64 : 40),
+      revision: 'a'.repeat(imageVersions.includes(version) ? 64 : 40),
       inputs: [{ path: 'src/index.ts', sha256: sha('source') }],
       sha256: sha(JSON.stringify([{ path: 'src/index.ts', sha256: sha('source') }])),
     },
@@ -242,8 +244,8 @@ const imageMembers = [
   'dist/images/upstream/LICENSE', 'dist/images/upstream/NOTICE', 'dist/images/upstream/README.md',
 ]
 
-test('schema-2 0.3.0 retains the image members in both deliveries and only the engine in binary hydration', () => {
-  const f = fixture({ schema: 2, version: '0.3.0' })
+test.each(imageVersions)('schema-2 %s retains the image members in both deliveries and only the engine in binary hydration', version => {
+  const f = fixture({ schema: 2, version })
   try {
     for (const [flag, directory] of [['--full', 'full'], ['--snapshot', 'snapshot']]) {
       const output = join(f.root, directory)
@@ -265,34 +267,36 @@ test('schema-2 0.3.0 retains the image members in both deliveries and only the e
   } finally { rmSync(f.root, { recursive: true, force: true }) }
 })
 
-test.each(imageMembers)('0.3.0 rejects a missing or corrupted image member %s', path => {
-  const f = fixture({ schema: 2, version: '0.3.0', omit: path })
-  try { expect(() => cli(f.args)).toThrow(/missing|altered required/) }
-  finally { rmSync(f.root, { recursive: true, force: true }) }
-  if (!path.endsWith('.worker.js')) {
-    const changed = fixture({ schema: 2, version: '0.3.0', alter: path })
-    try { expect(() => cli(changed.args)).toThrow(/altered required/) }
-    finally { rmSync(changed.root, { recursive: true, force: true }) }
-  } else {
-    const changed = fixture({ schema: 2, version: '0.3.0' })
-    try {
-      writeFileSync(join(changed.pkg, path), 'corrupted worker')
-      expect(() => cli([...changed.args, '--cache', changed.pkg])).toThrow(/corrupt cache/i)
-    } finally { rmSync(changed.root, { recursive: true, force: true }) }
-  }
+describe.each(imageVersions)('%s image archive contract', version => {
+  test.each(imageMembers)('rejects a missing or corrupted image member %s', path => {
+    const f = fixture({ schema: 2, version, omit: path })
+    try { expect(() => cli(f.args)).toThrow(/missing|altered required/) }
+    finally { rmSync(f.root, { recursive: true, force: true }) }
+    if (!path.endsWith('.worker.js')) {
+      const changed = fixture({ schema: 2, version, alter: path })
+      try { expect(() => cli(changed.args)).toThrow(/altered required/) }
+      finally { rmSync(changed.root, { recursive: true, force: true }) }
+    } else {
+      const changed = fixture({ schema: 2, version })
+      try {
+        writeFileSync(join(changed.pkg, path), 'corrupted worker')
+        expect(() => cli([...changed.args, '--cache', changed.pkg])).toThrow(/corrupt cache/i)
+      } finally { rmSync(changed.root, { recursive: true, force: true }) }
+    }
+  })
+
+  test.each([
+    { exportChanges: { './images': { types: './dist/node/index.d.ts', import: './dist/node/index.js' } } },
+    { changes: { dependencies: { '@imagemagick/magick-wasm': '0.0.46' } } },
+    { changes: { devDependencies: { '@imagemagick/magick-wasm': '0.0.46' } } },
+  ])('rejects an altered image export or dependency inventory %#', change => {
+    const f = fixture({ schema: 2, version, ...change })
+    try { expect(() => cli(f.args)).toThrow(/public SDK (exports|dependencies|package fields)/) }
+    finally { rmSync(f.root, { recursive: true, force: true }) }
+  })
 })
 
-test.each([
-  { exportChanges: { './images': { types: './dist/node/index.d.ts', import: './dist/node/index.js' } } },
-  { changes: { dependencies: { '@imagemagick/magick-wasm': '0.0.46' } } },
-  { changes: { devDependencies: { '@imagemagick/magick-wasm': '0.0.46' } } },
-])('0.3.0 rejects an altered image export or dependency inventory %#', change => {
-  const f = fixture({ schema: 2, version: '0.3.0', ...change })
-  try { expect(() => cli(f.args)).toThrow(/public SDK (exports|dependencies|package fields)/) }
-  finally { rmSync(f.root, { recursive: true, force: true }) }
-})
-
-test.each([[1, '0.2.0'], [1, '0.3.0'], [2, '0.2.1']] as const)(
+test.each([[1, '0.2.0'], [1, '0.3.0'], [1, '0.4.0'], [2, '0.4.1'], [2, '0.2.1']] as const)(
   'rejects unsupported schema %i release %s', (schema, version) => {
     const f = fixture({ schema, version })
     try { expect(() => cli(f.args)).toThrow(/unsupported SDK release/) }
@@ -386,7 +390,7 @@ test.each([1, 2])('schema %i admits the publication workflow as a source input o
   } finally { rmSync(f.root, { recursive: true, force: true }) }
 })
 
-test.each([[1, '0.1.4'], [2, '0.1.4'], [2, '0.2.0'], [2, '0.3.0']] as const)(
+test.each([[1, '0.1.4'], [2, '0.1.4'], [2, '0.2.0'], [2, '0.3.0'], [2, '0.4.0']] as const)(
   'schema %i acquires pinned release %s and rechecks the shared cache', async (schema, version) => {
   const script = '../scripts/verify-sdk.mjs'
   const { acquireSdk } = await import(new URL(script, import.meta.url).href)

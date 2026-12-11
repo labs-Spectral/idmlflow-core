@@ -131,6 +131,12 @@ projectDocument(program[0], program[1], { format: 'docx' }, program[3], program[
   ...program[5], wordStyleNames: names,
 })
 runtime.convert(selection[0], selection[1], { format: 'docx' }, { wordStyleNames: names })
+projectDocument(program[0], program[1], { format: 'markdown' }, program[3], program[4], {
+  ...program[5], markdownMediaDirectory: 'media',
+})
+runtime.convert(selection[0], selection[1], { format: 'markdown' }, { markdownMediaDirectory: 'media' })
+// @ts-expect-error Only the fixed media directory is supported.
+runtime.convert(selection[0], selection[1], { format: 'markdown' }, { markdownMediaDirectory: 'assets' })
 
 export async function openRawEngine(): Promise<RawEngine> {
   const bytes = new Uint8Array(await readFile(defaultIdmlWasmUrl))
@@ -176,22 +182,53 @@ export async function openRawEngine(): Promise<RawEngine> {
         mode === 'full'
           ? 'import {defaultIdmlWasmUrl as wasm} from "@spectral_labs/idmlflow/wasm-url"'
           : 'const wasm=new URL("/' + versioned + '/idmlflow_bg.wasm",location.href)'
-      const src = `import {createQualifiedBrowserRuntime,runtimeProfiles} from "@spectral_labs/idmlflow"
+      const src = `import {collectAssembly,createIdmlClient,createPandocAstPort,createQualifiedBrowserRuntime,projectDocument,runtimeProfiles,type ProjectedArtifact} from "@spectral_labs/idmlflow"
 import type {Limits,MappingProfile} from "@spectral_labs/idmlflow/contracts"
 ${wasmUrl}
 const limits: Limits=runtimeProfiles.cli.engine, mapping: MappingProfile=${JSON.stringify(mapping)}
 const bytes=async (url:string,signal?:AbortSignal)=>new Uint8Array(await (await fetch(url,{signal})).arrayBuffer())
 let imageLoads=0
+const budget = runtimeProfiles.cli.pandoc
+const loadPandocWasm = (signal?: AbortSignal) => bytes('/external/pandoc.wasm', signal)
+function markdownProof(out: ProjectedArtifact) {
+  return {
+    artifact: Array.from(out.bytes),
+    receipt: out.receipt,
+    files: Object.fromEntries(Object.entries(out.files).map(([path, bytes]) => [path, Array.from(bytes)])),
+  }
+}
+async function projectChapter() {
+  const assembly = await collectAssembly([{ relativePath: 'Book.idml', file: new Blob([await bytes('/Book.idml')]) }], { limits })
+  const client = createIdmlClient({ limits, wasmAssetUrl: wasm })
+  const port = createPandocAstPort({ budget, loadPandocWasm })
+  try {
+    const chapter = assembly.documents[0]
+    const input = await chapter.openInput()
+    const doc = (await client.open(input).finally(input.release)).value
+    const editorial = (await client.buildEditorial(doc, {})).value
+    const mapped = (await client.applyMapping(editorial, mapping)).value
+    const result = await projectDocument(client, mapped, { format: 'markdown' }, port, chapter.resourceHost, {
+      budget, markdownMediaDirectory: 'media',
+    })
+    return markdownProof(result)
+  } finally {
+    assembly.dispose()
+    await port.dispose()
+    await client.dispose()
+  }
+}
 const runtime=createQualifiedBrowserRuntime({limits,profile:runtimeProfiles.browser,budget:runtimeProfiles.cli.pandoc,
-   wasmAssetUrl:wasm,loadPandocWasm:signal=>bytes('/external/pandoc.wasm',signal),
+   wasmAssetUrl:wasm,loadPandocWasm,
    loadImageMagickWasm:signal=>{imageLoads++;return bytes('/external/magick.wasm',signal)}})
 async function proof(){
  try{
    const book=await bytes('/Book.idml'),ref=await bytes('/house.docx')
-   const out=await runtime.convert([{relativePath:'Book.idml',file:new Blob([book])}],mapping,{format:'docx'},
-     {referenceDoc:{filename:'house.docx',bytes:ref}})
-   if(out.receipt.media.some(m=>m.disposition!=='embedded'))throw Error('Lost embedded media')
-   return {bytes:out.receipt.artifact.byteLength,engineVersion:out.receipt.runtime.engine.engineVersion,
+   const files=[{relativePath:'Book.idml',file:new Blob([book])}]
+   const markdown=markdownProof(await runtime.convert(files,mapping,{format:'markdown'},{markdownMediaDirectory:'media'}))
+   const out=await runtime.convert(files,mapping,{format:'docx'},
+     {referenceDoc:{filename:'house.docx',bytes:ref},markdownMediaDirectory:'media'})
+   if(Object.keys(out.files).length||out.receipt.media.some(m=>m.disposition!=='embedded'))throw Error('Lost embedded media')
+   return {markdown,bytes:out.receipt.artifact.byteLength,engineVersion:out.receipt.runtime.engine.engineVersion,
      media:out.receipt.media.length,sha256:out.receipt.artifact.sha256,artifact:Array.from(out.bytes),imageLoads}
  }catch(error){await runtime.dispose();throw error}
 }
@@ -204,7 +241,7 @@ async function convertTiff(){
  }finally{await runtime.dispose()}
  return {receipt:out.receipt,artifact:Array.from(out.bytes),imageLoads,ownedAfterDispose:runtime.ownedBytes}
 }
-Object.assign(window,{proof:proof(),convertTiff})`
+Object.assign(window,{proof:proof(),convertTiff,projectChapter})`
       writeFileSync(join(cwd, 'main.ts'), src)
       writeFileSync(
         join(cwd, 'index.html'),
@@ -227,6 +264,28 @@ Object.assign(window,{proof:proof(),convertTiff})`
       ])
       run('pnpm', ['exec', 'vite', 'build', '--target', 'esnext'])
       const browser = await runInstalledBrowser(cwd)
+      assert.deepEqual(browser.chapter, browser.output.markdown)
+      const { artifact, files, receipt: markdownReceipt } = browser.chapter
+      const doc = Buffer.from(artifact)
+      assert.deepEqual(markdownReceipt.artifact, { byteLength: doc.length, sha256: sha(doc) })
+      assert.equal(markdownReceipt.runtime.engine.engineVersion, delivery.engineVersion)
+      const readback = execFileSync('python3', [join(root, 'tests/fixtures/writers/inspect_writer.py'), 'markdown'], { input: doc })
+      const targets = JSON.parse(readback).imageRefs.map(uri => uri.split('/').map(decodeURIComponent).join('/'))
+      assert.equal(targets.length, 2)
+      assert.deepEqual(targets, markdownReceipt.media.map(m => m.location))
+      assert.deepEqual(Object.keys(files).sort(), [...new Set(targets)].sort())
+      for (const media of markdownReceipt.media) {
+        assert.match(media.filename, /^media\/[^/]+\.png$/)
+        assert.equal(media.disposition, 'linked')
+        assert.equal(media.location, media.filename)
+        assert.deepEqual(media.locations, [media.filename])
+        const sidecar = Buffer.from(files[media.filename])
+        assert.equal(sidecar.length, media.byteLength)
+        assert.equal(sha(sidecar), media.sha256)
+      }
+      browser.markdown = { targets, artifact: markdownReceipt.artifact, media: markdownReceipt.media }
+      delete browser.output.markdown
+      delete browser.chapter
       const observed = Buffer.from(browser.output.artifact)
       delete browser.output.artifact
       assert.equal(sha(observed), browser.output.sha256)
@@ -280,6 +339,7 @@ Object.assign(window,{proof:proof(),convertTiff})`
       }])
       if (mode === 'snapshot') {
         const full = JSON.parse(readFileSync(join(reportDir, 'full.json'))).browser
+        assert.deepEqual(browser.markdown, full.markdown)
         assert.deepEqual(browser.readback, full.readback)
         assert.deepEqual(browser.package, full.package)
         assert.deepEqual(browser.image.readback, full.image.readback)
