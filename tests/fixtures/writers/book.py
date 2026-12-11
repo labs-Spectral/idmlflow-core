@@ -33,15 +33,19 @@ story += para("body", f'<CharacterStyleRange><Content>Foot call</Content><Footno
 story += para("body", '<CharacterStyleRange><Content>Ratio </Content><MathToolsML><math xmlns="http://www.w3.org/1998/Math/MathML"><mfrac><mi>x</mi><mn>2</mn></mfrac></math></MathToolsML></CharacterStyleRange>')
 cells = ''.join(f'<Cell Name="{col}:{row}" ColumnSpan="{span}">{para("body",run(value))}</Cell>' for col,row,span,value in [(0,0,2,"Merged head"), (0,1,1,"East"), (1,1,1,"West")])
 story += para("body",f'<CharacterStyleRange><Table Self="grid" ColumnCount="2" HeaderRowCount="1" BodyRowCount="1" FooterRowCount="0">{cells}</Table></CharacterStyleRange>')
-story += figure(0, "Links/plate.tif", "Archival plate caption")
-story += figure(1, "Links/east/photo.png", "Eastern plate")
-story += figure(2, "Links/west/photo.png", "Western plate")
+if "no-images" not in sys.argv:
+    story += figure(0, "Links/plate.tif", "Archival plate caption")
+    story += figure(1, "Links/east/photo.png", "Eastern plate")
+    story += figure(2, "Links/west/photo.png", "Western plate")
 story += para("chapter", run("Return Passage"), 'id="return-passage"')
 story += para("body", run("Harbour lights mark the return."))
 if "endnote" in sys.argv:
     story += para("body", '<CharacterStyleRange><Content>End call</Content><Endnote Self="call" EndnoteTextRange="endbody"/></CharacterStyleRange>')
     story += f'<EndnoteRange Self="endbody" SourceEndnote="call">{para("body",run("Endnote on tides"))}</EndnoteRange>'
 parts = []
+if "media-directory" in sys.argv:
+    story += figure(3, "Links/plate.tif", "Repeated archival plate")
+    story += figure(4, "file:///Archive/Links/%C3%89preuve%20%25%23.jpg", "Reference photo")
 if "tiff" in sys.argv:
     from base64 import b64encode
     from hashlib import sha256

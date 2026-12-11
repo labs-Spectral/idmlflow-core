@@ -141,6 +141,33 @@ export async function projectionFiles(resources: Output.ProjectionResource[], ho
   return { files, paths, media }
 }
 
+// The writer's private files stay flat. Only the owned AST targets and the
+// published sidecar destinations use this path. Both URI segments are already safe.
+export function rebaseMarkdownSidecars(directory: 'media', files: Record<string, Uint8Array<ArrayBuffer>>,
+  paths: Map<string, string>, media: ProjectedMedia[], publication?: RuntimeLease, accounting?: RuntimeAccounting) {
+  const sidecars = Object.entries(files)
+  if (!sidecars.length) return sidecars
+  const index = accounting?.reserve({ 'Markdown destination index': 128 })
+  try {
+    const destinations = new Map<string, string>()
+    for (const sidecar of sidecars) {
+      const basename = sidecar[0]
+      index?.grow('Markdown destination index entry', 128)
+      publication?.grow('Markdown sidecar path and file entry', 128 + 2 * (directory.length + 1 + basename.length))
+      const destination = directory + '/' + basename
+      destinations.set(basename, destination)
+      sidecar[0] = destination
+    }
+    for (const [path, basename] of paths) paths.set(path, destinations.get(basename)!)
+    for (const item of media) {
+      if (item.filename === null) continue
+      const destination = destinations.get(item.filename)!
+      item.filename = item.location = item.locations[0] = destination
+    }
+    return sidecars
+  } finally { index?.release() }
+}
+
 type Node = { t: string; c: unknown[] }
 type Attr = [string, string[], [string, string][]]
 type Citation = { citationPrefix: unknown[]; citationSuffix: unknown[]; citationMode: { t: string } }

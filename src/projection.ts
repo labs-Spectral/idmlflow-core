@@ -10,7 +10,7 @@ import { snapshotPandocAst, validateOwnedPandocAst } from './pandoc/validate.js'
 import { writerMimeTypes } from './pandoc/types.js'
 import type { RuntimeAccounting, RuntimeLease } from './runtime-accounting.js'
 import { fixedByteView } from './wasm/bytes.js'
-import { prepareWriterDocument, projectionFiles, sha256, verifyPackage, verifyReference } from './projection-files.js'
+import { prepareWriterDocument, projectionFiles, rebaseMarkdownSidecars, sha256, verifyPackage, verifyReference } from './projection-files.js'
 import { prepareDocxNotes, finalizeDocxNotes } from './docx/notes.js'
 import { finalizeWordStyles, WordStylePlan, type DocxReference } from './docx/styles.js'
 import { captureWordStyleNames, type WordStyleName, type WordStyleReceipt } from './docx/style-names.js'
@@ -33,6 +33,8 @@ export interface ProjectionOptions {
   /** The caller owns this adapter and its disposal. */
   imageConversion?: ImageConversionPort
   wordStyleNames?: readonly WordStyleName[]
+  /** Publish linked Markdown media under `media/` using the usual generated basenames. */
+  markdownMediaDirectory?: 'media'
   budget: PandocAstBudget
   accounting?: RuntimeAccounting
   /** Internal handoff across the composed runtime’s final native release. */
@@ -61,6 +63,12 @@ export interface ProjectedArtifact {
   diagnostics: Output.Diagnostic[]
   /** Verified sidecars to persist alongside Markdown. Binary writers embed their media. */
   files: Readonly<Record<string, Uint8Array<ArrayBuffer>>>
+}
+
+export function captureMarkdownMediaDirectory(value: unknown): ProjectionOptions['markdownMediaDirectory'] {
+  if (value !== undefined && value !== 'media')
+    throw failure('invalid_contract', 'pandoc.resources', 'Expected markdownMediaDirectory to be "media" or undefined')
+  return value
 }
 
 export async function qualifyMath(preparation: Pick<Output.ProjectionPreparation, 'id' | 'generation' | 'modelHash' | 'profileHash' | 'mathRequests'>,
@@ -154,6 +162,7 @@ export async function projectWithCapturedStyles(client: IdmlClient, mapped: Mapp
 // Both hosts finish native preparation before exporting this qualified projection.
 export async function writeProjection(target: ProjectionTarget, port: PandocAstPort, resources: ResourceHost, options: ProjectionOptions,
   finish: (budget: PandocAstBudget, signal: AbortSignal, owner?: RuntimeLease) => Promise<Omit<Awaited<ReturnType<typeof qualifiedProjection>>, 'derivatives'> & { derivatives?: DerivativeFiles }>, captured?: ReadonlyMap<string, WordStyleName>): Promise<ProjectedArtifact> {
+  const markdownMediaDirectory = captureMarkdownMediaDirectory(options.markdownMediaDirectory)
   const format = target.format
   if (!format || !['markdown', 'docx', 'odt', 'epub'].includes(format) || format === 'ast') throw failure('unsupported_rule', 'pandoc.export', 'Select an editorial writer')
   const budget = Object.freeze(effectiveBudget(options.budget, port.budget && effectiveBudget(port.budget)))
@@ -214,6 +223,9 @@ export async function writeProjection(target: ProjectionTarget, port: PandocAstP
     if (snapshot.bytes > remaining) throw failure('limit_exceeded', 'pandoc.export', 'Final AST and reference exceed input budget')
     const { files, paths, media } = await projectionFiles(projection.resources, resources, generation, format,
       remaining - snapshot.bytes, budget.maxFiles - (referenceDoc ? 1 : 0), signal, writerInput, accounting, verification, derivatives)
+    const rebasedSidecars = format === 'markdown' && markdownMediaDirectory
+      ? rebaseMarkdownSidecars(markdownMediaDirectory, files, paths, media, publication, accounting)
+      : undefined
     const wordStyles = format === 'docx' ? new WordStylePlan(wordNames, docxReference, verification) : undefined
     const styles = prepareWriterDocument(snapshot.document, paths, format, format === 'markdown' ? writerInput : verification, wordStyles)
     const notes = format === 'docx' ? prepareDocxNotes(snapshot.document, verification, docxReference) : undefined
@@ -232,7 +244,7 @@ export async function writeProjection(target: ProjectionTarget, port: PandocAstP
     signal.throwIfAborted()
     // Markdown uses textual file links. Its sidecars stay private until publication,
     // independently of an injected provider's transfer or mutation policy.
-    const sidecars = format === 'markdown' ? Object.entries(files) : []
+    const sidecars = format === 'markdown' ? rebasedSidecars ?? Object.entries(files) : []
     const sidecarBytes = sidecars.reduce((sum, [, bytes]) => sum + bytes.length, 0)
     if (sidecarBytes >= budget.maxOutputBytes) throw failure('limit_exceeded', 'pandoc.export', 'Markdown sidecars exceed output budget')
     publication?.grow('Markdown sidecars', sidecarBytes)

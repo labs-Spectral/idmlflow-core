@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { writeFile, mkdir } from 'node:fs/promises'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { expect, test } from '@playwright/test'
-import { bookFiles, budget, limits, mapping } from '../fixtures/projection-book.js'
+import { bookFiles, budget, limits, mapping, mediaDirectoryBooks } from '../fixtures/projection-book.js'
 import { inspectRepeated, inspectWriter } from '../fixtures/office-xml.js'
 import type { PandocAstFormat } from '../../src/pandoc/port.js'
 
@@ -11,6 +11,120 @@ declare global { interface Window { projectionSdk: typeof import('../../src/inde
 const digest = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex')
 const inputs = bookFiles()
 const imageHashes = inputs.slice(2).map(f => digest(Uint8Array.from(f.bytes))).sort()
+
+test('browser runtime publishes a Markdown media directory', async ({ page }, info) => {
+  const workers: string[] = []
+  page.on('worker', worker => workers.push(worker.url()))
+  await page.goto('/tests/browser/fixture.html')
+  await page.waitForFunction(() => !!window.projectionSdk)
+  const chapters = mediaDirectoryBooks()
+  const result = await page.evaluate(async ({ chapters, limits, mapping, budget }) => {
+    const sdk = window.projectionSdk
+    const local = async (path: string, signal?: AbortSignal) => new Uint8Array(await (await fetch(path, { signal })).arrayBuffer())
+    const runtime = sdk.createBrowserRuntime({
+      hostPolicy: sdk.runtimeProfiles.browser, budget: { ...budget, maxFiles: 4 }, limits,
+      wasmAssetUrl: new URL('/wasm/idmlflow_bg.wasm', location.href),
+      loadPandocWasm: signal => local('/assets/pandoc/pandoc.wasm', signal),
+      loadImageMagickWasm: signal => local('/assets/images/magick.wasm', signal),
+    })
+    type Options = Parameters<typeof runtime.convert>[3]
+    const markdown = { format: 'markdown' as const }
+    const convert = (chapter: keyof typeof chapters, options?: Options) => runtime.convert(
+      chapters[chapter].map(f => ({ relativePath: f.name, file: new Blob([Uint8Array.from(f.bytes)]) })), mapping, markdown, options)
+    const record = (out: Awaited<ReturnType<typeof runtime.convert>>) => ({
+      artifact: [...out.bytes], files: Object.fromEntries(Object.entries(out.files).map(([name, bytes]) => [name, [...bytes]])),
+      receipt: structuredClone(out.receipt),
+    })
+    let reads = 0
+    let directory: 'media' | undefined = 'media'
+    const options: Options = Object.create({ get markdownMediaDirectory() { reads++; return directory } })
+    let evidence
+    try {
+      const baseline = record(await convert('images'))
+      const warm = runtime.ownedBytes
+      const pending = convert('images', options)
+      directory = undefined
+      const optedIn = await pending
+      const media = record(optedIn)
+      const explicit = { markdownMediaDirectory: 'media' as const }
+      const placeholders = record(await convert('placeholders', explicit))
+      const empty = record(await convert('empty', explicit))
+      // Later chapters own their output independently, even if a caller edits an earlier result.
+      optedIn.bytes.fill(0)
+      Object.values(optedIn.files)[0].fill(0)
+      optedIn.receipt.media[0].locations.length = 0
+      const mutable: Options = {}
+      const next = convert('images', mutable)
+      mutable.markdownMediaDirectory = 'media'
+      const flatAgain = record(await next)
+      evidence = { baseline, media, placeholders, empty, flatAgain, reads, warm, idle: runtime.ownedBytes }
+    } finally { await runtime.dispose() }
+    return { ...evidence, final: runtime.ownedBytes }
+  }, { chapters, limits, mapping, budget })
+  expect(workers.filter(url => url.includes('idml.worker'))).toHaveLength(1)
+  expect(workers.filter(url => url.includes('pandoc.worker'))).toHaveLength(1)
+  expect(workers.filter(url => url.includes('images.worker'))).toHaveLength(1)
+  expect(result.reads).toBe(1)
+  expect(result.idle).toBe(result.warm)
+  expect(result.final).toBe(0)
+  expect(result.flatAgain.artifact).toEqual(result.baseline.artifact)
+  expect(result.flatAgain.files).toEqual(result.baseline.files)
+  expect(result.flatAgain.receipt.media).toEqual(result.baseline.receipt.media)
+  expect(result.flatAgain.receipt.preparation.session).not.toBe(result.baseline.receipt.preparation.session)
+  const baseline = result.baseline.receipt.media
+  const rows = result.media.receipt.media
+  expect(rows).toHaveLength(5)
+  expect(Object.keys(result.media.files).sort()).toEqual(Object.keys(result.baseline.files).map(name => 'media/' + name).sort())
+  expect(Object.keys(result.media.files)).toHaveLength(4)
+  for (const [index, row] of rows.entries()) {
+    const filename = 'media/' + baseline[index].filename
+    expect(filename).toMatch(/^media\/r-[a-z0-9.]+\.(?:png|jpg)$/)
+    const bytes = Uint8Array.from(result.media.files[filename])
+    expect(row).toEqual({ ...baseline[index], filename, location: filename, locations: [filename] })
+    expect(bytes).toEqual(Uint8Array.from(result.baseline.files[baseline[index].filename!]))
+    expect({ sha256: digest(bytes), byteLength: bytes.length }).toEqual({ sha256: row.sha256, byteLength: row.byteLength })
+    if (!row.derivation) expect(digest(bytes)).toBe(digest(Uint8Array.from(chapters.images.find(f => f.name === row.path)!.bytes)))
+  }
+  const png = rows.filter(row => row.path?.endsWith('/photo.png'))
+  expect(png).toHaveLength(2)
+  expect(new Set(png.map(row => row.origin!.id)).size).toBe(2)
+  expect(new Set(png.map(row => row.sha256)).size).toBe(2)
+  expect(new Set(png.map(row => row.filename)).size).toBe(2)
+  expect(rows.find(row => row.mediaType === 'image/jpeg')).toMatchObject({ path: 'Links/Épreuve %#.jpg',
+    originalReference: 'file:///Archive/Links/%C3%89preuve%20%25%23.jpg' })
+  const plates = rows.filter(row => row.derivation)
+  expect(plates).toHaveLength(2)
+  expect(plates[0].derivation).toEqual(plates[1].derivation)
+  expect(plates[0].sha256).toBe('875cdaa72b55b2b509fb287e0e4de3908b9694f7f6d45b1e79b82ae1e25a0c30')
+  expect(plates[0].filename).toBe(plates[1].filename)
+  expect(plates[0].placement).not.toBe(plates[1].placement)
+  expect(result.placeholders.receipt.media).toHaveLength(5)
+  for (const row of result.placeholders.receipt.media) {
+    expect(row).toMatchObject({ disposition: 'placeholder', filename: null, location: null, locations: [] })
+  }
+  expect(result.empty.receipt.media).toEqual([])
+  expect(result.placeholders.files).toEqual({})
+  expect(result.empty.files).toEqual({})
+  for (const key of ['baseline', 'media', 'placeholders', 'empty', 'flatAgain'] as const) {
+    const { artifact, files, receipt } = result[key]
+    const bytes = Uint8Array.from(artifact)
+    const seen = inspectWriter(bytes, 'markdown')
+    const names = receipt.media.flatMap(row => row.filename === null ? [] : [row.filename])
+    expect(seen.imageRefs).toEqual(names)
+    expect(seen.imageRefs.map(uri => uri.split('/').map(decodeURIComponent).join('/'))).toEqual(names)
+    expect(receipt.artifact).toEqual({ sha256: digest(bytes), byteLength: bytes.length })
+    const dir = info.outputPath('media-directory', key)
+    await mkdir(dir, { recursive: true })
+    await writeFile(join(dir, 'chapter.md'), bytes)
+    await writeFile(join(dir, 'readback.json'), JSON.stringify({ receipt, seen }, null, 2))
+    for (const [name, data] of Object.entries(files)) {
+      const path = join(dir, name)
+      await mkdir(dirname(path), { recursive: true })
+      await writeFile(path, Uint8Array.from(data))
+    }
+  }
+})
+
 test('flat_names_keep_two_images, unsupported_media_keeps_caption, office_custom_styles_are_real', async ({ page }, info) => {
   const workers: string[] = []
   page.on('worker', w => workers.push(w.url()))

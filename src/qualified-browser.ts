@@ -7,7 +7,7 @@ import { captureWordStyleNames } from './docx/style-names.js'
 import { failure } from './pandoc/error.js'
 import { createPandocAstPort, type BrowserPandocAstConfig } from './pandoc/port.js'
 import pandoc from './pandoc/asset-manifest.json' with { type: 'json' }
-import { projectWithCapturedStyles, type ProjectedArtifact, type ProjectionOptions } from './projection.js'
+import { captureMarkdownMediaDirectory, projectWithCapturedStyles, type ProjectedArtifact, type ProjectionOptions } from './projection.js'
 import { createRuntimeBudget } from './runtime-accounting.js'
 import { validateRuntimeProfile, type BrowserHostPolicy, type BrowserRuntimeProfile } from './runtime-profile.js'
 import { fixedByteView } from './wasm/bytes.js'
@@ -105,6 +105,7 @@ export function createBrowserRuntime(config: BrowserRuntimeConfig) {
       let operationSignal: AbortSignal
       let artifact: ProjectedArtifact
       try {
+        const markdownMediaDirectory = captureMarkdownMediaDirectory(options.markdownMediaDirectory)
         const supplied = options.imageConversion
         if (images && supplied)
           throw failure('invalid_contract', 'pandoc.resources', 'Select a runtime image loader or a caller-owned image port')
@@ -162,7 +163,7 @@ export function createBrowserRuntime(config: BrowserRuntimeConfig) {
           handles.at(-1)!.keep(mapped)
           artifact = await projectWithCapturedStyles(client, mapped, capturedTarget, port, book.resourceHost, {
             referenceDoc, accounting: capacity, retainArtifact: lease => { published = lease },
-            budget,
+            budget, markdownMediaDirectory,
             signal,
           }, wordStyleNames, imageConversion)
           converted = true
