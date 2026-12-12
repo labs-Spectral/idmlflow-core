@@ -192,6 +192,11 @@ export interface MappingProfile {
   softHyphenPolicy?: SoftHyphenPolicy & string
 }
 
+export interface MappingRequest {
+  profile: MappingProfile
+  references: ReferencePolicy
+}
+
 export interface MappingRule {
   /**
    * Reusable policy for this named paragraph style. Actual losses belong to the receipt.
@@ -422,6 +427,10 @@ export type OperationSpec =
       profile: MappingProfile
     }
   | {
+      operation: 'applyMappingWith'
+      request: MappingRequest
+    }
+  | {
       operation: 'preparePandoc'
       target: ProjectionTarget
     }
@@ -550,6 +559,10 @@ export interface ProjectionTarget {
   omitNumbers?: OmitGeneratedNumber[]
   profileVersion?: number
   rawContracts?: RawContract[]
+  /**
+   * Shared manifests require placement evidence for the full member path.
+   */
+  requireQualifiedMediaPath?: boolean
   standalone?: boolean
   unavailableResources?: {
     [k: string]: MediaPlaceholder
@@ -568,6 +581,8 @@ export interface RawContract {
   adapterVersion: string
   format: string
 }
+
+export type ReferencePolicy = 'keep-text' | 'strict'
 
 export interface ResourceEntry {
   byteLength: SafeInteger
@@ -1277,6 +1292,7 @@ export declare namespace Output {
   export interface MappedDocument {
     editorial: EditorialId
     events: EditorialEvent[]
+    mappingDeletedTargets?: SafeInteger[]
     /**
      * Explicit character rule for each retained native mathematical field occurrence.
      */
@@ -1289,6 +1305,7 @@ export declare namespace Output {
     }
     paragraphs: MappedParagraph[]
     profile: MappingProfile
+    referencePolicy?: ReferencePolicy | null
     selectedPlacements: SafeInteger[]
   }
   export type MappedId = Handle & { readonly [handleKind]: "MappedId" }
@@ -1872,6 +1889,10 @@ export declare namespace Output {
     omitNumbers: OmitGeneratedNumber[]
     profileVersion: number
     rawContracts: RawContract[]
+    /**
+     * Shared manifests require placement evidence for the full member path.
+     */
+    requireQualifiedMediaPath?: boolean
     standalone: boolean
     unavailableResources: {
       [k: string]: MediaPlaceholder
@@ -1949,6 +1970,7 @@ export declare namespace Output {
     kind: string
     source: SourceRef
   }
+  export type ReferencePolicy = 'keep-text' | 'strict'
   export type ReferenceTarget =
     | {
         kind: 'internal'
@@ -2544,6 +2566,7 @@ export interface WasmEngine {
   free(): void
   analyzeLists(id: MappedId, omit: Array<OmitGeneratedNumber>): EngineResult<Output.ListAnalysis>
   applyMapping(id: EditorialId, profile: MappingProfile): EngineResult<Output.MappedId>
+  applyMappingWith(id: EditorialId, request: MappingRequest): EngineResult<Output.MappedId>
   applyPhasePatch(stage: StageRef, patch: PhasePatch): EngineResult<Output.StageRef>
   artifacts(stage: StageRef, request: ArtifactRequest): EngineResult<Output.ArtifactSet>
   beforeWorkspaceFilter(compound: CompoundId, options: CompatibilityOptions): EngineResult<Output.WorkspaceBoundary>
@@ -2584,7 +2607,7 @@ export interface WasmEngine {
   xmlPart(document: DocumentId, path: string): EngineResult<Output.XmlArena>
 }
 
-export const operationNames = ["analyzeLists","applyMapping","applyPhasePatch","artifacts","beforeWorkspaceFilter","buildCompound","buildEditorial","buildSorted","buildSortedWithWorkspace","compoundDocument","compoundWorkspacePolicy","editorialDocument","editorialStageBytes","evictResources","forkCompound","hubDocument","inspect","mappedDocument","modify","open","packageMetadata","phaseDocument","preparePandoc","projectHubProperties","projectHubPropertiesWithFontmaps","release","releaseStage","resolvedSource","resourceRequirements","sourceBytes","sourcePart","styles","supplyImageDerivative","supplyResource","taggedDocument","toDocBook","toHub","toPandoc","toTagged","xmlPart"] as const
+export const operationNames = ["analyzeLists","applyMapping","applyMappingWith","applyPhasePatch","artifacts","beforeWorkspaceFilter","buildCompound","buildEditorial","buildSorted","buildSortedWithWorkspace","compoundDocument","compoundWorkspacePolicy","editorialDocument","editorialStageBytes","evictResources","forkCompound","hubDocument","inspect","mappedDocument","modify","open","packageMetadata","phaseDocument","preparePandoc","projectHubProperties","projectHubPropertiesWithFontmaps","release","releaseStage","resolvedSource","resourceRequirements","sourceBytes","sourcePart","styles","supplyImageDerivative","supplyResource","taggedDocument","toDocBook","toHub","toPandoc","toTagged","xmlPart"] as const
 
 export interface ContractTypes {
   AdditionalSource: AdditionalSource
@@ -2665,6 +2688,7 @@ export interface ContractTypes {
   MappedParagraph: MappedParagraph
   MappedRun: MappedRun
   MappingProfile: MappingProfile
+  MappingRequest: MappingRequest
   MappingRule: MappingRule
   MappingTarget: MappingTarget
   MarkerDisposition: MarkerDisposition
@@ -2742,6 +2766,7 @@ export interface ContractTypes {
   ReferenceEdge: ReferenceEdge
   ReferenceGraph: ReferenceGraph
   ReferenceNode: ReferenceNode
+  ReferencePolicy: ReferencePolicy
   ReferenceTarget: ReferenceTarget
   ReferenceUse: ReferenceUse
   RelationKind: RelationKind

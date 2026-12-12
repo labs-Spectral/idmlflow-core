@@ -16,6 +16,7 @@ type Pending = { id: number; job: PandocJob; signal?: AbortSignal; part?: string
 
 export function createPandocAstPort(config: BrowserPandocAstConfig): PandocAstPort {
   if (typeof config?.loadPandocWasm !== 'function') throw failure('invalid_contract', 'pandoc.load', 'Expected a Pandoc asset loader')
+  const maxHeapBytes = config.maxHeapBytes
   const host = effectiveBudget(config.budget)
   const queue = new Set<Pending>()
   const preparations = new Set<Promise<void>>()
@@ -136,7 +137,7 @@ export function createPandocAstPort(config: BrowserPandocAstConfig): PandocAstPo
         allocationBytes = op.ownership.accounting.availableBytes
         op.slice = op.ownership.accounting.offer('Pandoc writer', allocationBytes)
       }
-      worker.postMessage({ id: op.id, job, wasm, maxHeapBytes: config.maxHeapBytes, allocationBytes } satisfies PandocRequest, transfers)
+      worker.postMessage({ id: op.id, job, wasm, maxHeapBytes, allocationBytes } satisfies PandocRequest, transfers)
     } catch (error) {
       if (active === op) retire(op, classified(error, 'worker_failed', 'pandoc.worker', op.part))
     }
@@ -167,6 +168,7 @@ export function createPandocAstPort(config: BrowserPandocAstConfig): PandocAstPo
   }
   return {
     budget: Object.freeze(host),
+    executionLimits: Object.freeze(maxHeapBytes === undefined ? {} : { maxHeapBytes }),
     async exportAst(ast, format, options, ownership) {
       const signal = observeSignal(options?.signal)
       const input = ownership?.accounting.reserve({})

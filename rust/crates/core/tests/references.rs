@@ -965,3 +965,221 @@ fn review_validates_reference_source_and_owner_kinds() {
     assert!(errors.iter().any(|e| e.code == "wrong_source_kind"));
     assert!(errors.iter().any(|e| e.code == "wrong_owner_kind"));
 }
+
+fn policy_projection(case: &str, policy: &str) -> EngineResult<PandocProjection> {
+    let (mut e, doc, _, _) = opened(&support::fixture(case), 8_000_000);
+    let ed = e.build_editorial(doc, Default::default())?.value;
+    let profile = serde_json::from_value(serde_json::json!({"rules":[
+        {"source":{"category":"paragraph","name":"Drop"},"target":{"kind":"Delete"}},
+        {"source":{"category":"character","name":"Strong"},"target":{"kind":"Strong"}}
+    ]}))
+    .unwrap();
+    let map = e
+        .apply_mapping_with(
+            ed,
+            MappingRequest {
+                profile,
+                references: serde_json::from_value(policy.into()).unwrap(),
+            },
+        )?
+        .value;
+    let prep = e.prepare_pandoc(map, Default::default())?.value;
+    e.to_pandoc(prep.id, vec![])
+}
+
+#[test]
+fn scoped_policy_preserves_formatted_labels_and_counts_each_native_source_once() {
+    let out = policy_projection("pandoc-policy-links", "keep-text").unwrap();
+    let mut counts = std::collections::BTreeMap::new();
+    for d in &out.diagnostics {
+        assert!(matches!(d.severity, Severity::Warning));
+        assert_eq!(d.part.as_deref(), Some("Stories/Main.xml"));
+        assert!(d.locator.is_some());
+        *counts.entry(d.code.as_str()).or_insert(0) += 1;
+    }
+    assert_eq!(
+        counts,
+        [
+            ("link-page-number-text", 1),
+            ("link-removed-excluded-target", 2),
+            ("link-removed-mapping-removed-target", 1),
+            ("link-removed-non-portable-target", 7),
+            ("link-removed-page-destination", 1),
+            ("link-removed-source-document", 3),
+            ("link-removed-unresolved-target", 1),
+            ("link-without-text", 2),
+        ]
+        .into_iter()
+        .collect()
+    );
+    let ast = out.value.ast;
+    assert!(!ast.to_string().contains("idmlSource") && !ast.to_string().contains("idmlAnchor"));
+    let inlines: Vec<_> = ast["blocks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|p| p["c"].as_array().into_iter().flatten())
+        .collect();
+    let links: Vec<_> = inlines.iter().filter(|v| v["t"] == "Link").collect();
+    let hrefs: Vec<_> = links
+        .iter()
+        .map(|v| v["c"][2][0].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        hrefs,
+        [
+            "https://example.test/report",
+            "HTTP://example.test/",
+            "mailto:a@example.test",
+            "https://example.test/view?name=Other.indd",
+            "mailto:?to=reader@example.test",
+            "#local",
+            "#local"
+        ]
+    );
+    for label in [
+        "label3",
+        "label4",
+        "continued",
+        "label5",
+        "label6",
+        "label7",
+    ] {
+        assert!(
+            inlines
+                .iter()
+                .any(|v| v["t"] == "Strong" && v["c"][0]["c"] == label),
+            "{label}: {ast}"
+        );
+    }
+    assert_eq!(links.last().unwrap()["c"][1][0]["c"], "37");
+}
+
+#[test]
+fn scoped_strict_refuses_unusable_targets_and_transcribed_page_numbers() {
+    for (case, reason) in [
+        ("pandoc-policy-strict", "unresolved-target"),
+        ("pandoc-policy-pagination", "page-number-text"),
+    ] {
+        let err = policy_projection(case, "strict").unwrap_err();
+        assert_eq!(err.code(), "unresolved_pandoc_link");
+        let d = err.diagnostic().unwrap();
+        assert!(d.message.contains(reason), "{d:?}");
+        assert_eq!(d.part.as_deref(), Some("Stories/Main.xml"));
+        assert!(d.locator.is_some());
+    }
+}
+
+#[test]
+fn scoped_policy_leaves_unresolved_notes_and_index_markers_blocking() {
+    for (case, code) in [
+        ("pandoc-policy-note", "invalid_pandoc_relation"),
+        ("pandoc-policy-index", "unresolved_pandoc_index"),
+    ] {
+        let error = policy_projection(case, "keep-text").unwrap_err();
+        assert_eq!(error.code(), code);
+    }
+}
+
+fn reviewed_loss(case: &str, code: &str) -> Value {
+    let out = policy_projection(case, "keep-text").unwrap();
+    let [warning] = &out.diagnostics[..] else {
+        panic!(
+            "expected one warning for {case}, found {:?}",
+            out.diagnostics
+        );
+    };
+    assert_eq!(warning.code, code);
+    assert_eq!(warning.part.as_deref(), Some("Stories/Main.xml"));
+    assert!(matches!(warning.severity, Severity::Warning) && warning.locator.is_some());
+    let err = policy_projection(case, "strict").unwrap_err();
+    assert_eq!(err.code(), "unresolved_pandoc_link");
+    let d = err.diagnostic().unwrap();
+    assert!(d.message.contains(code));
+    assert_eq!((&d.part, d.locator), (&warning.part, warning.locator));
+    out.value.ast["blocks"].clone()
+}
+
+#[test]
+fn scoped_reviewed_external_destination_removed_by_mapping() {
+    let blocks = reviewed_loss(
+        "pandoc-policy-reviewed-deleted-url",
+        "link-removed-mapping-removed-target",
+    );
+    assert_eq!(
+        blocks,
+        serde_json::json!([{"t":"Para","c":[{"t":"Str","c":"retained"}]}])
+    );
+}
+
+#[test]
+fn scoped_reviewed_decoded_host_and_mail_domain() {
+    for case in [
+        "pandoc-policy-reviewed-host",
+        "pandoc-policy-reviewed-mail",
+        "pandoc-policy-reviewed-leading-mark",
+    ] {
+        let blocks = reviewed_loss(case, "link-removed-non-portable-target");
+        assert_eq!(
+            blocks,
+            serde_json::json!([{"t":"Para","c":[{"t":"Str","c":"retained"}]}])
+        );
+    }
+}
+
+#[test]
+fn scoped_reviewed_whitespace_only_fragments_stay_as_prose() {
+    let blocks = reviewed_loss("pandoc-policy-reviewed-whitespace", "link-without-text");
+    assert_eq!(
+        blocks,
+        serde_json::json!([
+            {"t":"Para","c":[{"t":"Space"}]}, {"t":"Para","c":[{"t":"Str","c":"\u{a0}"}]}
+        ])
+    );
+}
+
+#[test]
+fn scoped_reviewed_valid_destinations_and_mixed_whitespace() {
+    for policy in ["strict", "keep-text"] {
+        let out = policy_projection("pandoc-policy-reviewed-controls", policy).unwrap();
+        assert!(out.diagnostics.is_empty());
+        let blocks = out.value.ast["blocks"].as_array().unwrap();
+        let links: Vec<_> = blocks
+            .iter()
+            .flat_map(|b| b["c"].as_array().unwrap())
+            .filter(|i| i["t"] == "Link")
+            .collect();
+        assert_eq!(
+            links
+                .iter()
+                .map(|i| i["c"][2][0].as_str().unwrap())
+                .collect::<Vec<_>>(),
+            [
+                "https://%65xample.test:443/path",
+                "mailto:reader+local@example.test",
+                "mailto:%22a%2Cb%22@example.test",
+                "mailto:user@%5BIPv6:2001:db8::1%5D",
+            ]
+        );
+        assert_eq!(
+            links[0]["c"][1],
+            serde_json::json!([{"t":"Space"},{"t":"Str","c":"earlier"},{"t":"Space"}])
+        );
+        assert_eq!(blocks[1]["c"], serde_json::json!([{"t":"Space"}]));
+    }
+}
+
+#[test]
+fn scoped_reviewed_mail_domain_preserves_nonleading_combining_marks() {
+    for policy in ["keep-text", "strict"] {
+        let out = policy_projection("pandoc-policy-reviewed-unicode", policy).unwrap();
+        assert!(out.diagnostics.is_empty(), "{:?}", out.diagnostics);
+        assert_eq!(out.value.ast["blocks"][1]["c"][0]["t"], "Link");
+        let link = &out.value.ast["blocks"][0]["c"][0];
+        assert_eq!(link["t"], "Link");
+        assert_eq!(
+            link["c"][2][0],
+            "mailto:user@%E0%A4%B9%E0%A4%BF%E0%A4%A8%E0%A5%8D%E0%A4%A6%E0%A5%80.example"
+        );
+    }
+}

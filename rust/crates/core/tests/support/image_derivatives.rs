@@ -209,6 +209,17 @@ fn build(
     profile: MappingProfile,
     repeat: bool,
 ) -> (Engine, DocumentId, MappedId) {
+    build_at(story, files, manifest, profile, repeat, None)
+}
+
+fn build_at(
+    story: &str,
+    files: &[(&str, &[u8])],
+    manifest: Vec<Value>,
+    profile: MappingProfile,
+    repeat: bool,
+    path: Option<&str>,
+) -> (Engine, DocumentId, MappedId) {
     let first =
         r#"<TextFrame Self="f" ParentStory="main" PreviousTextFrame="n" NextTextFrame="n"/>"#;
     let second = if repeat {
@@ -246,14 +257,21 @@ fn build(
     limits.max_artifact_bytes = 4_000_000.try_into().unwrap();
     limits.max_media_cache_bytes = (96 * 1024 * 1024).try_into().unwrap();
     let mut engine = Engine::new();
-    let doc = engine
-        .open(
+    let doc = if let Some(path) = path {
+        engine.open_with_resources(
+            &bytes,
+            serde_json::from_value(json!({"documentPath":path, "entries":manifest})).unwrap(),
+            limits,
+        )
+    } else {
+        engine.open(
             &bytes,
             serde_json::from_value(json!(manifest)).unwrap(),
             limits,
         )
-        .unwrap()
-        .value;
+    }
+    .unwrap()
+    .value;
     let editorial = engine
         .build_editorial(doc, EditorialProfile::default())
         .unwrap()
@@ -828,4 +846,132 @@ fn image_derivatives_require_png_color_compatible_with_source_icc() {
             .is_ok()
         );
     }
+}
+
+#[test]
+fn scoped_manifest_admits_each_placement_before_resource_requests_and_derivative_reuse() {
+    let bytes = tiff(Default::default());
+    let entries = vec![manifest("plate", "A/Links/x.tif", bytes.len())];
+    let story = image("full", "/author/A/Links/x.tif", None)
+        + &image("guess", "/unknown/x.tif", None)
+        + &image("alias", "/author/B/Links/x.tif", None)
+        + &image("relative", "../Links/x.tif", None);
+    let (mut e, d, m) = build_at(
+        &story,
+        &[],
+        entries.clone(),
+        Default::default(),
+        false,
+        Some("A/source.idml"),
+    );
+    let scoped: ProjectionTarget = serde_json::from_value(
+        json!({"requireQualifiedMediaPath": true, "imageConversion":"tiff-to-png-v1"}),
+    )
+    .unwrap();
+    let needs = e
+        .resource_requirements(
+            StageRef::Mapped(m),
+            OperationSpec::PreparePandoc {
+                target: scoped.clone(),
+            },
+        )
+        .unwrap()
+        .value;
+    assert_eq!(needs.len(), 1);
+    supply_resource(&mut e, d, "plate", &bytes);
+    let result = e.prepare_pandoc(m, scoped.clone()).unwrap();
+    let prep = result.value;
+    assert_eq!(prep.image_requests.len(), 1);
+    assert_eq!(
+        prep.resources
+            .iter()
+            .map(|r| r.placeholder)
+            .collect::<Vec<_>>(),
+        vec![
+            None,
+            Some(MediaPlaceholder::Missing),
+            Some(MediaPlaceholder::Missing),
+            None
+        ]
+    );
+    for row in &prep.resources[1..3] {
+        assert!(
+            row.origin.is_none()
+                && row.path.is_none()
+                && row.sha256.is_none()
+                && row.derivation.is_none()
+        );
+        assert!(row.original_reference.is_some() && row.matched_by.is_some());
+    }
+    assert_eq!(
+        result
+            .diagnostics
+            .iter()
+            .filter(|d| d.code == "media-unqualified-path")
+            .count(),
+        2
+    );
+    let legacy = e.prepare_pandoc(m, target()).unwrap().value;
+    assert!(legacy.resources.iter().all(|r| r.placeholder.is_none()));
+    for (reference, candidates) in [
+        ("/author/B/Links/x.tif", entries.clone()),
+        ("/unknown/x.tif", entries.clone()),
+        ("/author/A/Links/x.tif", vec![]),
+    ] {
+        let (mut e, _, m) = build_at(
+            &image("isolated", reference, None),
+            &[],
+            candidates,
+            Default::default(),
+            false,
+            Some("A/source.idml"),
+        );
+        let needs = e
+            .resource_requirements(
+                StageRef::Mapped(m),
+                OperationSpec::PreparePandoc {
+                    target: scoped.clone(),
+                },
+            )
+            .unwrap()
+            .value;
+        assert!(needs.is_empty());
+        let prep = e.prepare_pandoc(m, scoped.clone()).unwrap().value;
+        assert!(prep.image_requests.is_empty() && prep.resources[0].placeholder.is_some());
+    }
+}
+
+#[test]
+fn scoped_manifest_skips_filtered_placements_and_preserves_private_package_resources() {
+    let scoped = ProjectionTarget {
+        require_qualified_media_path: true,
+        ..target()
+    };
+    let delete = serde_json::from_value(json!({"rules":[{"source":{"category":"paragraph","name":"Body"},"target":{"kind":"Delete"}}]})).unwrap();
+    let (mut e, _, m) = build_at(
+        &image("pruned", "/unknown/x.tif", None),
+        &[],
+        vec![manifest("candidate", "A/Links/x.tif", 100)],
+        delete,
+        false,
+        Some("A/book.idml"),
+    );
+    let output = e.prepare_pandoc(m, scoped.clone()).unwrap();
+    assert!(output.value.resources.is_empty() && output.diagnostics.is_empty());
+    let bytes = tiff(Default::default());
+    let (mut e, _, m) = build_at(
+        &image("own", "/unknown/x.tif", None),
+        &[("Internal/x.tif", &bytes)],
+        vec![],
+        Default::default(),
+        false,
+        Some("A/book.idml"),
+    );
+    let output = e.prepare_pandoc(m, scoped).unwrap();
+    assert!(output.diagnostics.is_empty());
+    assert!(matches!(
+        output.value.resources[0].origin,
+        Some(MediaOrigin::Package(_))
+    ));
+    assert_eq!(output.value.image_requests.len(), 1);
 }

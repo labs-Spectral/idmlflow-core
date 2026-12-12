@@ -6,6 +6,7 @@ const titles = [
   'abort_terminates_pandoc_worker',
   'writer metadata and repeated native images survive actual per-format readback',
   'blocked synchronous WASM leaves the host heartbeat live across cancellation',
+  'composed writers chapter',
 ]
 function outcome(tests, status = 'passed') {
   const reporter = new Reporter()
@@ -15,7 +16,7 @@ function outcome(tests, status = 'passed') {
   return reporter.onEnd({status}).status
 }
 
-test('all three selected Chromium journeys must execute once and pass', () => {
+test('all selected Chromium journeys must execute once and pass', () => {
   const valid = titles.map(title => [title])
   assert.equal(outcome(valid), 'passed')
   assert.equal(outcome(valid, 'failed'), 'failed')
@@ -23,10 +24,11 @@ test('all three selected Chromium journeys must execute once and pass', () => {
 
 test('incomplete Chromium results fail with a diagnostic', t => {
   const diagnostic = t.mock.method(console, 'error', () => {})
-  const firstTwo = titles.slice(0, 2).map(title => [title])
-  for (const last of [[], [[titles[2], 'skipped']], [[titles[2], 'failed']], [[titles[2], 'passed', 'webkit']],
-                      [[titles[1]]], [[titles[2]], [titles[2]]]]) {
-    const attempts = [...firstTwo, ...last]
+  const prefix = titles.slice(0, -1).map(title => [title])
+  const last = titles.at(-1)
+  for (const ending of [[], [[last, 'skipped']], [[last, 'failed']], [[last, 'passed', 'webkit']],
+                        [[titles[1]]], [[last], [last]]]) {
+    const attempts = [...prefix, ...ending]
     assert.equal(outcome(attempts), 'failed')
     assert.equal(diagnostic.mock.callCount(), 1)
     assert.deepEqual(diagnostic.mock.calls[0].arguments, [

@@ -1,6 +1,6 @@
 # Using IDMLFlow
 
-Install the exact npm version with `npm install --save-exact @spectral_labs/idmlflow@0.4.0` once it is public. A verified tarball is also supported. See the [package installation instructions](../README.md#use-the-package).
+Install the exact npm version with `npm install --save-exact @spectral_labs/idmlflow@0.5.0` once it is public. A verified tarball is also supported. See the [package installation instructions](../README.md#use-the-package).
 
 ## Low-level IDML WASM
 
@@ -65,6 +65,96 @@ The host supplies `loadPandocWasm`. For the pinned Pandoc 3.9 asset, preallocate
 `createBrowserRuntime` accepts the host’s IDML heap, Pandoc heap and shared byte ceilings in `hostPolicy`. The engine limits separately bound input packages, expanded XML, cached media and artifact bytes. Writer budgets bound AST depth, nodes, resources and output size. Choose limits that fit the client. Each runtime supports one active conversion. Dispose it to release the Workers and outstanding reservations. An aborted or refused conversion rejects its promise.
 
 `createQualifiedBrowserRuntime` accepts `profile: runtimeProfiles.browser` in place of `hostPolicy` and checks the exact shipped asset and measured profile. The reference profile applies to the measured reference-document journey. File size, media and document structure can change the memory required.
+
+## Ordered composition
+
+The 0.5.0 SDK accepts an ordered, nonempty array of occurrences and writes a single DOCX, ODT or Markdown document. Each occurrence has a unique ID, a source and a mapping. To repeat a chapter, supply the same source with another ID. The array determines reading order. `order.source` and `modifiedByUser` record how the caller chose it. Common Office title and language are optional. The Markdown fragment writer refuses those metadata options.
+
+**Browser.** The example accepts a selection containing two loose IDML files and their resources. The caller has moved West ahead of East. A required correction returns its occurrence ID, source part and diagnostic when available.
+
+```ts
+import {
+  createBrowserRuntime, type AssemblyFile, type BrowserRuntimeConfig,
+  type CompositionRequest,
+} from '@spectral_labs/idmlflow'
+import type { MappingProfile } from '@spectral_labs/idmlflow/contracts'
+
+export async function exportSelection(
+  config: BrowserRuntimeConfig, files: AssemblyFile[], mapping: MappingProfile,
+  save: (relativePath: string, bytes: Uint8Array) => Promise<void>,
+  signal?: AbortSignal,
+) {
+  const runtime = createBrowserRuntime(config)
+  try {
+    const request: CompositionRequest = {
+      occurrences: ['West', 'East'].map(id => ({
+        id, mapping, source: { files, document: { relativePath: id + '/Survey.idml' } },
+      })),
+      order: { source: 'manual', modifiedByUser: true },
+      referencePolicy: 'keep-text',
+      target: { format: 'markdown', markdownMediaDirectory: 'media' },
+    }
+    const review = await runtime.checkComposition(request, { signal })
+    if (!review.exportable) return review
+    const result = await runtime.compose(request, { expectedBinding: review.binding, signal })
+    await save('Surveys.md', result.bytes)
+    for (const [relativePath, bytes] of Object.entries(result.files)) {
+      await save(relativePath, bytes)
+    }
+    return result.receipt
+  } finally {
+    await runtime.dispose()
+  }
+}
+```
+
+Write sidecars under their literal keys, creating parent directories as needed. The optional directory produces `media/r-<sha256>.<extension>`. The default is flat. A book with no linked images returns an empty `files` object. For Office formats, persist the returned document bytes.
+
+**Low-level API.** An integrator supplying one independently authoritative selection per chapter can opt into chapter scope. In this example the plugin has already chosen the order and isolated each chapter’s IDML and linked resources. The host owns its client, writer, image port and any previously collected `AssemblySource`. Keep them alive through both operations and dispose them when the session ends.
+
+```ts
+import {
+  checkComposition, composeDocument, type AssemblyFile, type ComposeOptions,
+  type CompositionRequest, type IdmlClient, type PandocAstPort,
+} from '@spectral_labs/idmlflow'
+import type { MappingProfile } from '@spectral_labs/idmlflow/contracts'
+
+export async function exportChapters(
+  client: IdmlClient, writer: PandocAstPort, options: ComposeOptions,
+  chapters: readonly { id: string; files: AssemblyFile[]; mapping: MappingProfile }[],
+  referenceDoc: { filename: string; bytes: Uint8Array<ArrayBuffer> },
+) {
+  const request: CompositionRequest = {
+    occurrences: chapters.map(({ id, files, mapping }) => ({
+      id, mapping, source: { files }, scope: 'chapter',
+    })),
+    order: { source: 'plugin', modifiedByUser: false },
+    referencePolicy: 'strict',
+    target: { format: 'docx', referenceDoc },
+  }
+  const review = await checkComposition(client, request, writer, options)
+  if (!review.exportable) return review
+  return composeDocument(client, request, writer, { ...options, expectedBinding: review.binding })
+}
+```
+
+The browser methods return `Promise<CompositionEligibility>` and `Promise<ComposedArtifact>`. Their optional second arguments are `{ signal?: AbortSignal }` and `{ expectedBinding?: string; signal?: AbortSignal }`, respectively. The root functions take `(client: IdmlClient, request: CompositionRequest, port: PandocAstPort, options: ComposeOptions)` and return the corresponding promises. All four result and request types are exported from the package root. Supply a finite writer `budget` in low-level options and an image port for TIFF conversion. The browser uses its configured writer and image Workers.
+
+**Resource scope.** A selection without a selector must contain one IDML. For several documents, select an exact `{ resourceId }` or a normalized `{ relativePath, archivePath? }`. Use both the archive and member path for a ZIP member. An occurrence may also use an `AssemblyDocument` directly. Shared scope, the default, requires the placement to identify its media by path. A basename alone can select a resource in chapter scope only when the chapter’s manifest establishes that authority and the match is unambiguous. An unavailable placement yields a visible placeholder when supported. Caller-supplied `provenance` is a string record carried in the receipt.
+
+**Review and limits.** Checks can read the files, project every chapter, qualify math, convert images and inspect a reference document. A successful check has `exportable: true` and an opaque binding. Under `keep-text`, unresolved, excluded, mapping-removed, nonportable and source-document links retain their visible labels with warnings. Page destinations, labels derived from source pagination, and empty links have their own diagnostics. Under `strict` those eight issue codes require correction. Other native or writer blockers still prevent export. Each issue has a kind and an occurrence ID, or `null` for shared settings. Counts include warnings, corrections, blockers, information and totals by diagnostic code. A refused check has `binding: null`.
+
+Compose repeats qualification against current inputs and rejects a stale binding before final export. It can reject at final writer execution or package verification. Supply an `AbortSignal` for either operation. A browser runtime serializes checks, compositions and single-document conversions. `cost` reports prepared occurrences, source bytes, bytes returned by resource reads and elapsed time. The chapter-level `occurrenceBudget` can tighten the writer budget. `compositionLimits` independently bounds `maxOccurrences`, `maxSelectionBytes`, `maxSourceBytes` and `maxResourceReadBytes`. Repeated selections, sources and reads count again. Each byte ceiling defaults to the writer's input ceiling, and the occurrence ceiling defaults to the smaller of 1,024 and the writer node ceiling.
+
+**Office references.** Supply one common reference matching the target format. ODT named roles require their definitions in that reference. DOCX can bind role tuples through `wordStyleNames`. Composition checks externally linked or opaque Office content and note numbering in the reference and final document. Footnotes must run continuously from one. Source pagination has no meaning in the composed document. Raw pass-through content requires a different export contract.
+
+**Output evidence.** The version 1 composition receipt records the order, source and mapping fingerprints, observed resource reads, note and list evidence and per-occurrence media placements. A placement’s `assetKey` points to its verified content and locations in `receipt.assets`. Final artifact and sidecar fingerprints cover the bytes returned to the caller.
+
+**Measured browser case.** Twelve illustrated chapters totaling 83,258 IDML bytes produced a 1.79 MB DOCX with 49 placed images, 11 placeholders, 12 footnotes and 24 independent lists. Check and compose took 1.27 s and 0.88 s in Chromium 147, and 2.25 s and 1.21 s in WebKit 26.4. The run used a 16,000,000-byte input limit, a 12,000,000-byte output limit, 32 file slots, 100,000 nodes and depth 100. Peak logical reservation was 926,881,417 bytes. Sampled linear heaps reached 4,128,768 bytes for IDML, 113,639,424 for Pandoc and 16,777,216 for images. All three Workers retired with zero SDK-owned bytes after disposal. Times cover the local SDK operations on this sample. Host staging, persistence and end-to-end deadlines require measurement in the integrating application.
+
+Update the SDK, its module Workers, Rust bindings and IDML WASM together. If the app serves assets itself, deploy the copies identified by the SDK manifests in `dist/wasm`, `dist/pandoc` and `dist/images`. The external programs are Pandoc 3.9 and ImageMagick WASM 0.0.46. A browser runtime configured for TIFF also needs its matching image Worker and verified codec asset.
+
+For an individual conversion, pass `referencePolicy` in the fourth argument to `runtime.convert` to opt in to the hyperlink policy. Low-level callers select it at mapping time with `client.applyMappingWith(editorial, { profile, references: 'keep-text' })`. The existing `applyMapping` operation and the default single-document conversion retain their historical behavior.
 
 ## Optional TIFF conversion
 
@@ -157,7 +247,7 @@ export async function exportChapters(client, port, budget, chapters) {
 }
 ```
 
-Keep the 0.4.0 SDK, Workers and IDML WASM together when upgrading a full install, hydrated text snapshot or custom WASM URL. Pandoc 3.9 and the optional ImageMagick 0.0.46 WASM package retain their existing pins.
+Use the same version of the SDK, Workers and IDML WASM when upgrading a full install, hydrated text snapshot or custom WASM URL. Pandoc 3.9 and the optional ImageMagick 0.0.46 WASM package retain their existing pins.
 
 ### Word style names
 

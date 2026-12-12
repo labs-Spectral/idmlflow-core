@@ -38,6 +38,8 @@ type AsyncResult<K extends Operation> = Promise<SdkOutput<Value<ReturnType<WasmE
 export type IdmlClient = {
   [K in Exclude<Operation, 'open'>]: (...args: [...Parameters<WasmEngine[K]>, options?: RequestOptions]) => AsyncResult<K>
 } & {
+  readonly limits?: Readonly<Limits>
+  readonly maxHeapBytes?: number
   open(input: OpenInput, options?: RequestOptions): AsyncResult<'open'>
   dispose(): Promise<void>
 }
@@ -70,7 +72,8 @@ export function createIdmlClient(options: ClientOptions): IdmlClient {
   if (!isContract('Limits', budget)) throw failure('invalid_contract', 'Expected finite positive client limits')
   const factory = options.workerFactory ?? (() => new Worker(new URL('./worker/idml.worker.js', import.meta.url), { type: 'module' }))
   const accounting = options.accounting
-  const lifecycle = new Lifecycle(factory, options.wasmAssetUrl?.href, options.maxHeapBytes, accounting)
+  const maxHeapBytes = options.maxHeapBytes
+  const lifecycle = new Lifecycle(factory, options.wasmAssetUrl?.href, maxHeapBytes, accounting)
   const methods = operationNames.map(operation => {
     async function invoke(...params: unknown[]) {
       const count = operation === 'open' ? 1 : arity(operation)
@@ -110,5 +113,5 @@ export function createIdmlClient(options: ClientOptions): IdmlClient {
     }
     return [operation, invoke]
   })
-  return { ...Object.fromEntries(methods), dispose: () => lifecycle.dispose() } as IdmlClient
+  return { ...Object.fromEntries(methods), limits: budget, maxHeapBytes, dispose: () => lifecycle.dispose() } as IdmlClient
 }

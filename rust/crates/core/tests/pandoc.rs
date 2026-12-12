@@ -1807,3 +1807,30 @@ fn review_budgets_repeated_resolved_media_identities_and_reuses_the_open_manifes
         assert_eq!(e.source_bytes(d).unwrap().value, source);
     }
 }
+
+#[test]
+fn scoped_reviewed_math_and_image_remain_meaningful_link_labels() {
+    let (mut e, ed, _) = named("pandoc-policy-reviewed-media", MappingProfile::default());
+    for references in [ReferencePolicy::KeepText, ReferencePolicy::Strict] {
+        let m = e
+            .apply_mapping_with(
+                ed,
+                MappingRequest {
+                    profile: MappingProfile::default(),
+                    references,
+                },
+            )
+            .unwrap()
+            .value;
+        let p = e
+            .prepare_pandoc(m, ProjectionTarget::default())
+            .unwrap()
+            .value;
+        let out = e.to_pandoc(p.id, qualified(&p)).unwrap();
+        assert!(out.diagnostics.is_empty());
+        let links = tagged(&out.value.ast, "Link");
+        assert_eq!(links.len(), 2);
+        assert_eq!(tagged(links[0], "Math").len(), 1);
+        assert_eq!(tagged(links[1], "Image").len(), 1);
+    }
+}

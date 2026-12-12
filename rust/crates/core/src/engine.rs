@@ -625,6 +625,23 @@ impl Engine {
         id: EditorialId,
         profile: MappingProfile,
     ) -> EngineResult<MappedId> {
+        self.map_editorial(id, profile, None)
+    }
+
+    pub fn apply_mapping_with(
+        &mut self,
+        id: EditorialId,
+        request: MappingRequest,
+    ) -> EngineResult<MappedId> {
+        self.map_editorial(id, request.profile, Some(request.references))
+    }
+
+    fn map_editorial(
+        &mut self,
+        id: EditorialId,
+        profile: MappingProfile,
+        policy: Option<ReferencePolicy>,
+    ) -> EngineResult<MappedId> {
         let state = self
             .documents
             .get_mut(&StageRef::Editorial(id).document())
@@ -633,7 +650,8 @@ impl Engine {
         let c = &state.compounds[&e.resolved.workspace.compound];
         let remaining =
             state.package.metadata.limits.max_artifact_bytes.get() - state.editorial_bytes;
-        let (view, diagnostics) = editorial::map(id, e, c, &state.package, profile, remaining)?;
+        let (view, diagnostics) =
+            editorial::map(id, e, c, &state.package, profile, policy, remaining)?;
         let bytes = editorial::size(
             &view,
             state.package.metadata.limits.max_artifact_bytes.get() - state.editorial_bytes,
@@ -831,7 +849,6 @@ impl Engine {
             supplements,
             remaining,
         )
-        .map(OperationOutput::new)
     }
     /// Retained, canonical serialized bytes charged to the editorial projection budget.
     pub fn editorial_stage_bytes(&self, document: DocumentId) -> EngineResult<SafeInteger> {
@@ -1027,7 +1044,13 @@ impl Engine {
                 profile.options()?;
                 Ok(OperationOutput::new(vec![]))
             }
-            (StageRef::Editorial(id), OperationSpec::ApplyMapping { profile }) => {
+            (
+                StageRef::Editorial(id),
+                OperationSpec::ApplyMapping { profile }
+                | OperationSpec::ApplyMappingWith {
+                    request: MappingRequest { profile, .. },
+                },
+            ) => {
                 self.editorial_document(id)?;
                 profile.validate(
                     self.package(stage.document())?

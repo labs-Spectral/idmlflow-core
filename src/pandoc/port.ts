@@ -5,6 +5,7 @@ import type { PandocAstBudget, MathMlConversionInput, MathMlConversionResult, Pa
 export interface WriterOwnership { accounting: RuntimeAccounting; retain(lease: RuntimeLease): void }
 
 export interface PandocAstPort {
+  readonly executionLimits?: Readonly<{maxHeapBytes?: number; maxRssBytes?: number; timeoutMs?: number}>
   readonly budget?: Readonly<PandocAstBudget>
   exportAst(ast: PandocDocument, format: PandocAstFormat, options: PandocAstOptions, ownership?: WriterOwnership): Promise<PandocAstResult>
   convertMathMl(input: MathMlConversionInput, signal?: AbortSignal, ownership?: WriterOwnership): Promise<MathMlConversionResult>

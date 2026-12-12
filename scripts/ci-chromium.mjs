@@ -1,5 +1,6 @@
 const required = [
   'abort_terminates_pandoc_worker',
+  'composed writers chapter',
   'writer metadata and repeated native images survive actual per-format readback',
   'blocked synchronous WASM leaves the host heartbeat live across cancellation',
 ]

@@ -74,6 +74,7 @@ export function createImageConversionPort(config: ImageConversionConfig, createW
   }
 
   return {
+    limits: Object.freeze(limits),
     async convert(input, signal, context) {
       if (closing) throw new Error('Image conversion port is disposed')
       if (active) throw new Error('Image conversion port has an active conversion')

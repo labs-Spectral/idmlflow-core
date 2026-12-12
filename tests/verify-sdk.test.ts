@@ -22,15 +22,27 @@ beforeAll(async () => {
       lib: { entry, formats: ['es'], fileName: () => 'bundle.js' },
     } })
   }
-  execFileSync('python3', ['scripts/sdk-notices.py', join(notices, 'collected')])
+  const current = join(notices, 'collected')
+  execFileSync('python3', ['scripts/sdk-notices.py', current])
+  // Synthetic archives through 0.4.0 predate the scoped link parser. Their verifier
+  // independently pins the original cargo.json and the complete license inventory.
+  const historical = join(notices, 'through-0.4.0')
+  cpSync(current, historical, { recursive: true })
+  const inventory = join(historical, 'cargo.json')
+  const crates = JSON.parse(readFileSync(inventory, 'utf8')) as { name: string, version: string }[]
+  for (const crate of crates.filter(crate => crate.name === 'iri-string')) {
+    rmSync(join(historical, 'cargo', crate.name + '-' + crate.version), { recursive: true })
+  }
+  writeFileSync(inventory, JSON.stringify(crates.filter(crate => crate.name !== 'iri-string'), null, 2) + '\n')
 }, 60_000)
 afterAll(() => rmSync(notices, { recursive: true, force: true }))
 
-const imageVersions = ['0.3.0', '0.4.0']
+const imageVersions = ['0.3.0', '0.4.0', '0.5.0']
 
 function fixture({
   brokenExport = false, license = 'AGPL-3.0-only', schema = 1, changes = {},
   exportChanges = {}, extraPath = '', version = '0.1.4', omit = '', alter = '',
+  noticeSet = ['0.1.4', '0.2.0', '0.3.0', '0.4.0'].includes(version) ? 'through-0.4.0' : 'collected',
 } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'sdk-check-'))
   const manifest = join(root, `idmlflow-sdk-${version}.json`),
@@ -100,7 +112,7 @@ function fixture({
     mkdirSync(join(pkg, path, '..'), { recursive: true })
     writeFileSync(join(pkg, path), data)
   }
-  cpSync(join(notices, 'collected'), join(pkg, 'notices'), { recursive: true })
+  cpSync(join(notices, noticeSet), join(pkg, 'notices'), { recursive: true })
   cpSync('src/pandoc/upstream', join(pkg, 'dist/pandoc/upstream'), { recursive: true })
   if (imageVersions.includes(version)) {
     cpSync('src/images/upstream', join(pkg, 'dist/images/upstream'), { recursive: true })
@@ -267,6 +279,24 @@ test.each(imageVersions)('schema-2 %s retains the image members in both deliveri
   } finally { rmSync(f.root, { recursive: true, force: true }) }
 })
 
+test.each([
+  ['0.4.0', 'collected'],
+  ['0.5.0', 'through-0.4.0'],
+])('%s rejects another release’s Cargo notice inventory', (version, noticeSet) => {
+  const f = fixture({ schema: 2, version, noticeSet })
+  try { expect(() => cli(f.args)).toThrow(/required notice: notices\/cargo.json/) }
+  finally { rmSync(f.root, { recursive: true, force: true }) }
+})
+
+test.each([
+  { omit: 'notices/cargo/iri-string-0.7.10/LICENSE-APACHE.txt' },
+  { alter: 'notices/cargo/iri-string-0.7.10/LICENSE-MIT.txt' },
+])('0.5.0 rejects a repacked archive with a missing or altered iri-string license %#', change => {
+  const f = fixture({ schema: 2, version: '0.5.0', ...change })
+  try { expect(() => cli(f.args)).toThrow(/incomplete or altered dependency notices/) }
+  finally { rmSync(f.root, { recursive: true, force: true }) }
+})
+
 describe.each(imageVersions)('%s image archive contract', version => {
   test.each(imageMembers)('rejects a missing or corrupted image member %s', path => {
     const f = fixture({ schema: 2, version, omit: path })
@@ -296,7 +326,7 @@ describe.each(imageVersions)('%s image archive contract', version => {
   })
 })
 
-test.each([[1, '0.2.0'], [1, '0.3.0'], [1, '0.4.0'], [2, '0.4.1'], [2, '0.2.1']] as const)(
+test.each([[1, '0.2.0'], [1, '0.3.0'], [1, '0.4.0'], [1, '0.5.0'], [2, '0.4.1'], [2, '0.2.1']] as const)(
   'rejects unsupported schema %i release %s', (schema, version) => {
     const f = fixture({ schema, version })
     try { expect(() => cli(f.args)).toThrow(/unsupported SDK release/) }
@@ -390,7 +420,7 @@ test.each([1, 2])('schema %i admits the publication workflow as a source input o
   } finally { rmSync(f.root, { recursive: true, force: true }) }
 })
 
-test.each([[1, '0.1.4'], [2, '0.1.4'], [2, '0.2.0'], [2, '0.3.0'], [2, '0.4.0']] as const)(
+test.each([[1, '0.1.4'], [2, '0.1.4'], [2, '0.2.0'], [2, '0.3.0'], [2, '0.4.0'], [2, '0.5.0']] as const)(
   'schema %i acquires pinned release %s and rechecks the shared cache', async (schema, version) => {
   const script = '../scripts/verify-sdk.mjs'
   const { acquireSdk } = await import(new URL(script, import.meta.url).href)

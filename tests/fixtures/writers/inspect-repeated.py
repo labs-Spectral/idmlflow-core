@@ -16,8 +16,11 @@ ids = []
 if fmt == "docx":
     metadata = xml("docProps/core.xml")
     custom = [p for p in xml("docProps/custom.xml") if p.get("name") == shelf] if "docProps/custom.xml" in z.namelist() else []
-    doc = xml("word/document.xml")
-    rel = {r.get("Id"): r.get("Target") for r in xml("word/_rels/document.xml.rels")}
+    part = sys.argv[2] if len(sys.argv) > 2 else "document"
+    assert part in ("document", "footnotes")
+    doc = xml("word/" + part + ".xml")
+    rel = {r.attrib["Id"]: r.attrib["Target"] for r in xml("word/_rels/" + part + ".xml.rels")
+           if r.get("Type", "").endswith("/image") and r.get("TargetMode", "Internal") == "Internal"}
     ids = [b.attrib["{http://schemas.openxmlformats.org/officeDocument/2006/relationships}embed"]
            for b in doc.findall(".//{http://schemas.openxmlformats.org/drawingml/2006/main}blip")]
     paths = [posixpath.join("word", rel[r]) for r in ids]

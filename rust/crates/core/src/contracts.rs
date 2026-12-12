@@ -280,6 +280,9 @@ pub enum OperationSpec {
     ApplyMapping {
         profile: MappingProfile,
     },
+    ApplyMappingWith {
+        request: MappingRequest,
+    },
     PreparePandoc {
         target: ProjectionTarget,
     },
@@ -1768,6 +1771,21 @@ pub struct MappingProfile {
     pub idml_space_policy: IdmlSpacePolicy,
     pub soft_hyphen_policy: SoftHyphenPolicy,
 }
+#[cfg_attr(feature = "contract-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ReferencePolicy {
+    KeepText,
+    Strict,
+}
+
+#[cfg_attr(feature = "contract-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MappingRequest {
+    pub profile: MappingProfile,
+    pub references: ReferencePolicy,
+}
 impl Default for MappingProfile {
     fn default() -> Self {
         Self {
@@ -1869,6 +1887,10 @@ pub struct MappedRun {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MappedDocument {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reference_policy: Option<ReferencePolicy>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub mapping_deleted_targets: Vec<SafeInteger>,
     /// Explicit character rule for each retained native mathematical field occurrence.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub math_field_rules: BTreeMap<SafeInteger, SafeInteger>,

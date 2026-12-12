@@ -59,6 +59,9 @@ pub struct ProjectionTarget {
     pub unavailable_resources: BTreeMap<ResourceId, MediaPlaceholder>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub image_conversion: Option<ImageConversionRecipe>,
+    /// Shared manifests require placement evidence for the full member path.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub require_qualified_media_path: bool,
 }
 impl Default for ProjectionTarget {
     fn default() -> Self {
@@ -72,6 +75,7 @@ impl Default for ProjectionTarget {
             metadata: BTreeMap::new(),
             unavailable_resources: BTreeMap::new(),
             image_conversion: None,
+            require_qualified_media_path: false,
         }
     }
 }

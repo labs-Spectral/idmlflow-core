@@ -31,7 +31,7 @@ test('built SDK declarations work in a strict ESM consumer', async (t) => {
   }
   writeFileSync(join(consumer, 'package.json'), JSON.stringify({ type: 'module' }))
   writeFileSync(join(consumer, 'index.ts'), `
-import { createBrowserRuntime, projectDocument, type ProjectedArtifact, type WordStyleName } from ${JSON.stringify(pkg.name)}
+import { createBrowserRuntime, projectDocument, checkComposition, composeDocument, type CompositionRequest, type ComposedArtifact, type ProjectedArtifact, type WordStyleName } from ${JSON.stringify(pkg.name)}
 import { createNodeIdmlWorkerFactory } from ${JSON.stringify(pkg.name + '/node')}
 
 declare const program: Parameters<typeof projectDocument>
@@ -40,6 +40,20 @@ declare const selection: Parameters<typeof runtime.convert>
 const names: readonly WordStyleName[] = [{family:'paragraph',roles:['quote'],name:'Quotation',referenceStyleId:'House'}]
 projectDocument(program[0],program[1],{format:'docx'},program[3],program[4],{...program[5],wordStyleNames:names})
 runtime.convert(selection[0],selection[1],{format:'docx'},{wordStyleNames:names})
+declare const composition: CompositionRequest
+declare const checked: Awaited<ReturnType<typeof checkComposition>>
+if (checked.exportable) {
+  const binding: string = checked.binding
+  runtime.compose(composition, { expectedBinding: binding })
+  composeDocument(program[0], composition, program[3], {budget:program[5].budget, expectedBinding:binding})
+} else {
+  const blocked: null = checked.binding
+}
+runtime.checkComposition(composition)
+declare const composed: ComposedArtifact
+const sha: string = composed.receipt.occurrences[0].source.sha256
+// @ts-expect-error The versioned composition receipt is distinct from a single native projection.
+const single: ProjectedArtifact = composed
 declare const artifact: ProjectedArtifact
 const writer = artifact.receipt.options.writer
 const notes: string[] = writer.noteKinds

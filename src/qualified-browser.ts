@@ -1,7 +1,9 @@
+import { checkComposition, composeDocument, type ComposeOptions, type CompositionRequest, type CompositionLimits } from './composition/index.js'
+import { compositionLimits as effectiveCompositionLimits } from './composition/budget.js'
 import { createBrowserImageConversionPort, type ImageConversionConfig, type ImageConversionLimits } from './images/index.js'
 import { collectAssembly, type AssemblyFile, type AssemblyLimits, type AssemblySource } from './assembly.js'
 import { createIdmlClient, type ResponseLease } from './client.js'
-import type { Limits, MappingProfile, ProjectionTarget } from './generated/contracts.js'
+import type { Limits, MappingProfile, ProjectionTarget, ReferencePolicy } from './generated/contracts.js'
 import { effectiveBudget, snapshotJson } from './pandoc/budget.js'
 import { captureWordStyleNames } from './docx/style-names.js'
 import { failure } from './pandoc/error.js'
@@ -19,6 +21,8 @@ export type BrowserRuntimeConfig = Pick<BrowserPandocAstConfig, 'budget' | 'load
   hostPolicy: BrowserHostPolicy
   limits: Limits
   assemblyLimits?: Pick<AssemblyLimits, 'maxAssemblyBytes'>
+  compositionLimits?: Partial<CompositionLimits>
+  occurrenceBudget?: BrowserPandocAstConfig['budget']
   wasmAssetUrl: URL
   maxSharedBytes?: number
 }
@@ -33,6 +37,7 @@ export function createQualifiedBrowserRuntime(config: QualifiedBrowserRuntimeCon
   validateRuntimeProfile(profile)
   const { limits, assemblyLimits, budget, wasmAssetUrl, maxSharedBytes, loadPandocWasm, loadImageMagickWasm, imageConversionLimits } = config
   return createBrowserRuntime({ hostPolicy: profile, limits, assemblyLimits, budget, wasmAssetUrl, maxSharedBytes,
+    compositionLimits: config.compositionLimits, occurrenceBudget: config.occurrenceBudget,
     loadPandocWasm, loadImageMagickWasm, imageConversionLimits })
 }
 
@@ -60,6 +65,8 @@ export function createBrowserRuntime(config: BrowserRuntimeConfig) {
   if (maxAssemblyBytes !== undefined && (!Number.isSafeInteger(maxAssemblyBytes) || maxAssemblyBytes <= 0))
     throw failure('invalid_contract', 'pandoc.validate', 'Invalid assembly ZIP byte limit')
   const budget = effectiveBudget(requestedBudget)
+  const compositionLimits = effectiveCompositionLimits(config.compositionLimits, budget)
+  const occurrenceBudget = effectiveBudget(config.occurrenceBudget ?? budget, budget)
   const capacity = createRuntimeBudget(Math.min(hostSharedBytes, requestedSharedBytes))
   // Both adapters validate their configuration now and create Workers on first use.
   const client = createIdmlClient({ limits, wasmAssetUrl, maxHeapBytes: idmlHeapBytes, accounting: capacity })
@@ -78,6 +85,24 @@ export function createBrowserRuntime(config: BrowserRuntimeConfig) {
   const lifetime = new AbortController()
   let active: Promise<unknown> | undefined
   let closing: Promise<void> | undefined
+  function startOperation() {
+    if (lifetime.signal.aborted) throw failure('port_disposed', 'pandoc.worker', 'Runtime disposed')
+    if (active) throw failure('invalid_contract', 'pandoc.worker', 'Runtime has an active conversion')
+    let resolve!: () => void
+    active = new Promise<void>(done => { resolve = done })
+    return () => { active = undefined; resolve() }
+  }
+  async function composed<T>(operation: (engine: typeof client, request: CompositionRequest,
+    writer: typeof port, options: ComposeOptions) => Promise<T>, request: CompositionRequest,
+    options: Pick<ComposeOptions, 'signal' | 'expectedBinding'>) {
+    const retire = startOperation()
+    try {
+      const { signal: caller, expectedBinding } = options
+      const signal = caller ? AbortSignal.any([caller, lifetime.signal]) : lifetime.signal
+      return await operation(client, request, port, { signal, expectedBinding, budget, accounting: capacity, occurrenceBudget,
+        compositionLimits, imageConversion: images, assemblyLimits: { ...limits, ...(maxAssemblyBytes !== undefined && { maxAssemblyBytes }) } })
+    } finally { retire() }
+  }
   return {
     get ownedBytes() {
       return capacity.ownedBytes
@@ -85,18 +110,19 @@ export function createBrowserRuntime(config: BrowserRuntimeConfig) {
     get peakBytes() {
       return capacity.peakBytes
     },
+    compose(request: CompositionRequest, options: Pick<ComposeOptions, 'signal' | 'expectedBinding'> = {}) {
+      return composed(composeDocument, request, options)
+    },
+    checkComposition(request: CompositionRequest, options: Pick<ComposeOptions, 'signal'> = {}) {
+      return composed(checkComposition, request, options)
+    },
     async convert(
       files: readonly AssemblyFile[],
       mapping: MappingProfile,
       target: ProjectionTarget,
-      options: Omit<ProjectionOptions, 'budget' | 'accounting' | 'retainArtifact'> = {},
+      options: Omit<ProjectionOptions, 'budget' | 'accounting' | 'retainArtifact'> & { referencePolicy?: ReferencePolicy } = {},
     ) {
-      if (lifetime.signal.aborted) throw failure('port_disposed', 'pandoc.worker', 'Runtime disposed')
-      if (active) throw failure('invalid_contract', 'pandoc.worker', 'Runtime has an active conversion')
-      let retired!: () => void
-      active = new Promise<void>((resolve) => {
-        retired = resolve
-      })
+      const retired = startOperation()
       const handles: ResponseLease[] = []
       const retainedHandle = { retainResponse: (lease: ResponseLease) => { handles.push(lease) } }
       let published: import('./runtime-accounting.js').RuntimeLease | undefined
@@ -105,6 +131,9 @@ export function createBrowserRuntime(config: BrowserRuntimeConfig) {
       let operationSignal: AbortSignal
       let artifact: ProjectedArtifact
       try {
+        const referencePolicy = options.referencePolicy
+        if (referencePolicy !== undefined && referencePolicy !== 'keep-text' && referencePolicy !== 'strict')
+          throw failure('invalid_contract', 'pandoc.validate', 'Invalid hyperlink policy')
         const markdownMediaDirectory = captureMarkdownMediaDirectory(options.markdownMediaDirectory)
         const supplied = options.imageConversion
         if (images && supplied)
@@ -159,7 +188,9 @@ export function createBrowserRuntime(config: BrowserRuntimeConfig) {
         try {
           const editorial = (await client.buildEditorial(doc, {}, { signal, ...retainedHandle })).value
           handles.at(-1)!.keep(editorial)
-          const mapped = (await client.applyMapping(editorial, capturedMapping, { signal, ...retainedHandle })).value
+          const mapped = (referencePolicy === undefined
+            ? await client.applyMapping(editorial, capturedMapping, { signal, ...retainedHandle })
+            : await client.applyMappingWith(editorial, { profile: capturedMapping, references: referencePolicy }, { signal, ...retainedHandle })).value
           handles.at(-1)!.keep(mapped)
           artifact = await projectWithCapturedStyles(client, mapped, capturedTarget, port, book.resourceHost, {
             referenceDoc, accounting: capacity, retainArtifact: lease => { published = lease },
@@ -181,7 +212,6 @@ export function createBrowserRuntime(config: BrowserRuntimeConfig) {
         if (source) await source.whenReadsSettled()
         reservation.release()
         published?.release()
-        active = undefined
         retired()
       }
       // Release can yield after conversion. Cancellation still owns publication.

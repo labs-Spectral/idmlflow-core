@@ -48,7 +48,7 @@ function internalPartPath(target: string | undefined, mode: string, source: stri
   if (resolved.origin === 'https://package.invalid') return resolved.pathname.slice(1)
 }
 
-function* relationshipEntries(part: XmlPart, scratch?: RuntimeLease) {
+export function* relationshipEntries(part: XmlPart, scratch?: RuntimeLease) {
   if (!isElement(part.root, 'Relationships', relationships)) throw invalidDocx('Invalid DOCX relationships root', part.path)
   const ids = new Set<string>()
   for (const rel of part.root.children) {

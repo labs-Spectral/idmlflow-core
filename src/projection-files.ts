@@ -1,5 +1,6 @@
+import type { ComposedOffice } from './composed-office.js'
 import type { DerivativeFiles } from './projection-images.js'
-import type { ProjectedMedia } from './projection.js'
+import type { ProjectedMedia, VerifiedWriterFiles } from './projection.js'
 import type { RuntimeAccounting, RuntimeLease } from './runtime-accounting.js'
 import { markupBytes, utf8Length } from './pandoc/budget.js'
 import { parseXml } from './docx/xml.js'
@@ -8,7 +9,7 @@ import { readReferenceStyles, reserveReferenceBookmarks, WordStylePlan, type Doc
 import { SaxesParser, type SaxesTagNS } from 'saxes'
 import { zipIndex, type SourceFile } from './assembly/zip-index.js'
 import { fixedByteView } from './wasm/bytes.js'
-import type { Output } from './generated/contracts.js'
+import { isContract, type Output } from './generated/contracts.js'
 import type { ResourceHost, ResourceRequest } from './resource-host.js'
 import type { PandocAstBudget, PandocAstFormat, PandocDocument } from './pandoc/types.js'
 import { failure, PandocError } from './pandoc/error.js'
@@ -35,13 +36,18 @@ function requireEqualBytes(bytes: ArrayLike<number> | null, existing: Uint8Array
 
 export async function readManifest(host: ResourceHost, request: ResourceRequest, signal: AbortSignal, owner?: RuntimeLease, existing?: Uint8Array<ArrayBuffer>) {
   const supply = await host.read(Object.freeze(request), signal)
+  if (!supply || typeof supply !== 'object') throw invalid('Expected a resource reply')
   try {
     signal.throwIfAborted()
     if (supply.jobId !== request.jobId || supply.sessionId !== request.sessionId || supply.generation !== request.generation ||
       supply.resourceId !== request.resourceId || supply.maxBytes !== request.maxBytes || supply.purpose !== 'image') {
       throw invalid('Resource reply belongs to another request')
     }
-    if (supply.status !== 'ok') throw supply.diagnostic
+    if (supply.status !== 'ok') {
+      if (!['missing', 'ambiguous', 'limit', 'cancelled'].includes(supply.status) || !isContract('Diagnostic', supply.diagnostic))
+        throw invalid('Expected a defined resource refusal and diagnostic')
+      throw supply.diagnostic
+    }
     const bytes = fixedByteView(supply.bytes)
     const length = bytes?.byteLength
     if (!bytes || length === undefined || length !== supply.byteLength || supply.ownership !== 'transfer' ||
@@ -58,12 +64,15 @@ export async function readManifest(host: ResourceHost, request: ResourceRequest,
 }
 
 export async function projectionFiles(resources: Output.ProjectionResource[], host: ResourceHost, generation: number,
-  format: PandocAstFormat, remaining: number, slots: number, signal: AbortSignal, owner?: RuntimeLease, accounting?: RuntimeAccounting, placementOwner = owner, derivatives?: DerivativeFiles) {
+  format: PandocAstFormat, remaining: number, slots: number, signal: AbortSignal, owner?: RuntimeLease, accounting?: RuntimeAccounting, placementOwner = owner, derivatives?: DerivativeFiles,
+  shared?: Map<string, Uint8Array<ArrayBuffer>>, localBudget?: {maxBytes:number;maxFiles:number}): Promise<VerifiedWriterFiles> {
   const sessionId = crypto.randomUUID()
   const media: ProjectedMedia[] = []
   const files: Record<string, Uint8Array<ArrayBuffer>> = Object.create(null)
   const paths = new Map<string, string>(), identities = new Map<string, string>()
   const content = new Map<string, { hash: string; mediaType: string }>()
+  let localBytes = localBudget?.maxBytes ?? remaining
+  let localFiles = localBudget?.maxFiles ?? slots
   for (const r of resources) {
     signal.throwIfAborted()
     placementOwner?.grow('projection placement and indexes', 512 + 4 * ((r.path?.length ?? 0) + (r.originalReference?.length ?? 0) + String(r.origin?.id ?? '').length))
@@ -92,11 +101,12 @@ export async function projectionFiles(resources: Output.ProjectionResource[], ho
     if (derived && (!png || bytes || derived.outputSha256 !== hash || derived.outputByteLength !== png.length ||
         derived.outputMediaType !== mediaType || mediaType !== 'image/png'))
       throw invalid('Writer derivative differs from native media identity')
-    const filename = pathFile ?? originFile ?? (derived ? 'r-derivative.' + derived.index + '.' + derived.sourceSha256 + '.png'
+    const filename = shared ? 'r-' + hash + '.' + extensions[mediaType] : pathFile ?? originFile ?? (derived ? 'r-derivative.' + derived.index + '.' + derived.sourceSha256 + '.png'
       : 'r-' + id + '.' + extensions[mediaType])
     const registered = content.get(filename)
-    if ((pathFile && originFile && pathFile !== originFile) ||
-        (registered && (registered.hash !== hash || registered.mediaType !== mediaType || (!pathFile && !originFile)))) {
+    if ((shared && ((pathFile && pathFile !== filename) || (originFile && originFile !== filename))) ||
+        (pathFile && originFile && pathFile !== originFile) ||
+        (registered && (registered.hash !== hash || registered.mediaType !== mediaType || (!shared && !pathFile && !originFile)))) {
       throw invalid('Conflicting qualified media identity')
     }
     paths.set(path, filename)
@@ -108,8 +118,10 @@ export async function projectionFiles(resources: Output.ProjectionResource[], ho
       item.location = filename
       item.locations = [filename]
     }
-    if (Object.hasOwn(files, filename)) {
-      const existing = files[filename]
+    if (localBudget && !registered && localFiles-- <= 0) throw limit()
+    const existing = files[filename] ?? shared?.get(filename)
+    if (existing) {
+      if (localBudget && !registered && (localBytes -= existing.length) < 0) throw limit()
       if (png) requireEqualBytes(png, existing, path)
       else if (origin.kind !== 'manifest') requireEqualBytes(bytes, existing, path)
       else if (!originFile) {
@@ -120,14 +132,15 @@ export async function projectionFiles(resources: Output.ProjectionResource[], ho
       continue
     }
     if (slots-- <= 0 || remaining <= 0) throw limit()
+    const available = localBudget ? Math.min(remaining, localBytes) : remaining
     let owned: Uint8Array<ArrayBuffer>
     if (png) {
-      if (png.length > remaining) throw limit()
+      if (png.length > available) throw limit()
       owned = png
     } else if (origin.kind === 'manifest') {
-      owned = await readManifest(host, { resourceId: origin.id, purpose: 'image', maxBytes: remaining, sessionId, generation, jobId: media.length }, signal, owner)
+      owned = await readManifest(host, { resourceId: origin.id, purpose: 'image', maxBytes: available, sessionId, generation, jobId: media.length }, signal, owner)
     } else {
-      if (!bytes || bytes.length > remaining) throw limit()
+      if (!bytes || bytes.length > available) throw limit()
       const length = bytes.length
       owner?.grow('writer media snapshot', length)
       owned = new Uint8Array(length)
@@ -136,7 +149,9 @@ export async function projectionFiles(resources: Output.ProjectionResource[], ho
     if (await sha256(owned, accounting) !== hash) throw failure('asset_integrity', 'pandoc.resources', 'Writer media differs from native qualification', path)
     item.byteLength = owned.length
     remaining -= owned.length
+    localBytes -= owned.length
     files[filename] = owned
+    shared?.set(filename, owned)
   }
   return { files, paths, media }
 }
@@ -174,13 +189,15 @@ type Citation = { citationPrefix: unknown[]; citationSuffix: unknown[]; citation
 const citationAffixes = ['citationPrefix', 'citationSuffix'] as const
 // This pass consumes the validated, owned final Pandoc AST. It has no IDML input.
 export function prepareWriterDocument(ast: PandocDocument, paths: Map<string, string>, format: PandocAstFormat, owner?: RuntimeLease,
-  wordStyles = format === 'docx' ? new WordStylePlan() : undefined) {
+  wordStyles = format === 'docx' ? new WordStylePlan() : undefined, composed = false) {
   const styles = new Map<string, string>()
   const used = new Set<string>()
   const office = format === 'odt' || format === 'docx'
   function visit(value: unknown, characterStyle: boolean, markdown?: 'normal' | 'raised', noteScope?: 'body' | 'indented', inDocxNote = false): boolean {
     if (value === null || typeof value !== 'object') return false
     const node = value as Node
+    if (composed && (node.t === 'RawInline' || node.t === 'RawBlock'))
+      throw failure('composition-raw-content', 'pandoc.export', 'Raw pass-through content cannot be composed')
     const indented = markdown && noteScope && (node.t === 'Para' || node.t === 'Plain') &&
       markdownNoteIndent(node.c, 'detect') === 'indent'
     if (markdown && noteScope === 'indented' && node.t === 'Str') {
@@ -293,7 +310,7 @@ function readXml(bytes: Uint8Array, budget: PandocAstBudget, open: (node: SaxesT
 
 /** Validate the actual expanded reference once before Pandoc receives the original ZIP bytes. */
 export async function verifyReference(bytes: Uint8Array<ArrayBuffer>, format: PandocAstFormat, budget: PandocAstBudget,
-  signal: AbortSignal, name: string, accounting?: RuntimeAccounting, referenceOwner?: RuntimeLease) {
+  signal: AbortSignal, name: string, accounting?: RuntimeAccounting, referenceOwner?: RuntimeLease, composition?: ComposedOffice) {
   const refs: DocxReference | undefined = format === 'docx' ? { paragraphs: new Map(), bookmarks: new Set() } : undefined
   let remaining = budget.maxInputBytes
   const members = new Set<string>()
@@ -319,7 +336,10 @@ export async function verifyReference(bytes: Uint8Array<ArrayBuffer>, format: Pa
     if (manifest) {
       const working = accounting?.reserve({ 'reference expanded manifest': manifest.size })
       try {
-        types = readContentTypes(parseXml(manifest.sourcePath, await manifest.read(signal), budget, working), archive)
+        const data = await manifest.read(signal)
+        const part = parseXml(manifest.sourcePath, data, budget, working)
+        composition?.inspect(part)
+        types = readContentTypes(part, archive)
       } finally { working?.release() }
     }
     const styleTypes = types && stylePartTypes(types, members)
@@ -327,23 +347,27 @@ export async function verifyReference(bytes: Uint8Array<ArrayBuffer>, format: Pa
       const working = accounting?.reserve({ 'reference expanded entry': file.size })
       try {
         const data = await file.read(signal)
+        const inspected = composition?.inspectPart(file.sourcePath) ? parseXml(file.sourcePath, data, budget, working) : undefined
+        if (inspected) composition!.inspect(inspected)
         if (format === 'odt' && file.sourcePath === 'mimetype') {
           working?.grow('reference decoded MIME', 4 * data.length)
           matchesFormat = new TextDecoder().decode(data) === 'application/vnd.oasis.opendocument.text'
         } else if (refs && (file.sourcePath === rootRelationships || file.sourcePath === mainRelationships)) {
-          checkStyleRelationships(parseXml(file.sourcePath, data, budget, working), path => members.has(path), styleTypes, working)
+          checkStyleRelationships(inspected ?? parseXml(file.sourcePath, data, budget, working), path => members.has(path), styleTypes, working)
         } else if (refs && (file.sourcePath === stylesPath || file.sourcePath === effectsPath)) {
-          readReferenceStyles(parseXml(file.sourcePath, data, budget, working), refs, referenceOwner)
+          readReferenceStyles(inspected ?? parseXml(file.sourcePath, data, budget, working), refs, referenceOwner)
         } else if (refs && types?.isStory(file.sourcePath)) {
-          reserveReferenceBookmarks(parseXml(file.sourcePath, data, budget, working), refs, referenceOwner)
+          reserveReferenceBookmarks(inspected ?? parseXml(file.sourcePath, data, budget, working), refs, referenceOwner)
           if (types.isDocument(file.sourcePath)) matchesFormat = true
         }
       } finally { working?.release() }
     }
+    composition?.finish(members)
     if (!matchesFormat) throw invalid('Reference document has a different package format')
     return refs
   } catch (error) {
     signal.throwIfAborted()
+    if (error instanceof PandocError && error.diagnostic.code.startsWith('composition-')) throw error
     const e = error as { code?: string; diagnostic?: { code: string } }
     const code = e?.code === 'limit_exceeded' || e?.diagnostic?.code === 'limit_exceeded' ? 'limit_exceeded' : 'invalid_contract'
     if (error instanceof PandocError && error.diagnostic.part &&
@@ -426,7 +450,7 @@ function retainedProperties(data: Uint8Array, part: string, requested: ReadonlyM
 
 // Verify actual output locations against qualified bytes, including writer-renamed assets.
 export async function verifyPackage(bytes: Uint8Array<ArrayBuffer>, format: PandocAstFormat, media: ProjectedMedia[],
-  styles: Map<string, string>, budget: PandocAstBudget, signal: AbortSignal, metadata: ReadonlyMap<string, string> = new Map(), accounting?: RuntimeAccounting, resultOwner?: RuntimeLease, wordStyles?: WordStylePlan) {
+  styles: Map<string, string>, budget: PandocAstBudget, signal: AbortSignal, metadata: ReadonlyMap<string, string> = new Map(), accounting?: RuntimeAccounting, resultOwner?: RuntimeLease, wordStyles?: WordStylePlan, composition?: ComposedOffice) {
   if (format === 'markdown') return
   const archive = accounting?.reserve({ 'writer verification Blob': bytes.length })
   let office: ReturnType<typeof inspectOdtStyles> | undefined
@@ -449,6 +473,7 @@ export async function verifyPackage(bytes: Uint8Array<ArrayBuffer>, format: Pand
       if (seen.has(name)) throw invalid('Duplicate file in writer package: ' + name)
       archive?.grow('writer package member', 128 + 2 * name.length)
       seen.add(name)
+      const inspectPart = composition?.inspectPart(name)
       const stylePart = name === 'styles.xml'
       const contentPart = name === 'content.xml'
       const wordStylePart = !!wordStyles?.byId.size && ['word/styles.xml','word/document.xml','word/footnotes.xml'].includes(name)
@@ -461,12 +486,14 @@ export async function verifyPackage(bytes: Uint8Array<ArrayBuffer>, format: Pand
       const imageMarkup = xhtml || (expected.size > 0 && (wordRelations || bookContent))
       const metadataPart = metadata.size > 0 && (format === 'docx' ? ['docProps/core.xml', 'docProps/custom.xml'].includes(name) :
         format === 'odt' ? name === 'meta.xml' : name === 'META-INF/container.xml' || name.endsWith('.opf'))
-      if (!image && !imageMarkup && !metadataPart && !wordStylePart && !(office && (stylePart || contentPart))) continue
+      if (!inspectPart && !image && !imageMarkup && !metadataPart && !wordStylePart && !(office && (stylePart || contentPart))) continue
       if (entry.file.size > remaining) throw limit()
       remaining -= entry.file.size
       const working = accounting?.reserve({ 'expanded writer entry': entry.file.size })
       try {
         const data = await entry.file.read(signal)
+        const inspected = inspectPart ? parseXml(name, data, budget, working) : undefined
+        if (inspected) composition!.inspect(inspected)
         if (!image) working?.grow('writer XML parsing', markupBytes(data))
         if (metadataPart) {
           if (name === 'META-INF/container.xml') {
@@ -481,7 +508,7 @@ export async function verifyPackage(bytes: Uint8Array<ArrayBuffer>, format: Pand
           embedded.set(name, await sha256(data, accounting))
           continue
         }
-        if (wordStylePart) wordStyles!.inspectFinal(parseXml(name,data,budget))
+        if (wordStylePart) wordStyles!.inspectFinal(inspected ?? parseXml(name,data,budget))
         if (office && (stylePart || contentPart)) office.inspect(data, stylePart)
         if (imageMarkup) readXml(data, budget, node => {
           if (wordRelations && node.uri === 'http://schemas.openxmlformats.org/package/2006/relationships' && node.local === 'Relationship') {
@@ -532,6 +559,7 @@ export async function verifyPackage(bytes: Uint8Array<ArrayBuffer>, format: Pand
       group.paths.add(path)
       uses.set(hash, group)
     }
+    composition?.finish(seen)
     office?.verify()
     wordStyles?.verify()
     for (const key of metadata.keys()) {

@@ -120,6 +120,22 @@ fn alternative<'a>(s: &Source<'a>, v: &EditorialMedia) -> Option<&'a str> {
         .filter(|s| !s.is_empty() && *s != "$ID/")
         .or_else(|| s.native.attr(v.graphic_node, "CustomAltText"))
 }
+// Files::resolve already validated the URI. A shared manifest cannot use its
+// chapter-local alias as evidence for an absolute authoring-machine path.
+fn full_member_suffix(reference: &str, member: &str) -> bool {
+    let Some(decoded) = crate::names::decode_uri(reference) else {
+        return false;
+    };
+    let mut components = decoded
+        .strip_prefix("file:")
+        .unwrap_or(&decoded)
+        .rsplit(['/', '\\'])
+        .filter(|part| !part.is_empty() && *part != ".");
+    member
+        .rsplit('/')
+        .all(|part| components.next() == Some(part))
+}
+
 pub(super) fn resources<'a>(
     s: &Source,
     m: &MappedDocument,
@@ -173,6 +189,38 @@ pub(super) fn resources<'a>(
             bytes: None,
             derivation: None,
         };
+        if target.require_qualified_media_path
+            && let Some(MediaOrigin::Manifest(id)) = &v.origin
+        {
+            let qualified = match v.matched_by {
+                Some(MediaMatch::RelativeToPart) => true,
+                Some(MediaMatch::Path) => {
+                    let reference = v.original_reference.as_deref().unwrap_or_default();
+                    spend(left, reference.len())?;
+                    let entry = cache
+                        .entry(&pkg.metadata.manifest, id)
+                        .ok_or_else(|| invalid("Missing manifest identity"))?;
+                    full_member_suffix(reference, &entry.relative_path)
+                }
+                _ => false,
+            };
+            if !qualified {
+                reserve_source(left, &r.source.part, r.source.native_id.as_deref())?;
+                spend(left, 256)?;
+                images.diagnostics.push(Diagnostic {
+                    phase: "media".into(),
+                    severity: Severity::Warning,
+                    code: "media-unqualified-path".into(),
+                    message: "Placement does not identify the full shared media path".into(),
+                    part: Some(r.source.part.clone()),
+                    locator: Some(r.source.locator),
+                });
+                r.origin = None;
+                r.placeholder = Some(Missing);
+                out.push(r);
+                continue;
+            }
+        }
         let kind = s.native.name(v.graphic_node);
         let convert = target.image_conversion.is_some() && kind == "Image";
         if let Some(origin) = &v.origin {
