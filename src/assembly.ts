@@ -1,6 +1,6 @@
 import { isContract, type Limits, type ResourceManifest } from './generated/contracts.js'
 import { normalizePath } from './assembly/path.js'
-import { zipIndex, type SourceFile } from './assembly/zip-index.js'
+import { rejectFileParents, zipIndex, type SourceFile } from './assembly/zip-index.js'
 import { LeasePool, type ResourceHost } from './resource-host.js'
 import { failure } from './worker/protocol.js'
 import type { OpenInput, ReadonlyResourceManifest } from './client.js'
@@ -53,7 +53,7 @@ async function collect(files: readonly AssemblyFile[], limits: Limits, maxAssemb
   let metadataLeft = limits.maxArtifactBytes
   let expandedLeft = limits.maxExpandedBytes
   let entriesLeft = limits.maxEntries
-  const members = new Map<string, Map<string, AssemblyMember | null>>()
+  const members = new Map<string, Map<string, AssemblyMember>>()
   const loosePaths = new Map<string, boolean>()
 
   function charge(path: string, overhead: number) {
@@ -63,18 +63,20 @@ async function collect(files: readonly AssemblyFile[], limits: Limits, maxAssemb
     metadataLeft -= encoder.encode(path).byteLength + overhead
     if (metadataLeft < 0) throw over('Assembly index metadata')
   }
-  async function add(container: string, archivePath: string | undefined, sourcePath: string, file?: SourceFile) {
+  function chargeExpansion(size: number) {
+    if (!Number.isSafeInteger(size) || size < 0 || size > expandedLeft) throw over('Assembly expanded bytes')
+    expandedLeft -= size
+  }
+  async function add(container: string, archivePath: string | undefined, sourcePath: string, path: string, file?: SourceFile, appleDoubleBytes?: number) {
     if (entriesLeft-- <= 0) throw over('Assembly entry count')
     if (archivePath !== undefined) charge(sourcePath, 128)
-    const path = normalizePath(sourcePath)
     if (file && /[\\/]$/u.test(sourcePath)) throw failure('invalid_path', 'Expected an assembly file', 'assembly')
     let scope = members.get(container)
     if (!scope) members.set(container, scope = new Map())
-    if (scope.has(path)) throw failure('ambiguous_path', 'Duplicate normalized assembly path', 'assembly')
-    if (!file) { scope.set(path, null); return }
+    if (appleDoubleBytes !== undefined) { chargeExpansion(appleDoubleBytes); return }
+    if (!file) return
     if (path.toLowerCase().endsWith('.zip')) throw failure('invalid_archive', 'Nested assembly ZIP', 'assembly')
-    if (!Number.isSafeInteger(file.size) || file.size < 0 || file.size > expandedLeft) throw over('Assembly expanded bytes')
-    expandedLeft -= file.size
+    chargeExpansion(file.size)
     const idml = path.toLowerCase().endsWith('.idml')
     if (idml && file.size > limits.maxPackageBytes) throw over('IDML package bytes')
     // Hash the source identity, without reading the resource. JSON preserves component boundaries.
@@ -101,11 +103,12 @@ async function collect(files: readonly AssemblyFile[], limits: Limits, maxAssemb
         index?.grow('retained ZIP directory and comments', 8 * size)
         metadataLeft -= size
         if (metadataLeft < 0) throw over('Aggregate ZIP index metadata')
-      }, signal, accounting)) {
-        await add(path, relativePath, entry.sourcePath, entry.directory ? undefined : entry.file)
+      }, signal, accounting, { mode: 'assembly', maxEntries: entriesLeft })) {
+        await add(path, relativePath, entry.sourcePath, entry.relativePath,
+          entry.directory || entry.appleDouble ? undefined : entry.file, entry.appleDouble ? entry.size : undefined)
       }
     } else {
-      await add('', undefined, relativePath, { sourcePath: relativePath, size: blob.size, async read(active) {
+      await add('', undefined, relativePath, path, { sourcePath: relativePath, size: blob.size, async read(active) {
         active.throwIfAborted()
         return new Uint8Array(await blob.arrayBuffer())
       } })
@@ -121,12 +124,10 @@ async function collect(files: readonly AssemblyFile[], limits: Limits, maxAssemb
     } }
   }
   for (const [container, scope] of members) {
-    rejectFileParents(scope)
     const listed: AssemblyMember[] = []
     const manifest: ResourceManifest = []
     const allowed = new Map<string, ResourceManifest[number]>()
     for (const [path, member] of scope) {
-      if (member === null) continue
       if (path.toLowerCase().endsWith('.idml')) { listed.push(member); continue }
       const entry = Object.freeze({ resourceId: member.resourceId, relativePath: path, byteLength: storage.get(member.resourceId)!.size })
       manifest.push(entry)
@@ -168,16 +169,3 @@ async function collect(files: readonly AssemblyFile[], limits: Limits, maxAssemb
 }
 
 function compare(a: string, b: string) { return a < b ? -1 : a > b ? 1 : 0 }
-
-// Sorting with the trailing separator makes every file immediately precede its first descendant.
-// This avoids re-hashing each ancestor prefix of a long source path.
-function rejectFileParents(paths: ReadonlyMap<string, unknown>) {
-  const sorted = Array.from(paths, ([path, file]) => ({ prefix: path + '/', file }))
-    .sort((a, b) => compare(a.prefix, b.prefix))
-  for (let i = 1; i < sorted.length; i++) {
-    const parent = sorted[i - 1]
-    if (parent.file && sorted[i].prefix.startsWith(parent.prefix)) {
-      throw failure('ambiguous_path', 'An assembly file is also a directory', 'assembly')
-    }
-  }
-}

@@ -16,8 +16,21 @@ export function pngWithComment(comment: string) {
   return Uint8Array.from(Buffer.concat([png.subarray(0, -12), length, chunk, checksum, png.subarray(-12)]))
 }
 
-export function zip(entries: [string, Uint8Array, string?][], archiveComment = '') {
-  const input = JSON.stringify(entries.map(([name, bytes, comment = '']) => [name, Buffer.from(bytes).toString('base64'), comment]))
+interface RawZipName {
+  raw: Uint8Array
+  efs?: boolean
+  mode?: number
+  unicodePath?: Uint8Array
+  unicodeVersion?: number
+  unicodeCrcFlip?: number
+}
+
+export function zip(entries: [string | RawZipName, Uint8Array, string?][], archiveComment = '') {
+  const base64 = (value: Uint8Array) => Buffer.from(value).toString('base64')
+  const input = JSON.stringify(entries.map(([name, bytes, comment = '']) => [
+    typeof name === 'string' ? name : { ...name, raw: base64(name.raw), unicodePath: name.unicodePath && base64(name.unicodePath) },
+    base64(bytes), comment,
+  ]))
   return new Uint8Array(execFileSync('python3', ['tests/fixtures/assembly-zip.py', archiveComment], { input }))
 }
 export const file = (relativePath: string, bytes: Uint8Array) => ({ relativePath, file: new Blob([new Uint8Array(bytes)]) })
