@@ -22,7 +22,18 @@ beforeAll(async () => {
       lib: { entry, formats: ['es'], fileName: () => 'bundle.js' },
     } })
   }
-  execFileSync('python3', ['scripts/sdk-notices.py', join(notices, 'collected')])
+  const current = join(notices, 'collected')
+  execFileSync('python3', ['scripts/sdk-notices.py', current])
+  // Synthetic archives through 0.4.0 predate the scoped link parser. Their verifier
+  // independently pins the original cargo.json and the complete license inventory.
+  const historical = join(notices, 'through-0.4.0')
+  cpSync(current, historical, { recursive: true })
+  const inventory = join(historical, 'cargo.json')
+  const crates = JSON.parse(readFileSync(inventory, 'utf8')) as { name: string, version: string }[]
+  for (const crate of crates.filter(crate => crate.name === 'iri-string')) {
+    rmSync(join(historical, 'cargo', crate.name + '-' + crate.version), { recursive: true })
+  }
+  writeFileSync(inventory, JSON.stringify(crates.filter(crate => crate.name !== 'iri-string'), null, 2) + '\n')
 }, 60_000)
 afterAll(() => rmSync(notices, { recursive: true, force: true }))
 
@@ -100,7 +111,8 @@ function fixture({
     mkdirSync(join(pkg, path, '..'), { recursive: true })
     writeFileSync(join(pkg, path), data)
   }
-  cpSync(join(notices, 'collected'), join(pkg, 'notices'), { recursive: true })
+  const noticeSet = ['0.1.4', '0.2.0', '0.3.0', '0.4.0'].includes(version) ? 'through-0.4.0' : 'collected'
+  cpSync(join(notices, noticeSet), join(pkg, 'notices'), { recursive: true })
   cpSync('src/pandoc/upstream', join(pkg, 'dist/pandoc/upstream'), { recursive: true })
   if (imageVersions.includes(version)) {
     cpSync('src/images/upstream', join(pkg, 'dist/images/upstream'), { recursive: true })
