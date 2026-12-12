@@ -47,7 +47,7 @@ NPM_EXPORTS = {
     key: {"types": stem + ".d.ts", "import": stem + ".js"}
     for key, stem in {**EXPORT_STEMS, "./wasm": "./wasm/idmlflow"}.items()
 }
-IMAGE_RELEASES = ("0.3.0", "0.4.0")
+IMAGE_RELEASES = ("0.3.0", "0.4.0", "0.5.0")
 IMAGE_EXPORT = {"types": "./dist/images/index.d.ts", "import": "./dist/images/index.js"}
 IMAGE_REQUIRED = {
     "dist/images/images.worker.js": "browser-image-worker",
@@ -80,12 +80,21 @@ NOTICE_FILES = {
     "notices/LICENSE-saxes.txt": "0fac2374380621b22e6b50451057721a9c52935b02d16d106a9f04897f061d0e",
     "notices/NOTICE.md": "711aa12e2a4aa0d81c3d00b9b43f7e936d125991713859258beac0eb5a7ad881",
     "notices/Rust-standard-library.html": "d93d65853736bde4e8649691233a98848ba709673873aeb39487bc1ca6ee292a",
-    "notices/cargo.json": "19931e75d33694852ae189af37ca38692e880c57186922884c46ba94e29c4512",
     "notices/fontmap-history.md": "60662af1cc2fc461f924a3081c1b63a5bfe8a64714b170aab146b6672863663c",
     "notices/fontmap-sources.json": "ded8f4baf2ccfdf318953c95db179a2515ff31bcde80a3fe772caed21db4ea8e",
     "notices/registry.json": "a57b86b674db7230eb190228b8149d6f981b006e68bbc3db6cbe494f5dfc180a",
 }
-DEPENDENCY_NOTICES = "2d2abc528b2d9834c966e7093aafd4684918ebdbf54e90d3589eec065de71e99"
+# Each release pins both cargo.json and all shipped Cargo, registry and Rust license files.
+NOTICE_PROFILES = {
+    **dict.fromkeys(("0.1.4", "0.2.0", "0.3.0", "0.4.0"), (
+        "19931e75d33694852ae189af37ca38692e880c57186922884c46ba94e29c4512",
+        "2d2abc528b2d9834c966e7093aafd4684918ebdbf54e90d3589eec065de71e99",
+    )),
+    "0.5.0": (
+        "4ed5891a425c77cf700eaa110541141f7cfe54809824754bf773f344dfe23216",
+        "8bfb308cf7a314498ca269bb6e61fff83823ead5af9728456eb151063d1ae970",
+    ),
+}
 
 # These repository paths never become archive members or extraction paths.
 SOURCE_ONLY = {
@@ -127,7 +136,8 @@ def role(path):
         return IMAGE_REQUIRED[path]
     if path in {"docs/api.md", "CONTRIBUTING.md"} or (path.startswith("legal/") and path.endswith(".md")):
         return "documentation"
-    if path in NOTICE_FILES or path in IMAGE_NOTICES or path.startswith(("notices/cargo/", "notices/registry/", "notices/rust-licenses/")):
+    if (path == "notices/cargo.json" or path in NOTICE_FILES or path in IMAGE_NOTICES
+            or path.startswith(("notices/cargo/", "notices/registry/", "notices/rust-licenses/"))):
         return "notice"
     if path.startswith("dist/") and path.endswith(".d.ts"):
         return "declaration"
@@ -274,17 +284,19 @@ def positions(meta, published):
     require(meta["binary"] == BINARY and meta["textSnapshot"] == sorted(expected.keys() - {BINARY}),
             "invalid text/binary inventory")
     require(sum(row["bytes"] for row in entries) <= MAX_EXPANDED, "expanded inventory too large")
-    notices = {**NOTICE_FILES, **IMAGE_NOTICES} if version in IMAGE_RELEASES else NOTICE_FILES
+    cargo_inventory, dependency_digest = NOTICE_PROFILES[version]
+    notices = {**NOTICE_FILES, "notices/cargo.json": cargo_inventory}
+    if version in IMAGE_RELEASES:
+        notices.update(IMAGE_NOTICES)
     for name, digest in notices.items():
         require(name in expected and expected[name]["sha256"] == digest,
                 "missing or altered required notice: " + name)
-    # UTF-8 lines of "path SHA-256", ordered by the complete path. This
-    # pins all 99 Cargo, 8 registry and 12 Rust license files together.
+    # UTF-8 lines of "path SHA-256", ordered by the complete path.
     dependency_notices = "".join(
         f"{name} {expected[name]['sha256']}\n" for name in sorted(expected)
         if name.startswith(("notices/cargo/", "notices/registry/", "notices/rust-licenses/"))
     )
-    require(hash_bytes(dependency_notices.encode()) == DEPENDENCY_NOTICES,
+    require(hash_bytes(dependency_notices.encode()) == dependency_digest,
             "incomplete or altered dependency notices")
     return expected
 
