@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { test } from 'node:test'
 import { checkComposition, composeDocument, createIdmlClient, createRuntimeBudget, runtimeProfiles } from '@spectral_labs/idmlflow'
@@ -104,4 +105,34 @@ test('a reviewed native policy loss can be corrected, bound and written once wit
   assert.equal(placement?.assetKey, null)
   assert.match(new TextDecoder().decode(ambiguous.bytes), /Image unavailable \(ambiguous\)/)
   assert.equal(ledger.ownedBytes, 0)
+})
+
+test('composed DOCX resolves a shared still WebP and a distinct note image through the owning story', async t => {
+  const { engine: limits, pandoc: budget, timeoutMs } = runtimeProfiles.cli
+  const client = createIdmlClient({ limits, workerFactory: createNodeIdmlWorkerFactory() })
+  const port = createNodePandocAstPort({ pandocWasmPath: resolve('assets/pandoc/pandoc.wasm'), budget, timeoutMs })
+  t.after(async () => { await port.dispose(); await client.dispose() })
+  const { webp, png } = JSON.parse(readFileSync('tests/fixtures/synthetic/media/formats.json', 'utf8'))
+  const files = [
+    { relativePath: 'Book.idml', file: new Blob([execFileSync('python3', ['tests/fixtures/writers/book.py', 'note-images'])]) },
+    { relativePath: 'Links/plate.webp', file: new Blob([Buffer.from(webp.base64, 'base64')]) },
+    { relativePath: 'Links/detail.png', file: new Blob([Buffer.from(png.base64, 'base64')]) },
+  ]
+  const mapping = { rules: [{ source: { category: 'paragraph', name: 'Body' }, target: { kind: 'Para' } }] }
+  const request = { occurrences: [{ id: 'plates', source: { files }, scope: 'chapter', mapping }],
+    order: { source: 'manual', modifiedByUser: false }, referencePolicy: 'strict', target: { format: 'docx' } }
+  const ready = await checkComposition(client, request, port, { budget })
+  assert.equal(ready.exportable, true, JSON.stringify(ready.issues))
+  const artifact = await composeDocument(client, request, port, { budget, expectedBinding: ready.binding })
+  const inspect = story => JSON.parse(execFileSync('python3', [
+    'tests/fixtures/writers/inspect-repeated.py', 'docx', story,
+  ], { input: artifact.bytes }))
+  const body = inspect('document'), note = inspect('footnotes')
+  assert.deepEqual(body.drawingSha256, [webp.sha256])
+  assert.deepEqual(note.drawingSha256, [png.sha256, webp.sha256])
+  assert.equal(note.drawingPaths[1], body.drawingPaths[0])
+  assert.match(note.drawingPaths[1], /^word\/media\/rId[0-9]+\.webp$/)
+  assert.deepEqual(artifact.receipt.occurrences[0].media.map(m => [m.location, m.sha256]), [
+    [body.drawingPaths[0], webp.sha256], [note.drawingPaths[0], png.sha256], [note.drawingPaths[1], webp.sha256],
+  ])
 })

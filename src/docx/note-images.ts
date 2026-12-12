@@ -30,7 +30,7 @@ export async function repairNoteImages(parts: DocxParts, owner?: RuntimeLease) {
       const target = attribute(rel, 'Target', '')
       if (!ids.has(id) || attribute(rel, 'Type', '') !== office + '/image' ||
         (attribute(rel, 'TargetMode', '') ?? 'Internal') !== 'Internal' || !target) continue
-      if (/^rId[0-9]+$/.test(id) && /^media\/rId[0-9]+\.(?:png|jpg|jpeg|gif)$/i.test(target) &&
+      if (/^rId[0-9]+$/.test(id) && /^media\/rId[0-9]+\.(?:png|jpg|jpeg|gif|webp)$/i.test(target) &&
         target.slice('media/'.length, target.lastIndexOf('.')) === id && parts.has('word/' + target)) {
         owner?.grow('footnote image relationship target', 128 + 2 * target.length)
         donor.set(id, target)

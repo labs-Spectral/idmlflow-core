@@ -45,6 +45,10 @@ if "endnote" in sys.argv:
 if "chapter-east" in sys.argv or "chapter-west" in sys.argv:
     region = "Eastern" if "chapter-east" in sys.argv else "Western"
     story = story.replace("Meridian Atlas", region + " Atlas").replace("Links/plate.tif", "Links/invalid.png")
+if "note-images" in sys.argv:
+    story = figure(1, "Links/plate.webp", "Shared plate")
+    note = para("body", run("Note plates")) + figure(2, "Links/detail.png", "Detail") + figure(3, "Links/plate.webp", "Shared plate")
+    story += para("body", f'<CharacterStyleRange><Content>See plates</Content><Footnote Self="note">{note}</Footnote></CharacterStyleRange>')
 if "compose" in sys.argv:
     region = sys.argv[sys.argv.index("compose") + 1]
     # Both sources deliberately reuse every native ID, list family and link source.
