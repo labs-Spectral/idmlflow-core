@@ -191,6 +191,16 @@
     "sha256": "bef9b4dba147f6487ebdd8ade125c795e2885c78592ffa25248c84664390287d",
     "manifest": []
   },
+  "pandoc-policy-reviewed-unicode": {
+    "generator": "synthetic/pandoc/projection.py",
+    "sha256": "44ee4da50ddfae4afbbba0accecf39991993af3a57c8693c0677805e6f969523",
+    "manifest": []
+  },
+  "pandoc-policy-reviewed-leading-mark": {
+    "generator": "synthetic/pandoc/projection.py",
+    "sha256": "00b3e4ce64c7a08bf278edda23d0164046d4b420905208976cf5c48bd33e8898",
+    "manifest": []
+  },
   "pandoc-policy-note": {
     "generator": "synthetic/pandoc/projection.py",
     "sha256": "f6ebd398587b53cc8f835b977e3976a626b5dd9c2b17d3032c22011a3f9e2a1c",

@@ -1,6 +1,7 @@
 //! Qualify links against this projection's actual anchors. Private markers exist only during rendering.
 use super::*;
 use iri_string::types::IriReferenceStr;
+use unicode_normalization::char::is_combining_mark;
 
 fn mail_domain(domain: &str) -> bool {
     if let Some(literal) = domain.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
@@ -10,14 +11,19 @@ fn mail_domain(domain: &str) -> bool {
             literal.parse::<std::net::Ipv4Addr>().is_ok()
         };
     }
+    // DNS octet limits apply to A-labels. The UTF-8 length of a Unicode label
+    // is not its encoded DNS length; keep the original IRI spelling for the writer.
     !domain.is_empty()
-        && domain.len() <= 253
+        && (!domain.is_ascii() || domain.len() <= 253)
         && domain.split('.').all(|label| {
             !label.is_empty()
-                && label.len() <= 63
+                && (!label.is_ascii() || label.len() <= 63)
+                && !label.starts_with(is_combining_mark)
                 && !label.starts_with('-')
                 && !label.ends_with('-')
-                && label.chars().all(|c| c.is_alphanumeric() || c == '-')
+                && label
+                    .chars()
+                    .all(|c| c.is_alphanumeric() || c == '-' || is_combining_mark(c))
         })
 }
 

@@ -1114,7 +1114,11 @@ fn scoped_reviewed_external_destination_removed_by_mapping() {
 
 #[test]
 fn scoped_reviewed_decoded_host_and_mail_domain() {
-    for case in ["pandoc-policy-reviewed-host", "pandoc-policy-reviewed-mail"] {
+    for case in [
+        "pandoc-policy-reviewed-host",
+        "pandoc-policy-reviewed-mail",
+        "pandoc-policy-reviewed-leading-mark",
+    ] {
         let blocks = reviewed_loss(case, "link-removed-non-portable-target");
         assert_eq!(
             blocks,
@@ -1162,5 +1166,20 @@ fn scoped_reviewed_valid_destinations_and_mixed_whitespace() {
             serde_json::json!([{"t":"Space"},{"t":"Str","c":"earlier"},{"t":"Space"}])
         );
         assert_eq!(blocks[1]["c"], serde_json::json!([{"t":"Space"}]));
+    }
+}
+
+#[test]
+fn scoped_reviewed_mail_domain_preserves_nonleading_combining_marks() {
+    for policy in ["keep-text", "strict"] {
+        let out = policy_projection("pandoc-policy-reviewed-unicode", policy).unwrap();
+        assert!(out.diagnostics.is_empty(), "{:?}", out.diagnostics);
+        assert_eq!(out.value.ast["blocks"][1]["c"][0]["t"], "Link");
+        let link = &out.value.ast["blocks"][0]["c"][0];
+        assert_eq!(link["t"], "Link");
+        assert_eq!(
+            link["c"][2][0],
+            "mailto:user@%E0%A4%B9%E0%A4%BF%E0%A4%A8%E0%A5%8D%E0%A4%A6%E0%A5%80.example"
+        );
     }
 }

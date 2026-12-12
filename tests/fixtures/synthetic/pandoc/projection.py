@@ -84,6 +84,9 @@ elif case.startswith("pandoc-policy-reviewed-"):
         "host": [("https://bad%3Chost.example/", "<Content>retained</Content>")],
         "mail": [("mailto:user@example.test:xyz", "<Content>retained</Content>")],
         "whitespace": [("https://example.test/", "<Content> </Content><Br/><Content>\u00a0</Content>")],
+        "leading-mark": [("mailto:user@%CC%81bad.example", "<Content>retained</Content>")],
+        "unicode": [("mailto:user@%E0%A4%B9%E0%A4%BF%E0%A4%A8%E0%A5%8D%E0%A4%A6%E0%A5%80.example", "<Content>contact</Content>"),
+                    ("mailto:user@" + "%E6%BC%A2" * 24 + ".example", "<Content>long unicode</Content>")],
         "controls": [
             ("https://%65xample.test:443/path", "<Content> earlier </Content><Br/><Content> </Content>"),
             ("mailto:reader+local@example.test", "<Content>mail</Content>"),
