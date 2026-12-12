@@ -1,6 +1,6 @@
 # Using IDMLFlow
 
-Install the exact npm version with `npm install --save-exact @spectral_labs/idmlflow@0.4.0` once it is public. A verified tarball is also supported. See the [package installation instructions](../README.md#use-the-package).
+Install the exact npm version with `npm install --save-exact @spectral_labs/idmlflow@0.5.0` once it is public. A verified tarball is also supported. See the [package installation instructions](../README.md#use-the-package).
 
 ## Low-level IDML WASM
 
@@ -247,7 +247,7 @@ export async function exportChapters(client, port, budget, chapters) {
 }
 ```
 
-Keep the 0.4.0 SDK, Workers and IDML WASM together when upgrading a full install, hydrated text snapshot or custom WASM URL. Pandoc 3.9 and the optional ImageMagick 0.0.46 WASM package retain their existing pins.
+Use the same version of the SDK, Workers and IDML WASM when upgrading a full install, hydrated text snapshot or custom WASM URL. Pandoc 3.9 and the optional ImageMagick 0.0.46 WASM package retain their existing pins.
 
 ### Word style names
 
