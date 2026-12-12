@@ -63,7 +63,8 @@ export class ComposedOffice {
       }
       if (attribute(node, 'base', 'http://www.w3.org/XML/1998/namespace'))
         throw failure('composition-unsafe-link', 'pandoc.export', 'Inherited XML base can redirect Office links', path)
-      if ((uri === text && local === 'section-source') || (uri === office && local === 'dde-source'))
+      if ((uri === text && (local === 'section-source' || local === 'dde-connection-decl')) ||
+          (uri === office && local === 'dde-source'))
         throw failure('composition-unsafe-link', 'pandoc.export', 'Linked OpenDocument content cannot be composed', path)
       for (const a of Object.values(node.tag.attributes)) {
         if (!['href', 'althref', 'src'].includes(a.local) || !a.value) continue

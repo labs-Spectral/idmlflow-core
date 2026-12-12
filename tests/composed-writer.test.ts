@@ -203,7 +203,8 @@ test.each(['reference','output'] as const)('qualifies ODF linked content in the 
     return run('odt',undefined,[],true)
   }
   for (const link of ['<t:section t:name="Borrowed"><t:section-source x:href="../adjacent.odt"/></t:section>',
-    '<tbl:table-source x:href="adjacent.ods"/>','<d:object x:href="MissingFormula/"/>']) {
+    '<tbl:table-source x:href="adjacent.ods"/>','<d:object x:href="MissingFormula/"/>',
+    '<t:dde-connection-decls><t:dde-connection-decl t:name="Fixture" o:dde-application="Inert" o:dde-topic="Example" o:dde-item="Label"/></t:dde-connection-decls>']) {
     await expect(inspect(packageWith(link))).rejects.toMatchObject({diagnostic:{code:'composition-unsafe-link',part:'content.xml'}})
   }
   await expect(inspect(packageWith('<d:image x:href="%2FPictures/own.png"/>',[['Pictures/own.png',png]])))
@@ -251,5 +252,24 @@ test.each([
   expect(result).toBe(exit === 'throw' ? callbackFailure : rejectWriter ? writerFailure : 'callback result')
   expect(builtReceipt).toBe(!rejectWriter)
   expect(handoffs).toBe(exit === 'return' && !rejectWriter ? 1 : 0)
+  expect(ledger.ownedBytes).toBe(0)
+})
+
+test.each(['check','write'] as const)('cancellation at callback return prevents %s handoff', async phase => {
+  const ledger = createRuntimeBudget(1_000_000), stop = new AbortController()
+  let handoffs = 0
+  const oneByte: PandocAstPort = {...port, async exportAst() {
+    return {runtimeVersion:'3.9', mimeType:'text/markdown', bytes:Uint8Array.of(65), stderr:''}
+  }}
+  const result = projection.withPreparedWriter({format:'markdown'},oneByte,{
+    budget, signal:stop.signal, accounting:ledger, retainArtifact(lease) { handoffs++; lease.release() },
+  }, async () => ({ast:document(), metadata:{}, paragraphs:[], capabilities:[], resourceCount:0, resolveFiles:async () => emptyFiles()}),
+  async ready => {
+    const value = phase === 'write' ? await ready.write(() => ({receipt:'book',diagnostics:[]})) : 'checked'
+    stop.abort()
+    return value
+  })
+  await expect(result).rejects.toMatchObject({name:'AbortError'})
+  expect(handoffs).toBe(0)
   expect(ledger.ownedBytes).toBe(0)
 })

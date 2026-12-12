@@ -411,19 +411,20 @@ export async function withPreparedWriter<T>(target: Pick<ProjectionTarget, 'form
       drained = started.then(() => {}, () => {})
       return started
     }
+    let value: T
     try {
-      const value = await use({ reference, write })
-      available = false
-      if (inFlight) {
-        await inFlight
-        if (publication && options.retainArtifact) { options.retainArtifact(publication); handedOff = true }
-      }
-      return value
-    } finally {
+      value = await use({ reference, write })
+    } catch (error) {
       available = false
       // A callback exception keeps precedence while all writer ownership drains.
       if (drained) await drained
+      throw error
     }
+    available = false
+    if (inFlight) await inFlight
+    signal.throwIfAborted()
+    if (inFlight && publication && options.retainArtifact) { options.retainArtifact(publication); handedOff = true }
+    return value
   } finally {
     returned?.release()
     verification?.release()
