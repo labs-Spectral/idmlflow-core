@@ -559,6 +559,10 @@ export interface ProjectionTarget {
   omitNumbers?: OmitGeneratedNumber[]
   profileVersion?: number
   rawContracts?: RawContract[]
+  /**
+   * Shared manifests require placement evidence for the full member path.
+   */
+  requireQualifiedMediaPath?: boolean
   standalone?: boolean
   unavailableResources?: {
     [k: string]: MediaPlaceholder
@@ -1885,6 +1889,10 @@ export declare namespace Output {
     omitNumbers: OmitGeneratedNumber[]
     profileVersion: number
     rawContracts: RawContract[]
+    /**
+     * Shared manifests require placement evidence for the full member path.
+     */
+    requireQualifiedMediaPath?: boolean
     standalone: boolean
     unavailableResources: {
       [k: string]: MediaPlaceholder
