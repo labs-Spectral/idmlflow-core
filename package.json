@@ -56,7 +56,7 @@
     "test": "vitest run",
     "build": "node scripts/build-package.mjs",
     "download:pandoc": "node scripts/download-pandoc.mjs",
-    "test:e2e:ci": "playwright test --project=chromium --grep \"abort_terminates_pandoc_worker|writer metadata and repeated native images|blocked synchronous WASM\"",
+    "test:e2e:ci": "playwright test --project=chromium --grep \"abort_terminates_pandoc_worker|writer metadata and repeated native images|blocked synchronous WASM|composed writers chapter\"",
     "cli": "node scripts/cargo.mjs run -p idmlflow-cli --bin idmlflow --",
     "build:node": "node scripts/build-package.mjs",
     "package:sdk": "node scripts/package-sdk.mjs",

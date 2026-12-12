@@ -56,6 +56,9 @@ elif case == "pandoc-projection-media":
     story=""
     for i,uri in enumerate(uris):
         story+=f'<ParagraphStyleRange><CharacterStyleRange><Rectangle Self="shape-{i}"><ObjectExportOption CustomAltText="alt-{i}"/><Caption><Content>caption-{i}</Content></Caption><Image Self="graphic-{i}"><Link LinkResourceURI="{uri}"/></Image></Rectangle><Br/></CharacterStyleRange></ParagraphStyleRange>'
+elif case == "composed-math-link":
+    story = f'<ParagraphStyleRange><CharacterStyleRange><HyperlinkTextSource Self="ratio"><MathToolsML><math xmlns="{mml}"><mi>x</mi></math></MathToolsML></HyperlinkTextSource><Br/></CharacterStyleRange></ParagraphStyleRange>'
+    relations = '<HyperlinkURLDestination Self="site" DestinationUniqueKey="8" DestinationURL="https://example.test/survey"/><Hyperlink Self="link" Source="ratio" DestinationUniqueKey="8"><Properties><Destination type="object">site</Destination></Properties></Hyperlink>'
 elif case in ("pandoc-projection-relations", "pandoc-policy-reviewed-media"):
     if case == "pandoc-policy-reviewed-media":
         additional["Links/small.gif"] = base64.b64decode("R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==")

@@ -66,6 +66,10 @@ npm install --save-exact ./idmlflow-release/idmlflow-sdk-0.4.0.tgz
 
 A browser host passes selected files, a mapping profile, finite memory budgets and asset locations. The SDK returns document bytes with a receipt that describes the actual artifact and media dispositions. Check diagnostics and refusals when importing books with unsupported structures or resources.
 
+### Ordered chapters in 0.5.0
+
+Supply chapters in reading order to produce one DOCX, ODT or Markdown document. Check the order, mapping, resources and reference settings with `checkComposition`, then pass its binding to `compose`. A finished receipt identifies every occurrence and the bytes used at each image placement. [Browser and low-level composition examples](docs/api.md#ordered-composition)
+
 ### Markdown media in 0.4.0
 
 Pass `{ markdownMediaDirectory: 'media' }` to `runtime.convert` or `projectDocument` to place linked Markdown images under `media/`. Save the document under your chosen name and write each entry of `result.files` at its literal relative path. A chapter without linked images produces just the Markdown document. [Browser and per-chapter examples](docs/api.md#markdown-media-directory)

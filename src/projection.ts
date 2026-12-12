@@ -13,6 +13,7 @@ import { writerMimeTypes } from './pandoc/types.js'
 import type { RuntimeAccounting, RuntimeLease } from './runtime-accounting.js'
 import { fixedByteView } from './wasm/bytes.js'
 import { prepareWriterDocument, projectionFiles, rebaseMarkdownSidecars, sha256, verifyPackage, verifyReference } from './projection-files.js'
+import { repairNoteImages } from './docx/note-images.js'
 import { prepareDocxNotes, finalizeDocxNotes } from './docx/notes.js'
 import { finalizeWordStyles, WordStylePlan } from './docx/styles.js'
 import { captureWordStyleNames, type WordStyleName, type WordStyleReceipt } from './docx/style-names.js'
@@ -375,7 +376,10 @@ export async function withPreparedWriter<T>(target: Pick<ProjectionTarget, 'form
           returned?.release()
           bytes = await editDocxPackage(original, budget, signal, accounting, publication,
             async parts => {
-              if (notes?.count) await finalizeDocxNotes(parts, notes, verification)
+              if (notes?.count) {
+                await finalizeDocxNotes(parts, notes, verification)
+                if (composed && media.some(item => item.filename)) await repairNoteImages(parts, verification)
+              }
               await finalizeWordStyles(parts, wordStyles)
             })
         } finally { raw?.release() }
