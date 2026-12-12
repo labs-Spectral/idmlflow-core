@@ -141,6 +141,7 @@ pub(crate) fn map(
     c: &CompoundDocument,
     p: &Package,
     profile: MappingProfile,
+    policy: Option<ReferencePolicy>,
     remaining: u64,
 ) -> Result<(MappedDocument, Vec<Diagnostic>)> {
     let mut budget = remaining;
@@ -497,6 +498,7 @@ pub(crate) fn map(
             }
         })
         .collect();
+    let mut deleted_targets = BTreeSet::new();
     for edge in &e.resolved.reference_graph.edges {
         if !kept.contains(&edge.source) && !linked_owners.contains(&edge.source) {
             continue;
@@ -510,6 +512,11 @@ pub(crate) fn map(
             && lost.contains(&node)
             && !kept.contains(&node)
         {
+            if policy.is_some() && edge.usage == ReferenceUse::Hyperlink {
+                reserve(&mut budget, 1, 64)?;
+                deleted_targets.insert(node);
+                continue;
+            }
             return Err(at(
                 "deleted-reference-target",
                 "Explicit deletion removes the target of a retained reference",
@@ -551,6 +558,8 @@ pub(crate) fn map(
     }
     Ok((
         MappedDocument {
+            reference_policy: policy,
+            mapping_deleted_targets: deleted_targets.into_iter().collect(),
             editorial: id,
             math_field_rules,
             profile,

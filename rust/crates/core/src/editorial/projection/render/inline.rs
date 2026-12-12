@@ -132,6 +132,16 @@ impl<'a> Renderer<'a> {
     pub(super) fn link(&mut self, pos: SafeInteger, mut v: Vec<Value>) -> Result<Vec<Value>> {
         let edge = self.link_edge(pos);
         if let Some(edge) = edge {
+            if self.link_policy.is_some() {
+                // Keep source provenance until the complete AST's actual anchors are known.
+                if !links::visible_label(&v, &mut self.left)? {
+                    return Ok(v);
+                }
+                spend(&mut self.left, 192)?;
+                let mut link = tag("Link", tuple!(attr(), arr(v), tuple!("", "")));
+                link["idmlSource"] = edge.source.get().into();
+                return Ok(vec![link]);
+            }
             let bytes = match &edge.target {
                 ReferenceTarget::Internal { node } => 1 + self.target_id(*node)?.len(),
                 ReferenceTarget::External { href, .. } => href.len(),
@@ -448,10 +458,17 @@ impl<'a> Renderer<'a> {
                         }
                         vec![tag("Note", arr(body))]
                     }
-                    "ParagraphDestination" | "HyperlinkTextDestination" => vec![tag(
-                        "Span",
-                        tuple!(self.attrs(&[], Some(self.target_id(n)?)), tuple!()),
-                    )],
+                    "ParagraphDestination" | "HyperlinkTextDestination" => {
+                        let mut anchor = tag(
+                            "Span",
+                            tuple!(self.attrs(&[], Some(self.target_id(n)?)), tuple!()),
+                        );
+                        if self.link_policy.is_some() {
+                            spend(&mut self.left, 64)?;
+                            anchor["idmlAnchor"] = n.get().into();
+                        }
+                        vec![anchor]
+                    }
                     "TextFrame" | "Group" | "Rectangle" | "Polygon" | "Oval" | "GraphicLine"
                     | "PageReference" => vec![],
                     _ => return Err(self.error(i, "Unsupported native anchored object")),

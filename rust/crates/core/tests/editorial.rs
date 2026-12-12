@@ -1177,3 +1177,42 @@ fn keeps_recorded_variables_literal_in_bare_and_styled_contexts() {
             .all(|p| p.runs.iter().all(|r| r.kind == RunKind::VariableResult))
     );
 }
+
+#[test]
+fn scoped_policy_only_relaxes_the_hyperlink_deletion_guard() {
+    let (mut e, _, ed) = review("pageitem");
+    let mapped = e
+        .apply_mapping_with(
+            ed,
+            MappingRequest {
+                profile: delete_body(),
+                references: ReferencePolicy::KeepText,
+            },
+        )
+        .unwrap()
+        .value;
+    let prep = e.prepare_pandoc(mapped, Default::default()).unwrap().value;
+    let output = e.to_pandoc(prep.id, vec![]).unwrap();
+    assert_eq!(
+        output
+            .diagnostics
+            .iter()
+            .filter(|d| d.code == "link-removed-mapping-removed-target")
+            .count(),
+        1
+    );
+
+    let (mut e, _, ed) = review("relocated-unknown");
+    assert_eq!(
+        e.apply_mapping_with(
+            ed,
+            MappingRequest {
+                profile: profile(),
+                references: ReferencePolicy::KeepText
+            }
+        )
+        .unwrap_err()
+        .code(),
+        "unknown-layer-visibility"
+    );
+}

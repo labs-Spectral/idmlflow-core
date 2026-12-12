@@ -1,6 +1,6 @@
 import type {
   ArtifactRequest, CompatibilityOptions, CompoundId, DocBookOptions, DocumentId, EditorialId, EditorialProfile,
-  FontMap, HubId, MappedId, MappingProfile, MathSupplement, ModifyRequest, OperationSpec, PreparationId,
+  FontMap, HubId, MappedId, MappingProfile, MappingRequest, MathSupplement, ModifyRequest, OperationSpec, PreparationId,
   ProjectionTarget, ResourceNeed, StageRef, StyleExportRequest, TaggedId,
 } from '../generated/contracts.js'
 import { isContract } from '../generated/contracts.js'
@@ -11,6 +11,7 @@ type Boundary = [StageRef, OperationSpec]
 export function operationBoundary(op: Operation, [id, arg, extra]: unknown[]): Boundary | undefined {
   switch (op) {
     case 'buildEditorial': return [{ kind: 'document', id: id as DocumentId }, { operation: op, profile: arg as EditorialProfile }]
+    case 'applyMappingWith': return [{ kind: 'editorial', id: id as EditorialId }, { operation: op, request: arg as MappingRequest }]
     case 'applyMapping': return [{ kind: 'editorial', id: id as EditorialId }, { operation: op, profile: arg as MappingProfile }]
     case 'preparePandoc': return [{ kind: 'mapped', id: id as MappedId }, { operation: op, target: arg as ProjectionTarget }]
     case 'toPandoc': return [{ kind: 'preparation', id: id as PreparationId }, { operation: op, supplements: arg as MathSupplement[] }]

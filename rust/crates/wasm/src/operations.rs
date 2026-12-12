@@ -23,6 +23,7 @@ macro_rules! operations {
             toHub = to_hub(id: TaggedId, options: CompatibilityOptions) -> HubId [id, options];
             buildEditorial = build_editorial(document: DocumentId, profile: EditorialProfile) -> EditorialId [document, profile];
             editorialDocument = editorial_document(id: EditorialId) -> &EditorialDocument [id];
+            applyMappingWith = apply_mapping_with(id: EditorialId, request: MappingRequest) -> MappedId [id, request];
             applyMapping = apply_mapping(id: EditorialId, profile: MappingProfile) -> MappedId [id, profile];
             mappedDocument = mapped_document(id: MappedId) -> &MappedDocument [id];
             analyzeLists = analyze_lists(id: MappedId, omit: Vec<OmitGeneratedNumber>) -> ListAnalysis [id, &omit];

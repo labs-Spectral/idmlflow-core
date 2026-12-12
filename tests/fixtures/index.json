@@ -146,6 +146,31 @@
     "sha256": "e7983bcf1cb31155fdb60b6cc2b5795f0709690e757f2577c835df7c09c6335f",
     "manifest": []
   },
+  "pandoc-policy-links": {
+    "generator": "synthetic/pandoc/projection.py",
+    "sha256": "c628599e91281667686d58f95f432c11c4baaaf377691fdd8b3499541fdab2a2",
+    "manifest": []
+  },
+  "pandoc-policy-pagination": {
+    "generator": "synthetic/pandoc/projection.py",
+    "sha256": "2a3b3bc840744184bc152a15ffc1945d2c54795d96d26e8601c989e158362806",
+    "manifest": []
+  },
+  "pandoc-policy-strict": {
+    "generator": "synthetic/pandoc/projection.py",
+    "sha256": "22621dd487804f89489e7b982afbdc735cfa094e469b9153a66ade60dd37095b",
+    "manifest": []
+  },
+  "pandoc-policy-note": {
+    "generator": "synthetic/pandoc/projection.py",
+    "sha256": "f6ebd398587b53cc8f835b977e3976a626b5dd9c2b17d3032c22011a3f9e2a1c",
+    "manifest": []
+  },
+  "pandoc-policy-index": {
+    "generator": "synthetic/pandoc/projection.py",
+    "sha256": "23edc19d3c798b4c16304169ef3122fe188cf50fca40d679e20b461ddd394064",
+    "manifest": []
+  },
   "pandoc-projection-linked-runs": {
     "generator": "synthetic/pandoc/projection.py",
     "sha256": "75b8218b9be11d2eac58849f4c53f012637e4410d0bcdd2adafd78427457dda2",

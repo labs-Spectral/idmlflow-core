@@ -615,3 +615,24 @@ test('workspace decision aliases retain every merged position and refuse before 
   expect(wireShort.nativeCalls).toBe(0)
   expect(wireShort.observed).toEqual(many.observed)
 }, 30_000)
+
+test('scoped mapping accepts only an owned editorial handle and releases its mapped descendants', async () => {
+  const budget = { ...limits, maxXmlNodes: 4096, maxArtifactBytes: 4_000_000 }
+  const native = new Uint8Array(execFileSync('python3', ['tests/fixtures/synthetic/pandoc/projection.py', 'pandoc-policy-pagination']))
+  const { client } = await setup([], budget)
+  const { client: other } = await setup()
+  try {
+    const doc = (await client.open({ bytes: native, manifest: [], limits: budget })).value
+    const ed = (await client.buildEditorial(doc, {})).value
+    const request = { profile: {}, references: 'keep-text' as const }
+    await expect(other.applyMappingWith(ed, request)).rejects.toMatchObject({ code: 'invalid_handle' })
+    const mapped = (await client.applyMappingWith(ed, request)).value
+    const prepared = (await client.preparePandoc(mapped, {})).value
+    const projected = await client.toPandoc(prepared.id, [])
+    expect(projected.diagnostics).toMatchObject([{ code: 'link-page-number-text', part: 'Stories/Main.xml' }])
+    await client.releaseStage({ kind: 'mapped', id: mapped })
+    await expect(client.toPandoc(prepared.id, [])).rejects.toMatchObject({ code: 'invalid_handle' })
+  } finally {
+    await Promise.all([client.dispose(), other.dispose()])
+  }
+})

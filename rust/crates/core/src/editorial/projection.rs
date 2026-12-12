@@ -103,21 +103,26 @@ pub(crate) fn prepare(
         &mut left,
     )?;
     let image_derivatives = vec![None; images.requests.len()];
+    let model = (
+        &e.resolved.source_hash,
+        &e.profile,
+        &e.paragraphs,
+        &e.media,
+        &p.metadata.manifest,
+        &m.paragraphs,
+        &m.math_field_rules,
+        &m.selected_placements,
+    );
+    let model_hash = match m.reference_policy {
+        Some(policy) => hash_model(&(model, policy))?,
+        None => hash_model(&model)?,
+    };
     Ok((
         Prepared {
             public: ProjectionPreparation {
                 id,
                 generation: id.0.slot,
-                model_hash: hash_model(&(
-                    &e.resolved.source_hash,
-                    &e.profile,
-                    &e.paragraphs,
-                    &e.media,
-                    &p.metadata.manifest,
-                    &m.paragraphs,
-                    &m.math_field_rules,
-                    &m.selected_placements,
-                ))?,
+                model_hash,
                 profile_hash: hash_model(&(&m.profile, &target))?,
                 target,
                 resources,
@@ -211,7 +216,7 @@ pub(crate) fn finalize(
     p: &Package,
     supplements: Vec<MathSupplement>,
     limit: u64,
-) -> Result<PandocProjection> {
+) -> EngineResult<PandocProjection> {
     let mut left = limit;
     require_derivatives(s)?;
     left -= size(&supplements, left)?;
@@ -233,6 +238,7 @@ pub(crate) fn finalize(
     let mut renderer =
         render::Renderer::new(source, m, e, s, &resources, &supplements, order, left)?;
     let ast = renderer.document()?;
+    let diagnostics = std::mem::take(&mut renderer.diagnostics);
     let mut left = renderer.leftover();
     let paragraphs = m
         .paragraphs
@@ -298,5 +304,7 @@ pub(crate) fn finalize(
         },
     };
     size(&out, limit)?;
-    Ok(out)
+    let mut output = OperationOutput::new(out);
+    output.diagnostics = diagnostics;
+    Ok(output)
 }

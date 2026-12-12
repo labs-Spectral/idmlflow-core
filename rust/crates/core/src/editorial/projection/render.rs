@@ -2,6 +2,7 @@
 use super::*;
 use serde_json::{Value, json};
 mod inline;
+mod links;
 mod structures;
 pub(super) fn tag(t: &str, c: Value) -> Value {
     let mut obj = serde_json::Map::new();
@@ -49,6 +50,8 @@ pub(super) struct Renderer<'a> {
     markers: BTreeMap<usize, &'a ListMarker>,
     tables: BTreeMap<SafeInteger, usize>,
     figures: BTreeMap<SafeInteger, Vec<usize>>,
+    pub(super) diagnostics: Vec<Diagnostic>,
+    link_policy: Option<ReferencePolicy>,
     internal_targets: BTreeSet<SafeInteger>,
     item_links: BTreeMap<SafeInteger, SafeInteger>,
     edges: BTreeMap<SafeInteger, &'a ReferenceEdge>,
@@ -106,6 +109,8 @@ impl<'a> Renderer<'a> {
                 .map(|(i, t)| (t.primary.source, i))
                 .collect(),
             figures: BTreeMap::new(),
+            diagnostics: vec![],
+            link_policy: None,
             internal_targets: BTreeSet::new(),
             item_links: BTreeMap::new(),
             edges: BTreeMap::new(),
@@ -143,6 +148,9 @@ impl<'a> Renderer<'a> {
                     | ReferenceUse::EndnoteCall
                     | ReferenceUse::PageDestination
             ) {
+                if edge.usage == ReferenceUse::Hyperlink {
+                    r.link_policy = m.reference_policy;
+                }
                 r.edges.insert(edge.source, edge);
             }
         }
@@ -527,23 +535,11 @@ impl<'a> Renderer<'a> {
                 &src,
             ));
         }
-        if !self.internal_targets.is_empty() {
+        if self.link_policy.is_none() && !self.internal_targets.is_empty() {
             let mut anchors = BTreeMap::new();
             let mut pending = blocks.iter().collect::<Vec<_>>();
             while let Some(v) = pending.pop() {
-                let attrs = match v["t"].as_str() {
-                    Some("Header") => v["c"].get(1),
-                    Some(
-                        "Div" | "Span" | "Code" | "CodeBlock" | "Link" | "Image" | "Figure"
-                        | "Table",
-                    ) => v["c"].get(0),
-                    _ => None,
-                };
-                if let Some(id) = attrs
-                    .and_then(|a| a.get(0))
-                    .and_then(Value::as_str)
-                    .filter(|s| !s.is_empty())
-                {
+                if let Some(id) = links::anchor_id(v) {
                     *anchors.entry(id).or_insert(0usize) += 1;
                 }
                 match v {
@@ -569,7 +565,11 @@ impl<'a> Renderer<'a> {
         ast.insert("pandoc-api-version".into(), json!([1, 23, 1, 1]));
         ast.insert("meta".into(), Value::Object(meta));
         ast.insert("blocks".into(), arr(blocks));
-        Ok(Value::Object(ast))
+        let mut document = Value::Object(ast);
+        if let Some(policy) = self.link_policy {
+            self.resolve_links(&mut document, policy)?;
+        }
+        Ok(document)
     }
     fn metadata(&mut self, v: &ProjectionMetadata, depth: usize) -> Result<Value> {
         if depth > 64 {
