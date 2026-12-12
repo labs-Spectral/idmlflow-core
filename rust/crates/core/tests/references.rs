@@ -1080,3 +1080,87 @@ fn scoped_policy_leaves_unresolved_notes_and_index_markers_blocking() {
         assert_eq!(error.code(), code);
     }
 }
+
+fn reviewed_loss(case: &str, code: &str) -> Value {
+    let out = policy_projection(case, "keep-text").unwrap();
+    let [warning] = &out.diagnostics[..] else {
+        panic!(
+            "expected one warning for {case}, found {:?}",
+            out.diagnostics
+        );
+    };
+    assert_eq!(warning.code, code);
+    assert_eq!(warning.part.as_deref(), Some("Stories/Main.xml"));
+    assert!(matches!(warning.severity, Severity::Warning) && warning.locator.is_some());
+    let err = policy_projection(case, "strict").unwrap_err();
+    assert_eq!(err.code(), "unresolved_pandoc_link");
+    let d = err.diagnostic().unwrap();
+    assert!(d.message.contains(code));
+    assert_eq!((&d.part, d.locator), (&warning.part, warning.locator));
+    out.value.ast["blocks"].clone()
+}
+
+#[test]
+fn scoped_reviewed_external_destination_removed_by_mapping() {
+    let blocks = reviewed_loss(
+        "pandoc-policy-reviewed-deleted-url",
+        "link-removed-mapping-removed-target",
+    );
+    assert_eq!(
+        blocks,
+        serde_json::json!([{"t":"Para","c":[{"t":"Str","c":"retained"}]}])
+    );
+}
+
+#[test]
+fn scoped_reviewed_decoded_host_and_mail_domain() {
+    for case in ["pandoc-policy-reviewed-host", "pandoc-policy-reviewed-mail"] {
+        let blocks = reviewed_loss(case, "link-removed-non-portable-target");
+        assert_eq!(
+            blocks,
+            serde_json::json!([{"t":"Para","c":[{"t":"Str","c":"retained"}]}])
+        );
+    }
+}
+
+#[test]
+fn scoped_reviewed_whitespace_only_fragments_stay_as_prose() {
+    let blocks = reviewed_loss("pandoc-policy-reviewed-whitespace", "link-without-text");
+    assert_eq!(
+        blocks,
+        serde_json::json!([
+            {"t":"Para","c":[{"t":"Space"}]}, {"t":"Para","c":[{"t":"Str","c":"\u{a0}"}]}
+        ])
+    );
+}
+
+#[test]
+fn scoped_reviewed_valid_destinations_and_mixed_whitespace() {
+    for policy in ["strict", "keep-text"] {
+        let out = policy_projection("pandoc-policy-reviewed-controls", policy).unwrap();
+        assert!(out.diagnostics.is_empty());
+        let blocks = out.value.ast["blocks"].as_array().unwrap();
+        let links: Vec<_> = blocks
+            .iter()
+            .flat_map(|b| b["c"].as_array().unwrap())
+            .filter(|i| i["t"] == "Link")
+            .collect();
+        assert_eq!(
+            links
+                .iter()
+                .map(|i| i["c"][2][0].as_str().unwrap())
+                .collect::<Vec<_>>(),
+            [
+                "https://%65xample.test:443/path",
+                "mailto:reader+local@example.test",
+                "mailto:%22a%2Cb%22@example.test",
+                "mailto:user@%5BIPv6:2001:db8::1%5D",
+            ]
+        );
+        assert_eq!(
+            links[0]["c"][1],
+            serde_json::json!([{"t":"Space"},{"t":"Str","c":"earlier"},{"t":"Space"}])
+        );
+        assert_eq!(blocks[1]["c"], serde_json::json!([{"t":"Space"}]));
+    }
+}

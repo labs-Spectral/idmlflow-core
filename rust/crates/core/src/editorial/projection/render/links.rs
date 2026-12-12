@@ -2,20 +2,71 @@
 use super::*;
 use iri_string::types::IriReferenceStr;
 
-fn mail_recipients(value: &str) -> bool {
-    value.split(',').all(|address| {
-        let Some((local, domain)) = address.rsplit_once('@') else {
+fn mail_domain(domain: &str) -> bool {
+    if let Some(literal) = domain.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
+        return if let Some((kind, address)) = literal.split_once(':') {
+            kind.eq_ignore_ascii_case("IPv6") && address.parse::<std::net::Ipv6Addr>().is_ok()
+        } else {
+            literal.parse::<std::net::Ipv4Addr>().is_ok()
+        };
+    }
+    !domain.is_empty()
+        && domain.len() <= 253
+        && domain.split('.').all(|label| {
+            !label.is_empty()
+                && label.len() <= 63
+                && !label.starts_with('-')
+                && !label.ends_with('-')
+                && label.chars().all(|c| c.is_alphanumeric() || c == '-')
+        })
+}
+
+// Return the remainder after the mailbox's @ delimiter. A quoted local part can contain
+// both commas and @, including quoted-pair escapes, so it precedes recipient-list splitting.
+fn after_mail_local(address: &str) -> Option<&str> {
+    if let Some(quoted) = address.strip_prefix('"') {
+        let mut chars = quoted.char_indices();
+        while let Some((i, c)) = chars.next() {
+            match c {
+                '"' => return quoted[i + 1..].strip_prefix('@'),
+                '\\' => {
+                    if chars.next().is_none_or(|(_, escaped)| escaped.is_control()) {
+                        return None;
+                    }
+                }
+                c if c.is_control() => return None,
+                _ => {}
+            }
+        }
+        None
+    } else {
+        let (local, rest) = address.split_once('@')?;
+        local
+            .split('.')
+            .all(|atom| {
+                !atom.is_empty()
+                    && atom
+                        .chars()
+                        .all(|c| c.is_alphanumeric() || "!#$%&'*+-/=?^_`{|}~".contains(c))
+            })
+            .then_some(rest)
+    }
+}
+
+fn mail_recipients(mut value: &str) -> bool {
+    loop {
+        let Some(rest) = after_mail_local(value) else {
             return false;
         };
-        let quoted = local.len() >= 2 && local.starts_with('"') && local.ends_with('"');
-        !local.is_empty()
-            && !local.chars().any(char::is_control)
-            && (quoted || !local.contains(|c: char| c.is_whitespace() || "@<>(),:;[]".contains(c)))
-            && !domain.is_empty()
-            && !domain.contains(|c: char| {
-                c.is_control() || c.is_whitespace() || "@/\\?#<>(),;".contains(c)
-            })
-    })
+        let (domain, next) = rest
+            .split_once(',')
+            .map_or((rest, None), |(d, n)| (d, Some(n)));
+        if !mail_domain(domain) {
+            return false;
+        }
+        let Some(next) = next else { return true };
+        value = next;
+    }
 }
 
 fn portable_mailto(iri: &IriReferenceStr, path: &str) -> bool {
@@ -44,6 +95,20 @@ fn portable_mailto(iri: &IriReferenceStr, path: &str) -> bool {
     }
 }
 
+// Bracketed IPv6 and a reg-name go through different host parsers. For a network
+// reg-name, percent-decoding precedes the URL Standard's forbidden-domain-code-point check.
+fn portable_http_host(host: &str) -> bool {
+    if let Some(ip) = host.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
+        return ip.parse::<std::net::Ipv6Addr>().is_ok();
+    }
+    crate::names::decode_uri(host).is_some_and(|name| {
+        !name.is_empty()
+            && !name
+                .chars()
+                .any(|c| c.is_control() || c.is_whitespace() || "#%/:<>?@[\\]^|".contains(c))
+    })
+}
+
 fn external_loss(href: &str, source_document: bool) -> Option<&'static str> {
     const OTHER: &str = "link-removed-non-portable-target";
     const DOCUMENT: &str = "link-removed-source-document";
@@ -64,13 +129,7 @@ fn external_loss(href: &str, source_document: bool) -> Option<&'static str> {
     let scheme = iri.scheme_str().unwrap_or("");
     if scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https") {
         if iri.authority_components().is_some_and(|a| {
-            !a.host().is_empty()
-                && (!a.host().contains('%')
-                    || crate::names::decode_uri(a.host()).is_some_and(|h| {
-                        !h.contains(|c: char| {
-                            c.is_control() || c.is_whitespace() || "#/:?@[\\]%".contains(c)
-                        })
-                    }))
+            portable_http_host(a.host())
                 && a.port()
                     .is_none_or(|p| p.is_empty() || p.parse::<u16>().is_ok())
         }) {
@@ -126,8 +185,20 @@ pub(super) fn visible_label(inlines: &[Value], left: &mut u64) -> Result<bool> {
                     "Emph" | "Strong" | "Underline" | "Strikeout" | "Superscript" | "Subscript"
                     | "SmallCaps",
                 ) => node["c"].as_array(),
-                Some("Str") if node["c"] == "" => None,
-                Some("Code" | "RawInline") if node["c"][1] == "" => None,
+                Some("Space" | "SoftBreak" | "LineBreak") => None,
+                Some("Str" | "Code" | "RawInline") => {
+                    let text = if node["t"] == "Str" {
+                        &node["c"]
+                    } else {
+                        &node["c"][1]
+                    };
+                    let text = text.as_str().unwrap_or("");
+                    spend(left, text.len())?;
+                    if !text.trim().is_empty() {
+                        return Ok(true);
+                    }
+                    None
+                }
                 _ => return Ok(true),
             };
             if let Some(children) = children {
@@ -233,15 +304,22 @@ impl Renderer<'_> {
             };
             let origin = &self.e.resolved.reference_graph.nodes[&source].source;
             spend(&mut self.left, 128)?;
+            let destination = match edge.target {
+                ReferenceTarget::Internal { node } => Some(node),
+                ReferenceTarget::External { destination, .. } => destination,
+                ReferenceTarget::Unresolved { .. } => None,
+            };
             let (href, loss) = if !census.sources.contains(&source) {
                 (None, Some("link-without-text"))
+            } else if destination
+                .is_some_and(|n| self.m.mapping_deleted_targets.binary_search(&n).is_ok())
+            {
+                (None, Some("link-removed-mapping-removed-target"))
             } else {
                 match &edge.target {
                     ReferenceTarget::Internal { node } => {
                         let id = self.target_id(*node)?;
-                        if self.m.mapping_deleted_targets.binary_search(node).is_ok() {
-                            (None, Some("link-removed-mapping-removed-target"))
-                        } else if self.s.native.name(*node) == "HyperlinkPageDestination" {
+                        if self.s.native.name(*node) == "HyperlinkPageDestination" {
                             (None, Some("link-removed-page-destination"))
                         } else if !census.anchors.contains(node) || census.ids.get(id) != Some(&1) {
                             (None, Some("link-removed-excluded-target"))

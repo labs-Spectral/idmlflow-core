@@ -161,6 +161,36 @@
     "sha256": "22621dd487804f89489e7b982afbdc735cfa094e469b9153a66ade60dd37095b",
     "manifest": []
   },
+  "pandoc-policy-reviewed-deleted-url": {
+    "generator": "synthetic/pandoc/projection.py",
+    "sha256": "332a47526066998cb939cb90bfa9482bc1d42a7a1826e5c43f6f8d06230a8fde",
+    "manifest": []
+  },
+  "pandoc-policy-reviewed-host": {
+    "generator": "synthetic/pandoc/projection.py",
+    "sha256": "81067129fead6231b1686df6814ed6114d0eec15325d2322e8b333b50114d450",
+    "manifest": []
+  },
+  "pandoc-policy-reviewed-mail": {
+    "generator": "synthetic/pandoc/projection.py",
+    "sha256": "8d78426b74dc2d5e51262205e311488961dd42b27cfb3a32c8211943f5e828e0",
+    "manifest": []
+  },
+  "pandoc-policy-reviewed-whitespace": {
+    "generator": "synthetic/pandoc/projection.py",
+    "sha256": "dcd8157b3621525e8a1cfbc5df2c729de44c5ae9e343ad41d930ecde4d972a38",
+    "manifest": []
+  },
+  "pandoc-policy-reviewed-controls": {
+    "generator": "synthetic/pandoc/projection.py",
+    "sha256": "2f6192849caef843b961203bcb05757bfa2c432c4ab82e7354c7f75181b0a9d4",
+    "manifest": []
+  },
+  "pandoc-policy-reviewed-media": {
+    "generator": "synthetic/pandoc/projection.py",
+    "sha256": "bef9b4dba147f6487ebdd8ade125c795e2885c78592ffa25248c84664390287d",
+    "manifest": []
+  },
   "pandoc-policy-note": {
     "generator": "synthetic/pandoc/projection.py",
     "sha256": "f6ebd398587b53cc8f835b977e3976a626b5dd9c2b17d3032c22011a3f9e2a1c",

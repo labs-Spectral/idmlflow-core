@@ -56,12 +56,16 @@ elif case == "pandoc-projection-media":
     story=""
     for i,uri in enumerate(uris):
         story+=f'<ParagraphStyleRange><CharacterStyleRange><Rectangle Self="shape-{i}"><ObjectExportOption CustomAltText="alt-{i}"/><Caption><Content>caption-{i}</Content></Caption><Image Self="graphic-{i}"><Link LinkResourceURI="{uri}"/></Image></Rectangle><Br/></CharacterStyleRange></ParagraphStyleRange>'
-elif case == "pandoc-projection-relations":
+elif case in ("pandoc-projection-relations", "pandoc-policy-reviewed-media"):
+    if case == "pandoc-policy-reviewed-media":
+        additional["Links/small.gif"] = base64.b64decode("R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==")
     story = f"""<ParagraphStyleRange><CharacterStyleRange>
     <Content>calls</Content><Endnote Self="call" EndnoteTextRange="endbody"/><Footnote Self="foot">{plain("foot text")}</Footnote>
     <HyperlinkTextSource Self="math-link"><MathToolsML><math xmlns="{mml}"><mi>x</mi></math></MathToolsML></HyperlinkTextSource>
     <Rectangle Self="pic"><Image Self="g"><Link LinkResourceURI="lost.png"/></Image></Rectangle><Br/></CharacterStyleRange></ParagraphStyleRange>
     <EndnoteRange Self="endbody" SourceEndnote="call">{plain("end text")}</EndnoteRange>"""
+    if case == "pandoc-policy-reviewed-media":
+        story = story.replace('LinkResourceURI="lost.png"', 'LinkResourceURI="../Links/small.gif"')
     relations = """<HyperlinkPageItemSource Self="page-source" SourcePageItem="pic"/>
     <HyperlinkURLDestination Self="HyperlinkURLDestination/site" DestinationUniqueKey="8" DestinationURL="https://example.test/étude"/>
     <Hyperlink Self="formula-link" Source="math-link" DestinationUniqueKey="8"><Properties><Destination type="object">HyperlinkURLDestination/site</Destination></Properties></Hyperlink>
@@ -73,6 +77,29 @@ elif case in ("pandoc-projection-wmf", "pandoc-projection-bad-wmf"):
 elif case == "pandoc-projection-tags":
     inner='<XMLElement MarkupTag="XMLTag/word"><XMLAttribute Name="class" Value="author"/><XMLAttribute Name="lang" Value="fr"/><Content>nom</Content></XMLElement>'
     story='<XMLElement MarkupTag="XMLTag/section"><XMLAttribute Name="id" Value="partie-É"/>'+plain("first")+f'<ParagraphStyleRange><CharacterStyleRange>{inner}<Br/></CharacterStyleRange></ParagraphStyleRange></XMLElement>'
+elif case.startswith("pandoc-policy-reviewed-"):
+    variant = case.removeprefix("pandoc-policy-reviewed-")
+    labels = {
+        "deleted-url": [("https://example.test/dropped", "<Content>retained</Content>")],
+        "host": [("https://bad%3Chost.example/", "<Content>retained</Content>")],
+        "mail": [("mailto:user@example.test:xyz", "<Content>retained</Content>")],
+        "whitespace": [("https://example.test/", "<Content> </Content><Br/><Content>\u00a0</Content>")],
+        "controls": [
+            ("https://%65xample.test:443/path", "<Content> earlier </Content><Br/><Content> </Content>"),
+            ("mailto:reader+local@example.test", "<Content>mail</Content>"),
+            ("mailto:%22a%2Cb%22@example.test", "<Content>quoted</Content>"),
+            ("mailto:user@%5BIPv6:2001:db8::1%5D", "<Content>literal</Content>"),
+        ],
+    }[variant]
+    story = ""
+    for key, (url, label) in enumerate(labels):
+        destination = f'<HyperlinkURLDestination Self="d{key}" DestinationUniqueKey="{key}" DestinationURL="{url}"/>'
+        if variant == "deleted-url":
+            story += para("Drop", f"<CharacterStyleRange>{destination}<Content>discarded</Content></CharacterStyleRange>")
+        else:
+            relations += destination
+        story += f'<ParagraphStyleRange><CharacterStyleRange><HyperlinkTextSource Self="s{key}">{label}</HyperlinkTextSource><Br/></CharacterStyleRange></ParagraphStyleRange>'
+        relations += f'<Hyperlink Self="link{key}" Source="s{key}" DestinationUniqueKey="{key}"><Properties><Destination type="object">d{key}</Destination></Properties></Hyperlink>'
 elif case in ("pandoc-policy-note", "pandoc-policy-index"):
     marker = ('<Endnote Self="note" EndnoteTextRange="missing"/>' if case.endswith("-note")
               else '<PageReference Self="index" ReferencedTopic="missing"/>')
