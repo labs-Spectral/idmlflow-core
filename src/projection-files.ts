@@ -64,12 +64,15 @@ export async function readManifest(host: ResourceHost, request: ResourceRequest,
 }
 
 export async function projectionFiles(resources: Output.ProjectionResource[], host: ResourceHost, generation: number,
-  format: PandocAstFormat, remaining: number, slots: number, signal: AbortSignal, owner?: RuntimeLease, accounting?: RuntimeAccounting, placementOwner = owner, derivatives?: DerivativeFiles): Promise<VerifiedWriterFiles> {
+  format: PandocAstFormat, remaining: number, slots: number, signal: AbortSignal, owner?: RuntimeLease, accounting?: RuntimeAccounting, placementOwner = owner, derivatives?: DerivativeFiles,
+  shared?: Map<string, Uint8Array<ArrayBuffer>>, localBudget?: {maxBytes:number;maxFiles:number}): Promise<VerifiedWriterFiles> {
   const sessionId = crypto.randomUUID()
   const media: ProjectedMedia[] = []
   const files: Record<string, Uint8Array<ArrayBuffer>> = Object.create(null)
   const paths = new Map<string, string>(), identities = new Map<string, string>()
   const content = new Map<string, { hash: string; mediaType: string }>()
+  let localBytes = localBudget?.maxBytes ?? remaining
+  let localFiles = localBudget?.maxFiles ?? slots
   for (const r of resources) {
     signal.throwIfAborted()
     placementOwner?.grow('projection placement and indexes', 512 + 4 * ((r.path?.length ?? 0) + (r.originalReference?.length ?? 0) + String(r.origin?.id ?? '').length))
@@ -98,11 +101,12 @@ export async function projectionFiles(resources: Output.ProjectionResource[], ho
     if (derived && (!png || bytes || derived.outputSha256 !== hash || derived.outputByteLength !== png.length ||
         derived.outputMediaType !== mediaType || mediaType !== 'image/png'))
       throw invalid('Writer derivative differs from native media identity')
-    const filename = pathFile ?? originFile ?? (derived ? 'r-derivative.' + derived.index + '.' + derived.sourceSha256 + '.png'
+    const filename = shared ? 'r-' + hash + '.' + extensions[mediaType] : pathFile ?? originFile ?? (derived ? 'r-derivative.' + derived.index + '.' + derived.sourceSha256 + '.png'
       : 'r-' + id + '.' + extensions[mediaType])
     const registered = content.get(filename)
-    if ((pathFile && originFile && pathFile !== originFile) ||
-        (registered && (registered.hash !== hash || registered.mediaType !== mediaType || (!pathFile && !originFile)))) {
+    if ((shared && ((pathFile && pathFile !== filename) || (originFile && originFile !== filename))) ||
+        (pathFile && originFile && pathFile !== originFile) ||
+        (registered && (registered.hash !== hash || registered.mediaType !== mediaType || (!shared && !pathFile && !originFile)))) {
       throw invalid('Conflicting qualified media identity')
     }
     paths.set(path, filename)
@@ -114,8 +118,10 @@ export async function projectionFiles(resources: Output.ProjectionResource[], ho
       item.location = filename
       item.locations = [filename]
     }
-    if (Object.hasOwn(files, filename)) {
-      const existing = files[filename]
+    if (localBudget && !registered && localFiles-- <= 0) throw limit()
+    const existing = files[filename] ?? shared?.get(filename)
+    if (existing) {
+      if (localBudget && !registered && (localBytes -= existing.length) < 0) throw limit()
       if (png) requireEqualBytes(png, existing, path)
       else if (origin.kind !== 'manifest') requireEqualBytes(bytes, existing, path)
       else if (!originFile) {
@@ -126,14 +132,15 @@ export async function projectionFiles(resources: Output.ProjectionResource[], ho
       continue
     }
     if (slots-- <= 0 || remaining <= 0) throw limit()
+    const available = localBudget ? Math.min(remaining, localBytes) : remaining
     let owned: Uint8Array<ArrayBuffer>
     if (png) {
-      if (png.length > remaining) throw limit()
+      if (png.length > available) throw limit()
       owned = png
     } else if (origin.kind === 'manifest') {
-      owned = await readManifest(host, { resourceId: origin.id, purpose: 'image', maxBytes: remaining, sessionId, generation, jobId: media.length }, signal, owner)
+      owned = await readManifest(host, { resourceId: origin.id, purpose: 'image', maxBytes: available, sessionId, generation, jobId: media.length }, signal, owner)
     } else {
-      if (!bytes || bytes.length > remaining) throw limit()
+      if (!bytes || bytes.length > available) throw limit()
       const length = bytes.length
       owner?.grow('writer media snapshot', length)
       owned = new Uint8Array(length)
@@ -142,7 +149,9 @@ export async function projectionFiles(resources: Output.ProjectionResource[], ho
     if (await sha256(owned, accounting) !== hash) throw failure('asset_integrity', 'pandoc.resources', 'Writer media differs from native qualification', path)
     item.byteLength = owned.length
     remaining -= owned.length
+    localBytes -= owned.length
     files[filename] = owned
+    shared?.set(filename, owned)
   }
   return { files, paths, media }
 }

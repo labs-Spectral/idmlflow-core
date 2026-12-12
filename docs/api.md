@@ -66,6 +66,40 @@ The host supplies `loadPandocWasm`. For the pinned Pandoc 3.9 asset, preallocate
 
 `createQualifiedBrowserRuntime` accepts `profile: runtimeProfiles.browser` in place of `hostPolicy` and checks the exact shipped asset and measured profile. The reference profile applies to the measured reference-document journey. File size, media and document structure can change the memory required.
 
+## Ordered composition
+
+Use `runtime.checkComposition(request, { signal })` to qualify the ordered sources and common writer settings. Each occurrence has its own unique ID, source and mapping profile. Repeating the same document with a different ID includes its body again. The `order` field records the caller's attribution. The array determines the actual order.
+
+```ts
+import type { CompositionRequest } from '@spectral_labs/idmlflow'
+
+const request: CompositionRequest = {
+  order: { source: 'manual', modifiedByUser: false },
+  referencePolicy: 'keep-text',
+  target: { format: 'docx' },
+  metadata: { title: 'Coastal surveys', lang: 'en' },
+  occurrences: [
+    { id: 'east', source: { files, document: { relativePath: 'East/Survey.idml' } }, mapping },
+    { id: 'west', source: { files, document: { relativePath: 'West/Survey.idml' } }, mapping },
+  ],
+}
+const readiness = await runtime.checkComposition(request, { signal })
+if (readiness.exportable) {
+  const result = await runtime.compose(request, { expectedBinding: readiness.binding, signal })
+  // result.bytes is the finished document. result.receipt.occurrences preserves both IDs.
+}
+```
+
+A file selection without a selector must contain exactly one IDML. A path selector uses the normalized member path and its archive path for a ZIP member. A `{resourceId}` selector matches that exact document. An occurrence can also supply an `AssemblyDocument` directly. Resource resolution defaults to shared-manifest qualification. Set `scope: 'chapter'` only when the supplied manifest is independently authoritative for that chapter. Optional string fields in `provenance` are recorded as `callerProvenance`.
+
+Checks can invoke native projection, math and image conversion. Their `cost` records elapsed milliseconds, prepared occurrences, source bytes and bytes returned by resource hosts. A refused check returns `exportable: false`, `binding: null` and localized `issues`. In `keep-text`, a lost hyperlink preserves its visible content and adds a warning. With `strict`, those link dispositions and source-page labels require correction before writing. A supplied abort signal cancels either operation. Export repeats qualification and checks an optional binding before calling the writer.
+
+The root functions `checkComposition(client, request, port, options)` and `composeDocument(client, request, port, options)` accept the same request. Supply the actual writer budget and any image conversion port in `options`. The caller owns those adapters and any assembly it supplies directly. Configure `compositionLimits` for aggregate file-selection, IDML and resource-read bytes and occurrence count. `occurrenceBudget` can tighten the active writer budget for each chapter. Common title and language metadata are supported by the Office writers. Markdown uses the fragment writer and accepts the explicit `markdownMediaDirectory: 'media'` option.
+
+The version 1 composition receipt records each source and mapping fingerprint, observed resource reads, note and list evidence, and media placements. Each placement's `assetKey` identifies its verified content in `receipt.assets`. The artifact and Markdown sidecar fingerprints cover the returned bytes. An eligible check establishes input readiness. Final writer execution and package verification can still fail.
+
+For an individual conversion, pass `referencePolicy` in the fourth argument to `runtime.convert` to opt in to the hyperlink policy. Low-level callers select it at mapping time with `client.applyMappingWith(editorial, { profile, references: 'keep-text' })`. The existing `applyMapping` operation and the default single-document conversion retain their historical behavior.
+
 ## Optional TIFF conversion
 
 Supply `loadImageMagickWasm` when creating a browser runtime to enable the `tiff-to-png-v1` recipe for eligible selected TIFFs in DOCX, ODT and Markdown. A runtime configured with an image loader starts the image Worker and requests the WASM on the first eligible TIFF. Ordinary PNG and JPEG, missing TIFFs and pruned placements leave that path idle. For explicit selection, set `imageConversion: 'tiff-to-png-v1'` on the projection target and provide a runtime loader or an image port. The native CLI enables the recipe when given `--image-wasm`.

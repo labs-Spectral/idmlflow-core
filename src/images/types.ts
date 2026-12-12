@@ -43,6 +43,7 @@ export interface ImageOwnership {
 }
 
 export interface ImageConversionPort {
+  readonly limits?: Readonly<ImageConversionLimits>
   convert(input: ImageConversionInput, signal: AbortSignal, context?: ImageOwnership): Promise<ImageConversionOutput>
   /** Cancels active work and resolves when its worker and loader ownership have retired. */
   dispose(): Promise<void>

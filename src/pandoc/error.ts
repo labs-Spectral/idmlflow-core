@@ -2,7 +2,7 @@ import type { Output } from '../generated/contracts.js'
 
 type Code = 'invalid_contract' | 'resource_missing' | 'limit_exceeded' | 'unsupported_rule' | 'conversion_failed'
   | 'composition-unsafe-link' | 'composition-unsafe-field' | 'composition-unsupported-part' | 'composition-note-numbering'
-  | 'composition-reference-style' | 'composition-raw-content'
+  | 'composition-reference-style' | 'composition-raw-content' | 'composition-binding-mismatch'
   | 'incompatible_version' | 'cancelled' | 'asset_integrity' | 'worker_failed' | 'port_disposed'
 export type PandocPhase = 'pandoc.validate' | 'pandoc.resources' | 'pandoc.load' | 'pandoc.export' | 'pandoc.math' | 'pandoc.worker'
 

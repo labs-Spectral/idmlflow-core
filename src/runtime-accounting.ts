@@ -1,6 +1,7 @@
 import { failure } from './pandoc/error.js'
 
 export interface RuntimeAccounting {
+  readonly maxBytes?: number
   readonly availableBytes: number
   reserve(charges: Readonly<Record<string, number>>): RuntimeLease
   offer(owner: string, bytes: number): RuntimeAllowance
@@ -60,6 +61,7 @@ export function createRuntimeBudget(maxBytes: number): RuntimeAccounting & {
   }
 
   return {
+    maxBytes,
     get availableBytes() { return maxBytes - owned - offered },
     get ownedBytes() { return owned },
     get peakBytes() { return peak },

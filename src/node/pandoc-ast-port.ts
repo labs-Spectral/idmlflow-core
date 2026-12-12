@@ -114,6 +114,7 @@ export function createSupervisedPort(config: Config, witnessFd?: number): Pandoc
   }
   return {
     budget,
+    executionLimits: Object.freeze({ maxRssBytes: budget.maxRssBytes, timeoutMs }),
     async exportAst(ast, format, options) {
       const deadline = performance.now() + timeoutMs, signal = options?.signal
       checkOpen(signal)

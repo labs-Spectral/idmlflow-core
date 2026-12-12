@@ -11,3 +11,5 @@ export { projectDocument, type ProjectionOptions, type ProjectedArtifact } from 
 export { createBrowserRuntime, createQualifiedBrowserRuntime, type BrowserRuntimeConfig } from './qualified-browser.js'
 export { createRuntimeBudget, type RuntimeAccounting, type RuntimeAllowance, type RuntimeLease } from './runtime-accounting.js'
 export { runtimeProfiles, type BrowserHostPolicy, type BrowserRuntimeProfile } from './runtime-profile.js'
+export { composeDocument, checkComposition, CompositionError } from './composition/index.js'
+export type * from './composition/types.js'

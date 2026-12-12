@@ -42,6 +42,9 @@ story += para("body", run("Harbour lights mark the return."))
 if "endnote" in sys.argv:
     story += para("body", '<CharacterStyleRange><Content>End call</Content><Endnote Self="call" EndnoteTextRange="endbody"/></CharacterStyleRange>')
     story += f'<EndnoteRange Self="endbody" SourceEndnote="call">{para("body",run("Endnote on tides"))}</EndnoteRange>'
+if "chapter-east" in sys.argv or "chapter-west" in sys.argv:
+    region = "Eastern" if "chapter-east" in sys.argv else "Western"
+    story = story.replace("Meridian Atlas", region + " Atlas").replace("Links/plate.tif", "Links/invalid.png")
 parts = []
 if "media-directory" in sys.argv:
     story += figure(3, "Links/plate.tif", "Repeated archival plate")
