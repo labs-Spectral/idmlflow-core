@@ -590,3 +590,141 @@ test('selects the exact ZIP namespace or stable document ID when two archives co
     await client.dispose()
   }
 })
+
+test('checks the complete minimum publication envelope before writing', async () => {
+  const { client, port, options } = setup()
+  const bytes = execFileSync('python3', ['tests/fixtures/synthetic/pandoc/projection.py', 'pandoc-policy-pagination'])
+  const input = request({ id: 'chapter', source: { files: [file('One.idml', bytes)] }, mapping: {} })
+  try {
+    for (const maxOutputBytes of [2_800, 3_200, 3_600]) {
+      const tight = { ...options, budget: { ...budget, maxOutputBytes } }
+      const check = await sdk.checkComposition(client, input, port, tight)
+      expect(check).toMatchObject({ exportable: false, binding: null })
+      expect(check.issues.at(-1)).toMatchObject({
+        kind: 'blocker',
+        occurrenceId: null,
+        diagnostic: { code: 'limit_exceeded' },
+      })
+      await expect(sdk.composeDocument(client, input, port, tight)).rejects.toMatchObject({
+        diagnostic: { code: 'limit_exceeded' },
+      })
+      expect(port.exportAst).not.toHaveBeenCalled()
+    }
+    const size = async (maxOutputBytes: number) => {
+      const allowed = { ...options, budget: { ...budget, maxOutputBytes } }
+      const check = await sdk.checkComposition(client, input, port, allowed)
+      expect(check.exportable).toBe(true)
+      const { receipt, bytes, diagnostics } = await sdk.composeDocument(client, input, port, {
+        ...allowed,
+        expectedBinding: check.binding!,
+      })
+      return bytes.length + new TextEncoder().encode(JSON.stringify({ receipt, diagnostics })).length
+    }
+    const exact = await size(4_000)
+    expect(await size(exact)).toBe(exact)
+    const short = await sdk.checkComposition(client, input, port, {
+      ...options,
+      budget: { ...budget, maxOutputBytes: exact - 1 },
+    })
+    expect(short.exportable).toBe(false)
+    expect(port.exportAst).toHaveBeenCalledTimes(2)
+  } finally {
+    await client.dispose()
+  }
+})
+
+test('attributes an unsupported native note to its occurrence with the same story path in both sources', async () => {
+  const { client, port, options } = setup()
+  const second = execFileSync('python3', ['tests/fixtures/writers/book.py', 'endnote'])
+  const input = request(chapter('ordinary'), { ...chapter('endnotes'), source: { files: [file('Book.idml', second)] } })
+  try {
+    const result = await sdk.checkComposition(client, input, port, options)
+    expect(result).toMatchObject({ exportable: false, binding: null })
+    expect(result.issues.filter((i) => i.kind === 'blocker')).toMatchObject([
+      { occurrenceId: 'endnotes', diagnostic: { part: 'Stories/Book.xml', code: 'unsupported_rule' } },
+    ])
+    expect(port.exportAst).not.toHaveBeenCalled()
+  } finally {
+    await client.dispose()
+  }
+})
+
+test('preflights the sidecars and their fingerprints in the same UTF-8 publication envelope', async () => {
+  const { client, port, options } = setup()
+  const input = request({ ...chapter('illustrations'), provenance: { credit: '木'.repeat(4_000) } })
+  try {
+    const generous = { ...options, budget: { ...budget, maxOutputBytes: 99_999 } }
+    const { receipt, diagnostics, bytes, files } = await sdk.composeDocument(client, input, port, generous)
+    const sidecars = Object.values(files)
+    expect(sidecars).toHaveLength(2)
+    const exact =
+      new TextEncoder().encode(JSON.stringify({ receipt, diagnostics })).length +
+      bytes.length +
+      sidecars.reduce((sum, v) => sum + v.length, 0)
+    expect(String(exact)).toHaveLength(5)
+    for (const [maxOutputBytes, exportable] of [
+      [exact, true],
+      [exact - 1, false],
+    ] as const) {
+      const result = await sdk.checkComposition(client, input, port, {
+        ...options,
+        budget: { ...budget, maxOutputBytes },
+      })
+      expect(result.exportable).toBe(exportable)
+    }
+    expect(port.exportAst).toHaveBeenCalledTimes(1)
+  } finally {
+    await client.dispose()
+  }
+})
+
+test('attributes unavailable native capabilities locally and common metadata failures to the writer', async () => {
+  const { client, port, options } = setup()
+  const native = client.toPandoc
+  let projections = 0
+  client.toPandoc = async (...args) => {
+    const result = await native(...args)
+    if (++projections === 2)
+      result.value.capabilities.push({
+        ast: 'native',
+        model: 'native',
+        construction: 'test-feature',
+        occurrences: 1,
+        outputs: { markdown: { representation: 'notProjected', requirement: 'unsupported', writerQualified: false } },
+      })
+    return result
+  }
+  try {
+    const input = request(chapter('first'), chapter('second'))
+    const local = await sdk.checkComposition(client, input, port, options)
+    expect(local.issues.filter((i) => i.kind === 'blocker')).toMatchObject([
+      { occurrenceId: 'second', diagnostic: { code: 'unsupported_rule' } },
+    ])
+    const shared = await sdk.checkComposition(
+      client,
+      { ...input, metadata: { title: 'A common title' } },
+      port,
+      options
+    )
+    expect(shared.issues.filter((i) => i.kind === 'blocker')).toMatchObject([
+      { occurrenceId: null, diagnostic: { code: 'unsupported_rule' } },
+    ])
+    expect(port.exportAst).not.toHaveBeenCalled()
+  } finally {
+    await client.dispose()
+  }
+})
+
+test('keeps just one owned buffer for a verified derivative and rejects conflicting reported identities', async () => {
+  const { RetainedDerivatives } = await import('../src/projection-images.js')
+  const { png } = await import('./fixtures/assembly.js')
+  const cache = new RetainedDerivatives(png.length, 1)
+  const source = new Uint8Array(png),
+    digest = hash(source)
+  const original = await cache.capture(source, digest)
+  source[0] ^= 1
+  expect(original).toEqual(png)
+  expect(await cache.capture(new Uint8Array(png), digest)).toBe(original)
+  await expect(cache.capture(source, digest)).rejects.toMatchObject({ diagnostic: { code: 'asset_integrity' } })
+  await expect(cache.capture(source, hash(source))).rejects.toMatchObject({ diagnostic: { code: 'limit_exceeded' } })
+})

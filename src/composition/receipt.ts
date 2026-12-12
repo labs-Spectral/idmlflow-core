@@ -2,7 +2,7 @@ import type { AssemblyLimits } from '../assembly.js'
 import { measureJson } from '../pandoc/budget.js'
 import type { PandocAstBudget } from '../pandoc/types.js'
 import { sha256 } from '../projection-files.js'
-import type { PreparedWriter, WriterEvidence } from '../projection.js'
+import type { WriterEvidence } from '../projection.js'
 import type { RuntimeAccounting } from '../runtime-accounting.js'
 import { fingerprint } from './budget.js'
 import type { PreparedChapter } from './chapter.js'
@@ -40,11 +40,12 @@ export function countIssues(issues: CompositionIssue[]): CompositionCounts {
 }
 
 export async function eligibilityBinding(
-  { chapters, input, issues, preparation, budget, receiptBudget, accounting }: Evidence,
-  reference: PreparedWriter['reference'],
+  operation: Evidence,
+  options: WriterEvidence['options'],
   imageAdapter: boolean,
   assembly?: AssemblyLimits
 ) {
+  const { chapters, input, issues, preparation, budget, receiptBudget, accounting } = operation
   const identities = chapters.map(({ receipt: r, media, astSha256, limits: nativeLimits, versions }) => ({
     id: r.id,
     source: r.source,
@@ -58,33 +59,14 @@ export async function eligibilityBinding(
     nativeLimits,
     versions,
   }))
-  // Even an empty writer body cannot publish if its already-known receipt and
-  // linked sidecars exceed the output ceiling. Package locations arrive at write time.
-  let sidecarBytes = 0
-  const sidecars = new Set<string>()
-  for (const ch of chapters)
-    for (const item of ch.media) {
-      if (input.format === 'markdown' && item.filename && !sidecars.has(item.filename)) {
-        sidecars.add(item.filename)
-        sidecarBytes += item.byteLength
-      }
-    }
-  measureJson(
-    { occurrences: chapters.map((c) => ({ ...c.receipt, media: c.media })), issues, preparation },
-    {
-      ...receiptBudget,
-      maxInputBytes: receiptBudget.maxInputBytes - sidecarBytes - 1,
-    },
-    () => {}
-  )
-  return fingerprint(
+  const binding = await fingerprint(
     {
       version: 1,
       format: input.format,
       order: input.order,
       referencePolicy: input.referencePolicy,
       metadata: input.metadata,
-      reference,
+      reference: options.reference,
       styles: [...(input.styles?.values() ?? [])],
       directory: input.directory ?? null,
       imageConversion: preparation.imageRecipe,
@@ -98,26 +80,69 @@ export async function eligibilityBinding(
     receiptBudget,
     accounting
   )
+  // The writer must publish at least one byte. Sidecar digests and sizes are already
+  // verified; output-dependent package locations and stderr can still grow.
+  const minimumOwner = accounting?.reserve({
+    'minimum receipt occurrence and issue indexes': 512 + 256 * chapters.length + 128 * issues.length,
+  })
+  try {
+    for (const ch of chapters)
+      minimumOwner?.grow('minimum receipt placement records and content keys', 1024 * ch.media.length)
+    const files: Record<string, CompositionFingerprint> = Object.create(null)
+    let sidecarBytes = 0
+    if (input.format === 'markdown')
+      for (const ch of chapters)
+        for (const item of ch.media) {
+          if (item.filename && !Object.hasOwn(files, item.filename)) {
+            files[item.filename] = { sha256: item.sha256!, byteLength: item.byteLength }
+            sidecarBytes += item.byteLength
+          }
+        }
+    const minimum = compositionEnvelope(
+      operation,
+      binding,
+      options,
+      files,
+      { sha256: '0'.repeat(64), byteLength: 1 },
+      ''
+    )
+    measureJson(minimum, { ...receiptBudget, maxInputBytes: receiptBudget.maxInputBytes - sidecarBytes - 1 }, () => {})
+  } finally {
+    minimumOwner?.release()
+  }
+  return binding
 }
 
 export async function describeComposition(
-  { chapters, input, issues, preparation, accounting }: Evidence,
+  operation: Evidence,
   binding: string,
   evidence: WriterEvidence
 ): Promise<{ receipt: CompositionReceipt; diagnostics: CompositionIssue['diagnostic'][] }> {
   const files: Record<string, CompositionFingerprint> = {}
   for (const [name, data] of Object.entries(evidence.files))
-    files[name] = { sha256: await sha256(data, accounting), byteLength: data.length }
+    files[name] = { sha256: await sha256(data, operation.accounting), byteLength: data.length }
+  return compositionEnvelope(operation, binding, evidence.options, files, evidence.artifact, evidence.writerStderr)
+}
+
+function compositionEnvelope(
+  { chapters, input, issues, preparation }: Evidence,
+  binding: string,
+  options: WriterEvidence['options'],
+  files: Record<string, CompositionFingerprint>,
+  artifact: CompositionFingerprint,
+  writerStderr: string
+): { receipt: CompositionReceipt; diagnostics: CompositionIssue['diagnostic'][] } {
   const assets: CompositionReceipt['assets'] = {}
-  for (const ch of chapters) {
-    ch.receipt.media = ch.media.map(({ locations, ...placement }) => {
+  const occurrences = chapters.map((ch) => {
+    const media = ch.media.map(({ locations, ...placement }) => {
       const { sha256, mediaType, byteLength } = placement
       const assetKey = sha256 && mediaType ? mediaType + ':' + sha256 : null
       if (assetKey && !assets[assetKey])
         assets[assetKey] = { sha256: sha256!, mediaType: mediaType!, byteLength, locations }
       return { ...placement, assetKey }
     })
-  }
+    return { ...ch.receipt, media }
+  })
   return {
     receipt: {
       kind: 'composition',
@@ -127,16 +152,16 @@ export async function describeComposition(
       order: input.order,
       referencePolicy: input.referencePolicy,
       metadata: input.metadata,
-      occurrences: chapters.map((c) => c.receipt),
+      occurrences,
       issues,
       counts: countIssues(issues),
       preparation,
       runtime: { pandoc: '3.9', engine: chapters[0].versions },
-      options: evidence.options,
-      artifact: evidence.artifact,
+      options,
+      artifact,
       assets,
       files,
-      writerStderr: evidence.writerStderr,
+      writerStderr,
     },
     diagnostics: issues.map((i) => i.diagnostic),
   }

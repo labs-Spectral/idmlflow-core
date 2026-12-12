@@ -10,6 +10,38 @@ import type { RuntimeAccounting, RuntimeLease } from './runtime-accounting.js'
 import { fixedByteView } from './wasm/bytes.js'
 
 export type DerivativeFiles = ReadonlyMap<number, Uint8Array<ArrayBuffer>>
+// The composed gather owns one index across all scoped native preparations.
+export class RetainedDerivatives {
+  private readonly pngs = new Map<string, Uint8Array<ArrayBuffer>>()
+  constructor(private remainingBytes: number, private remainingFiles: number) {}
+
+  async capture(view: Uint8Array, digest: string, owner?: RuntimeLease, accounting?: RuntimeAccounting) {
+    if (typeof digest !== 'string' || digest.length !== 64 || !/^[a-f0-9]{64}$/.test(digest))
+      throw failure('asset_integrity', 'pandoc.resources', 'Invalid PNG digest')
+    const existing = this.pngs.get(digest)
+    if (existing) {
+      if (existing.length !== view.length || existing.some((byte, i) => byte !== view[i]))
+        throw failure('asset_integrity', 'pandoc.resources', 'Conflicting bytes for verified PNG identity')
+      return existing
+    }
+    if (view.length > this.remainingBytes || this.remainingFiles < 1)
+      throw failure('limit_exceeded', 'pandoc.resources', 'Verified PNGs exceed the combined writer file budget')
+    this.remainingBytes -= view.length
+    this.remainingFiles--
+    const bytes = await verifiedPng(view, digest, owner, accounting)
+    this.pngs.set(digest, bytes)
+    return bytes
+  }
+}
+
+async function verifiedPng(view: Uint8Array, digest: string, owner?: RuntimeLease, accounting?: RuntimeAccounting) {
+  owner?.grow('retained writer PNG and index', view.length + 128)
+  const bytes = new Uint8Array(view)
+  if (await sha256(bytes, accounting) !== digest)
+    throw failure('asset_integrity', 'pandoc.resources', 'Image converter output digest differs from its PNG')
+  return bytes
+}
+
 type Binding = Pick<Output.ProjectionPreparation, 'id' | 'generation' | 'modelHash' | 'profileHash'>
 
 function encodeBase64(bytes: Uint8Array) {
@@ -32,7 +64,7 @@ function decodeSource(data: string | undefined | null, length: number, owner?: R
 
 export async function convertPreparedImage(preparation: Binding, request: Output.ImageConversionRequest,
   source: Uint8Array<ArrayBuffer>, port: ImageConversionPort, maxOutput: number, signal: AbortSignal,
-  working?: RuntimeLease, retained?: RuntimeLease, accounting?: RuntimeAccounting) {
+  working?: RuntimeLease, retained?: RuntimeLease, accounting?: RuntimeAccounting, shared?: RetainedDerivatives) {
   signal.throwIfAborted()
   if (source.length !== request.sourceByteLength || await sha256(source, accounting) !== request.sourceSha256)
     throw failure('asset_integrity', 'pandoc.resources', 'TIFF source differs from native preparation', request.source.part)
@@ -53,10 +85,8 @@ export async function convertPreparedImage(preparation: Binding, request: Output
         output.height !== (request.orientation >= 5 ? request.width : request.height))
       throw failure('asset_integrity', 'pandoc.resources', 'Image converter provenance differs from the prepared request')
     if (!returned) working?.grow('injected image output', outputByteLength)
-    retained?.grow('retained writer PNG and index', outputByteLength + 128)
-    const bytes = new Uint8Array(view)
-    if (await sha256(bytes, accounting) !== outputSha256)
-      throw failure('asset_integrity', 'pandoc.resources', 'Image converter output digest differs from its PNG')
+    const bytes = shared ? await shared.capture(view, outputSha256, retained, accounting)
+      : await verifiedPng(view, outputSha256, retained, accounting)
     signal.throwIfAborted()
     const encoded = 4 * Math.ceil(bytes.length / 3)
     const chunkArguments = 8 * Math.min(12_288, bytes.length)
@@ -75,7 +105,7 @@ export async function convertPreparedImage(preparation: Binding, request: Output
 
 export async function supplyPreparedImages(client: IdmlClient, preparation: Output.ProjectionPreparation,
   host: ResourceHost, port: ImageConversionPort | undefined, budget: PandocAstBudget, signal: AbortSignal,
-  owner?: RuntimeLease, accounting?: RuntimeAccounting): Promise<DerivativeFiles> {
+  owner?: RuntimeLease, accounting?: RuntimeAccounting, shared?: RetainedDerivatives): Promise<DerivativeFiles> {
   const files = new Map<number, Uint8Array<ArrayBuffer>>()
   const requests = preparation.imageRequests ?? []
   if (!requests.length) return files
@@ -94,9 +124,10 @@ export async function supplyPreparedImages(client: IdmlClient, preparation: Outp
           generation: preparation.generation, sessionId, jobId: request.index + 1 }, signal, working)
         : decodeSource(request.sourceData, request.sourceByteLength, working)
       const { bytes, supplement } = await convertPreparedImage(preparation, request, source, port, remaining,
-        signal, working, owner, accounting)
+        signal, working, owner, accounting, shared)
       await client.supplyImageDerivative(preparation.id, supplement, { signal })
       remaining -= bytes.length
+      if (shared) owner?.grow('scoped derivative index entry', 96)
       files.set(request.index, bytes)
     } finally { working?.release() }
   }

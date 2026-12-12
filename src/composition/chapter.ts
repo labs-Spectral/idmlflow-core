@@ -4,6 +4,7 @@ import type { IdmlClient, ResponseLease } from '../client.js'
 import type { ProjectedMedia, WriterScope } from '../projection.js'
 import { qualifiedProjection } from '../projection.js'
 import type { PandocAstPort } from '../pandoc/port.js'
+import type { RetainedDerivatives } from '../projection-images.js'
 import type { ImageConversionPort } from '../images/types.js'
 import { snapshotPandocAst } from '../pandoc/validate.js'
 import { chargeSnapshot, snapshotJson } from '../pandoc/budget.js'
@@ -31,6 +32,7 @@ interface ChapterContext {
   astLeft: { bytes: number; nodes: number }
   nativeLimits?: Limits
   images?: ImageConversionPort
+  derivatives: RetainedDerivatives
 }
 export async function prepareChapter(position: number, context: ChapterContext) {
   const {
@@ -140,7 +142,8 @@ export async function prepareChapter(position: number, context: ChapterContext) 
       host,
       images,
       writerInput,
-      accounting
+      accounting,
+      context.derivatives
     )
     host.assertValid()
     const { projection, versions } = qualified

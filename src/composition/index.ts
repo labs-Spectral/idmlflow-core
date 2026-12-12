@@ -1,3 +1,4 @@
+import { RetainedDerivatives } from '../projection-images.js'
 import { resolveChapterFiles } from './media.js'
 import type { AssemblySource, AssemblyLimits } from '../assembly.js'
 import type { IdmlClient, ResponseLease } from '../client.js'
@@ -6,7 +7,7 @@ import { effectiveBudget, measureJson, snapshotJson, chargeSnapshot } from '../p
 import { failure, PandocError } from '../pandoc/error.js'
 import type { PandocAstPort } from '../pandoc/port.js'
 import { countIssues, describeComposition, eligibilityBinding } from './receipt.js'
-import { withPreparedWriter, type WriterSource } from '../projection.js'
+import { admitWriterContent, withPreparedWriter, type WriterSource } from '../projection.js'
 import type { RuntimeLease } from '../runtime-accounting.js'
 import { compositionLimits, invalid, limit } from './budget.js'
 import { prepareChapter, type PreparedChapter } from './chapter.js'
@@ -151,9 +152,11 @@ async function run(
           },
         },
         async (scope) => {
-          const blocks: unknown[] = [],
-            paragraphs: Output.ProjectionParagraphOrigin[] = [],
-            capabilities: Output.ProjectionCapability[] = []
+          const derivatives = new RetainedDerivatives(
+            budget.maxInputBytes - scope.referenceBytes,
+            budget.maxFiles - (scope.referenceBytes ? 1 : 0)
+          )
+          const blocks: unknown[] = []
           let resourceCount = 0
           for (let p = 0; p < input.chapters.length; p++) {
             occurrenceId = input.chapters[p].id
@@ -175,6 +178,7 @@ async function run(
               astLeft,
               nativeLimits,
               images: boundImages,
+              derivatives,
             })
             const { projection } = chapter.qualified
             // Native limits govern each response. Separately bound their aggregate retained
@@ -187,8 +191,6 @@ async function run(
             cost.occurrencesPrepared++
             chapters.push(chapter)
             for (const block of chapter.blocks) blocks.push(block)
-            for (const origin of projection.receipt.paragraphs) paragraphs.push(origin)
-            for (const c of projection.capabilities) capabilities.push(c)
             resourceCount += projection.resources.length
             for (const d of chapter.receipt.diagnostics) {
               const kind =
@@ -199,6 +201,7 @@ async function run(
                     : d.severity
               issues.push({ kind, occurrenceId, diagnostic: d })
             }
+            admitWriterContent(scope.format, projection.receipt.paragraphs, projection.capabilities)
           }
           occurrenceId = null
           const metadata: WriterSource['metadata'] = {},
@@ -210,8 +213,8 @@ async function run(
           return {
             ast: { 'pandoc-api-version': [1, 23, 1, 1], blocks, meta },
             metadata,
-            paragraphs,
-            capabilities,
+            paragraphs: [],
+            capabilities: [],
             resourceCount,
             resolveFiles: (remaining, slots) =>
               resolveChapterFiles(chapters, scope, occurrenceBudget, remaining, slots, (id) => {
@@ -222,7 +225,7 @@ async function run(
         async (ready) => {
           if (issues.some(blocksExport)) throw new CompositionError(issues)
           const evidence = { chapters, input, issues, preparation, budget, receiptBudget, accounting }
-          const binding = await eligibilityBinding(evidence, ready.reference, !!boundImages, assembly)
+          const binding = await eligibilityBinding(evidence, ready.receiptOptions, !!boundImages, assembly)
           signal.throwIfAborted()
           if (expectedBinding !== undefined && expectedBinding !== binding)
             throw failure(

@@ -3,7 +3,7 @@ import { ComposedOffice } from './composed-office.js'
 import type { IdmlClient, ResponseLease } from './client.js'
 import type { MappedId, MathSupplement, Output, ProjectionTarget } from './generated/contracts.js'
 import type { ImageConversionPort } from './images/types.js'
-import { supplyPreparedImages, type DerivativeFiles } from './projection-images.js'
+import { supplyPreparedImages, type DerivativeFiles, type RetainedDerivatives } from './projection-images.js'
 import type { ResourceHost } from './resource-host.js'
 import { effectiveBudget, chargeSnapshot, measureJson, snapshotJson, utf8Length } from './pandoc/budget.js'
 import { failure } from './pandoc/error.js'
@@ -108,14 +108,14 @@ export async function qualifyMath(preparation: Pick<Output.ProjectionPreparation
 
 export async function qualifiedProjection(client: IdmlClient, mapped: MappedId, target: ProjectionTarget, port: PandocAstPort,
   budget: PandocAstBudget, signal: AbortSignal, retain: (lease: ResponseLease) => void, resources: ResourceHost,
-  images?: ImageConversionPort, owner?: RuntimeLease, accounting?: RuntimeAccounting) {
+  images?: ImageConversionPort, owner?: RuntimeLease, accounting?: RuntimeAccounting, shared?: RetainedDerivatives) {
   let preparedLease: ResponseLease | undefined
   const prepared = await client.preparePandoc(mapped, target, { signal, retainResponse: lease => { retain(lease); preparedLease = lease } })
   const preparation = prepared.value
   let math: RuntimeLease | undefined
   let succeeded = false
   try {
-    const derivatives = await supplyPreparedImages(client, preparation, resources, images, budget, signal, owner, accounting)
+    const derivatives = await supplyPreparedImages(client, preparation, resources, images, budget, signal, owner, accounting, shared)
     math = accounting?.reserve({})
     const supplements = await qualifyMath(preparation, port, budget, signal, accounting, math)
     if (math) measureJson(supplements, { maxNodes: Number.MAX_SAFE_INTEGER, maxDepth: Number.MAX_SAFE_INTEGER, maxInputBytes: Number.MAX_SAFE_INTEGER }, (bytes, nodes) =>
@@ -197,6 +197,7 @@ export interface WriterSource {
   resolveFiles(remainingBytes: number, fileSlots: number): Promise<VerifiedWriterFiles>
 }
 export interface WriterScope {
+  referenceBytes: number
   format: PandocAstFormat
   budget: PandocAstBudget
   signal: AbortSignal
@@ -212,6 +213,7 @@ export interface WriterEvidence {
   writerStderr: string
 }
 export interface PreparedWriter {
+  readonly receiptOptions: Receipt['options']
   reference: Receipt['options']['reference']
   write<R>(describe: (evidence: WriterEvidence) => {receipt: R; diagnostics: Output.Diagnostic[]} | Promise<{receipt: R; diagnostics: Output.Diagnostic[]}>):
     Promise<Omit<ProjectedArtifact, 'receipt'> & {receipt: R}>
@@ -236,6 +238,16 @@ async function captureWriterReference(input: NonNullable<ProjectionOptions['refe
   return { reference: { originalPath, filename, sha256: hash }, referenceDoc: { filename, bytes }, docxReference }
 }
 
+export function admitWriterContent(format: PandocAstFormat, paragraphs: WriterSource['paragraphs'], features: WriterSource['capabilities']) {
+  const policy = capabilities[format]
+  for (const p of paragraphs) {
+    if (p.note && !policy.noteKinds.includes(p.note)) throw failure('unsupported_rule', 'pandoc.export', 'Writer cannot preserve native ' + p.note + ' kind', p.source.part)
+  }
+  for (const c of features) {
+    if (c.outputs[format]?.representation === 'notProjected' && c.ast !== 'notProjected') throw failure('unsupported_rule', 'pandoc.export', 'Writer cannot preserve ' + c.construction)
+  }
+}
+
 function admitWriterFeatures(source: WriterSource, {format, budget, verification}: WriterScope) {
   const policy = capabilities[format]
   const standardKeys: readonly string[] = policy.metadata.standardKeys
@@ -248,12 +260,7 @@ function admitWriterFeatures(source: WriterSource, {format, budget, verification
     verification?.grow('metadata verification entry', 128)
     metadata.set(key, value.value)
   }
-  for (const p of source.paragraphs) {
-    if (p.note && !policy.noteKinds.includes(p.note)) throw failure('unsupported_rule', 'pandoc.export', 'Writer cannot preserve native ' + p.note + ' kind', p.source.part)
-  }
-  for (const c of source.capabilities) {
-    if (c.outputs[format]?.representation === 'notProjected' && c.ast !== 'notProjected') throw failure('unsupported_rule', 'pandoc.export', 'Writer cannot preserve ' + c.construction)
-  }
+  admitWriterContent(format, source.paragraphs, source.capabilities)
   if (source.resourceCount > budget.maxNodes) throw failure('limit_exceeded', 'pandoc.resources', 'Too many media occurrences')
   return metadata
 }
@@ -279,12 +286,13 @@ export async function withPreparedWriter<T>(target: Pick<ProjectionTarget, 'form
     const wordNames = captured ?? captureWordStyleNames(options.wordStyleNames, format, budget, verification)
     const composed = mode === 'composed'
     const referencePolicy = composed && (format === 'odt' || format === 'docx') ? new ComposedOffice(true, verification) : undefined
-    const scope = {format, budget, signal, writerInput, verification, accounting}
+    const scope = {format, budget, signal, writerInput, verification, accounting, referenceBytes: 0}
     const input = options.referenceDoc
     const capturedReference = input && await captureWriterReference(input, scope, referencePolicy)
     const reference = capturedReference?.reference ?? null
     const docxReference = capturedReference?.docxReference
     let referenceDoc = capturedReference?.referenceDoc
+    scope.referenceBytes = referenceDoc?.bytes.byteLength ?? 0
     const source = await gather(scope)
     signal.throwIfAborted()
     const policy = capabilities[format]
@@ -334,6 +342,10 @@ export async function withPreparedWriter<T>(target: Pick<ProjectionTarget, 'form
     const sidecars = format === 'markdown' ? rebasedSidecars ?? Object.entries(files) : []
     const sidecarBytes = sidecars.reduce((sum, [, bytes]) => sum + bytes.length, 0)
     if (sidecarBytes >= budget.maxOutputBytes) throw failure('limit_exceeded', 'pandoc.export', 'Markdown sidecars exceed output budget')
+    function receiptOptions(): Receipt['options'] {
+      if (verification) measureJson(policy, { ...budget, maxInputBytes: budget.maxOutputBytes }, chargeSnapshot(verification)!)
+      return { budget, writer: structuredClone(policy), reference, ...(wordStyles && { docx: wordStyles.receipt() }) }
+    }
     let available = true
     const exportPrepared: PreparedWriter['write'] = async describe => {
       signal.throwIfAborted()
@@ -379,10 +391,9 @@ export async function withPreparedWriter<T>(target: Pick<ProjectionTarget, 'form
         referencePolicy && new ComposedOffice(false, verification))
       const artifact = { sha256: await sha256(bytes, accounting), byteLength: finalLength }
       signal.throwIfAborted()
-      if (verification) measureJson(policy, { ...budget, maxInputBytes: budget.maxOutputBytes }, chargeSnapshot(verification)!)
       const envelope = await describe({
         media, artifact, writerStderr: stderr, files: linkedFiles,
-        options: { budget, writer: structuredClone(policy), reference, ...(wordStyles && { docx: wordStyles.receipt() }) },
+        options: receiptOptions(),
       })
       const metaBudget = { ...budget, maxInputBytes: budget.maxOutputBytes - finalLength - sidecarBytes }
       // Publish an independent graph and pre-admit both the structured serializer
@@ -413,7 +424,7 @@ export async function withPreparedWriter<T>(target: Pick<ProjectionTarget, 'form
     }
     let value: T
     try {
-      value = await use({ reference, write })
+      value = await use({ reference, get receiptOptions() { return receiptOptions() }, write })
     } catch (error) {
       available = false
       // A callback exception keeps precedence while all writer ownership drains.
