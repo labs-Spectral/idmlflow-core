@@ -183,14 +183,18 @@ export async function writeProjection(target: ProjectionTarget, port: PandocAstP
   })), 'single', captured)
 }
 
-type VerifiedFiles = Awaited<ReturnType<typeof projectionFiles>>
+export interface VerifiedWriterFiles {
+  files: Record<string, Uint8Array<ArrayBuffer>>
+  paths: Map<string, string>
+  media: ProjectedMedia[]
+}
 export interface WriterSource {
   ast: unknown
   metadata: Output.ProjectionTarget['metadata']
   paragraphs: Iterable<Pick<Output.ProjectionReceipt['paragraphs'][number], 'source' | 'note'>>
   capabilities: Iterable<Output.ProjectionCapability>
   resourceCount: number
-  resolveFiles(remainingBytes: number, fileSlots: number): Promise<VerifiedFiles>
+  resolveFiles(remainingBytes: number, fileSlots: number): Promise<VerifiedWriterFiles>
 }
 export interface WriterScope {
   format: PandocAstFormat

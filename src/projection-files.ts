@@ -1,6 +1,6 @@
 import type { ComposedOffice } from './composed-office.js'
 import type { DerivativeFiles } from './projection-images.js'
-import type { ProjectedMedia } from './projection.js'
+import type { ProjectedMedia, VerifiedWriterFiles } from './projection.js'
 import type { RuntimeAccounting, RuntimeLease } from './runtime-accounting.js'
 import { markupBytes, utf8Length } from './pandoc/budget.js'
 import { parseXml } from './docx/xml.js'
@@ -64,7 +64,7 @@ export async function readManifest(host: ResourceHost, request: ResourceRequest,
 }
 
 export async function projectionFiles(resources: Output.ProjectionResource[], host: ResourceHost, generation: number,
-  format: PandocAstFormat, remaining: number, slots: number, signal: AbortSignal, owner?: RuntimeLease, accounting?: RuntimeAccounting, placementOwner = owner, derivatives?: DerivativeFiles) {
+  format: PandocAstFormat, remaining: number, slots: number, signal: AbortSignal, owner?: RuntimeLease, accounting?: RuntimeAccounting, placementOwner = owner, derivatives?: DerivativeFiles): Promise<VerifiedWriterFiles> {
   const sessionId = crypto.randomUUID()
   const media: ProjectedMedia[] = []
   const files: Record<string, Uint8Array<ArrayBuffer>> = Object.create(null)
