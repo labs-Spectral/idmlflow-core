@@ -188,3 +188,68 @@ test('a relative Office drawing must identify a member inside the same package',
   ])
   await expect(run('odt',reference)).resolves.toMatchObject({originalPath:'House.odt'})
 })
+
+test.each(['reference','output'] as const)('qualifies ODF linked content in the %s', async stage => {
+  const drawings = 'urn:oasis:names:tc:opendocument:xmlns:drawing:1.0'
+  const table = 'urn:oasis:names:tc:opendocument:xmlns:table:1.0'
+  const packageWith = (content: string, members: [string, Uint8Array][] = []) => zip([
+    ['mimetype',enc.encode('application/vnd.oasis.opendocument.text')],
+    ['content.xml',enc.encode(`<o:document-content xmlns:o="${office}" xmlns:t="${text}" xmlns:d="${drawings}" xmlns:tbl="${table}" xmlns:x="${xlink}"><o:body><o:text>${content}</o:text></o:body></o:document-content>`)],
+    ...members,
+  ])
+  async function inspect(bytes: Uint8Array) {
+    if (stage === 'reference') return run('odt',bytes)
+    exportAst.mockResolvedValueOnce({runtimeVersion:'3.9',mimeType:'application/vnd.oasis.opendocument.text',stderr:'',bytes})
+    return run('odt',undefined,[],true)
+  }
+  for (const link of ['<t:section t:name="Borrowed"><t:section-source x:href="../adjacent.odt"/></t:section>',
+    '<tbl:table-source x:href="adjacent.ods"/>','<d:object x:href="MissingFormula/"/>']) {
+    await expect(inspect(packageWith(link))).rejects.toMatchObject({diagnostic:{code:'composition-unsafe-link',part:'content.xml'}})
+  }
+  await expect(inspect(packageWith('<d:image x:href="%2FPictures/own.png"/>',[['Pictures/own.png',png]])))
+    .rejects.toMatchObject({diagnostic:{code:'composition-unsafe-link',part:'content.xml'}})
+  const controls = '<t:a x:href="#term">Term</t:a><t:a x:href="https://press.invalid/">Publisher</t:a>' +
+    '<d:image x:href="Pictures/own.png"/><d:object x:href="Formula-0/"/>'
+  await expect(inspect(packageWith(controls,[['Pictures/own.png',png],
+    ['Formula-0/content.xml',enc.encode('<math xmlns="http://www.w3.org/1998/Math/MathML"><mi>x</mi></math>')]]))).resolves.toBeDefined()
+})
+
+test.each([
+  {exit:'return',rejectWriter:false}, {exit:'return',rejectWriter:true},
+  {exit:'throw',rejectWriter:false}, {exit:'throw',rejectWriter:true},
+])('drains a started writer on callback $exit and writer rejection $rejectWriter', async ({exit,rejectWriter}) => {
+  const ledger = createRuntimeBudget(1_000_000)
+  const writerFailure = Error('Writer failure'), callbackFailure = Error('Callback failure')
+  let resume!: () => void, entered!: () => void
+  const pending = new Promise<void>(resolve => { resume = resolve })
+  const started = new Promise<void>(resolve => { entered = resolve })
+  const deferredPort: PandocAstPort = {...port, async exportAst() {
+    entered()
+    await pending
+    if (rejectWriter) throw writerFailure
+    return {runtimeVersion:'3.9',mimeType:'text/markdown',bytes:Uint8Array.of(65),stderr:''}
+  }}
+  let completed = false, builtReceipt = false, handoffs = 0
+  const operation = projection.withPreparedWriter({format:'markdown'},deferredPort,{
+    budget,accounting:ledger,retainArtifact(lease) { handoffs++; lease.release() },
+  },
+    async () => ({ast:document(),metadata:{},paragraphs:[],capabilities:[],resourceCount:0,resolveFiles:async () => emptyFiles()}),
+    async ready => {
+      // Deliberately discard the promise; the writer scope still owns its I/O.
+      void ready.write(() => {builtReceipt = true;return {receipt:'book',diagnostics:[]}})
+      if (exit === 'throw') throw callbackFailure
+      return 'callback result'
+    }).then(value => value, error => error).finally(() => {completed = true})
+  await started
+  await new Promise<void>(resolve => setTimeout(resolve, 0))
+  const before = {completed,bytes:ledger.ownedBytes}
+  resume()
+  const result = await operation
+  await new Promise<void>(resolve => setTimeout(resolve, 0))
+  expect(before.completed).toBe(false)
+  expect(before.bytes).toBeGreaterThan(0)
+  expect(result).toBe(exit === 'throw' ? callbackFailure : rejectWriter ? writerFailure : 'callback result')
+  expect(builtReceipt).toBe(!rejectWriter)
+  expect(handoffs).toBe(exit === 'return' && !rejectWriter ? 1 : 0)
+  expect(ledger.ownedBytes).toBe(0)
+})

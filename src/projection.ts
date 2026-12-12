@@ -335,9 +335,7 @@ export async function withPreparedWriter<T>(target: Pick<ProjectionTarget, 'form
     const sidecarBytes = sidecars.reduce((sum, [, bytes]) => sum + bytes.length, 0)
     if (sidecarBytes >= budget.maxOutputBytes) throw failure('limit_exceeded', 'pandoc.export', 'Markdown sidecars exceed output budget')
     let available = true
-    const write: PreparedWriter['write'] = async describe => {
-      if (!available) throw failure('invalid_contract', 'pandoc.export', 'Prepared writer has expired')
-      available = false
+    const exportPrepared: PreparedWriter['write'] = async describe => {
       signal.throwIfAborted()
       publication?.grow('Markdown sidecars', sidecarBytes)
       const linkedFiles = Object.fromEntries(sidecars.map(([name, bytes]) => [name, bytes.slice()]))
@@ -400,11 +398,32 @@ export async function withPreparedWriter<T>(target: Pick<ProjectionTarget, 'form
         if (accounting) published = structuredClone(envelope)
       } finally { serializer?.release() }
       signal.throwIfAborted()
-      if (publication && options.retainArtifact) { options.retainArtifact(publication); handedOff = true }
       return { bytes, mimeType, format, ...published, files: linkedFiles }
     }
-    try { return await use({ reference, write }) }
-    finally { available = false }
+    let inFlight: Promise<unknown> | undefined
+    let drained: Promise<void> | undefined
+    const write: PreparedWriter['write'] = describe => {
+      if (!available) return Promise.reject(failure('invalid_contract', 'pandoc.export', 'Prepared writer has expired'))
+      available = false
+      const started = exportPrepared(describe)
+      inFlight = started
+      // Observe rejection immediately, even if the borrower abandons its promise.
+      drained = started.then(() => {}, () => {})
+      return started
+    }
+    try {
+      const value = await use({ reference, write })
+      available = false
+      if (inFlight) {
+        await inFlight
+        if (publication && options.retainArtifact) { options.retainArtifact(publication); handedOff = true }
+      }
+      return value
+    } finally {
+      available = false
+      // A callback exception keeps precedence while all writer ownership drains.
+      if (drained) await drained
+    }
   } finally {
     returned?.release()
     verification?.release()

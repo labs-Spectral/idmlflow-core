@@ -5,6 +5,9 @@ import type { RuntimeLease } from './runtime-accounting.js'
 const office = 'urn:oasis:names:tc:opendocument:xmlns:office:1.0'
 const style = 'urn:oasis:names:tc:opendocument:xmlns:style:1.0'
 const text = 'urn:oasis:names:tc:opendocument:xmlns:text:1.0'
+const odf = 'urn:oasis:names:tc:opendocument:xmlns:'
+const drawing = odf + 'drawing:1.0'
+const xlink = 'http://www.w3.org/1999/xlink'
 const rels = 'http://schemas.openxmlformats.org/package/2006/relationships'
 const types = 'http://schemas.openxmlformats.org/package/2006/content-types'
 const manifest = 'urn:oasis:names:tc:opendocument:xmlns:manifest:1.0'
@@ -29,7 +32,7 @@ function checkTarget(target: string, part: string, hyperlink: boolean) {
 // package independently. XML namespace identity also covers renamed prefixes.
 export class ComposedOffice {
   private readonly named = new Map<string, Map<string, number>>()
-  private readonly drawings = new Map<string, string>()
+  private readonly requiredMembers = new Map<string, string>()
   private sections = 0
   private sectionRestart?: string
 
@@ -55,16 +58,31 @@ export class ComposedOffice {
         if (!hyperlink && attribute(node, 'TargetMode', '') === 'External')
           throw failure('composition-unsafe-link', 'pandoc.export', 'Office content requires an embedded package member', path)
         if (target) checkTarget(target, path, hyperlink)
-        if (type.endsWith('/image')) this.requireDrawing(target, path, true)
+        if (type.endsWith('/image')) this.requireMember(target, path, 'relationship')
         if (/\/(?:aFChunk|oleObject|package|attachedTemplate|vbaProject|control)$/i.test(type)) throw unsafeField()
       }
       if (attribute(node, 'base', 'http://www.w3.org/XML/1998/namespace'))
         throw failure('composition-unsafe-link', 'pandoc.export', 'Inherited XML base can redirect Office links', path)
+      if ((uri === text && local === 'section-source') || (uri === office && local === 'dde-source'))
+        throw failure('composition-unsafe-link', 'pandoc.export', 'Linked OpenDocument content cannot be composed', path)
       for (const a of Object.values(node.tag.attributes)) {
-        if (['href', 'althref', 'src'].includes(a.local) && a.value) {
-          checkTarget(a.value, path, local === 'a' && a.local === 'href')
-          if (local === 'image' || local === 'imagedata' || (uri === 'urn:schemas-microsoft-com:vml' && a.local === 'src'))
-            this.requireDrawing(a.value, path, false)
+        if (!['href', 'althref', 'src'].includes(a.local) || !a.value) continue
+        const odfElement = uri.startsWith(odf)
+        const navigation = local === 'a' && a.local === 'href' &&
+          (!odfElement || (a.uri === xlink && (uri === text || uri === drawing)))
+        checkTarget(a.value, path, navigation)
+        if (navigation) continue
+        if (odfElement) {
+          // Draw objects such as Pandoc's native MathML formula name a
+          // subdocument directory. Its actual content.xml must exist.
+          const object = uri === drawing && local === 'object'
+          const image = (uri === drawing && ['image', 'fill-image'].includes(local)) ||
+            (uri === style && local === 'background-image')
+          if (a.uri !== xlink || a.local !== 'href' || (!object && !image))
+            throw failure('composition-unsafe-link', 'pandoc.export', 'Unsupported linked OpenDocument content', path)
+          this.requireMember(a.value, path, object ? 'subdocument' : 'part')
+        } else if (local === 'image' || local === 'imagedata' || (uri === 'urn:schemas-microsoft-com:vml' && a.local === 'src')) {
+          this.requireMember(a.value, path, 'part')
         }
       }
       if (uri === word || uri === strictWord) {
@@ -102,22 +120,27 @@ export class ComposedOffice {
     }
   }
 
-  private requireDrawing(target: string | undefined, part: string, relationship: boolean) {
-    const invalid = () => failure('composition-unsafe-link', 'pandoc.export', 'Drawing must resolve to an embedded package member', part)
-    if (!target || target.includes('?') || (!relationship && target.startsWith('/'))) throw invalid()
-    const base = relationship ? part.replace(/(^|\/)_rels\//, '$1').slice(0, -5) : part
+  private requireMember(target: string | undefined, part: string, kind: 'relationship' | 'part' | 'subdocument') {
+    const invalid = () => failure('composition-unsafe-link', 'pandoc.export', 'Linked content must resolve to an embedded package member', part)
+    if (!target || target.includes('?')) throw invalid()
+    const base = kind === 'relationship' ? part.replace(/(^|\/)_rels\//, '$1').slice(0, -5) : part
     let name: string
     try { name = decodeURIComponent(target.split('#', 1)[0]) } catch { throw invalid() }
     if (!name || name.includes('\\') || name.startsWith('//') || /[\u0000-\u001f]/.test(name)) throw invalid()
+    if ((kind !== 'relationship' && name.startsWith('/')) || /^[a-z][a-z0-9+.-]*:/i.test(name)) throw invalid()
     const components = name.startsWith('/') ? [] : base.split('/').slice(0, -1)
     for (const item of name.split('/')) {
       if (item === '..') { if (!components.pop()) throw invalid() }
       else if (item && item !== '.') components.push(item)
     }
+    if (kind === 'subdocument') {
+      if (!components.length || !name.split('/').some(part => part && part !== '.' && part !== '..')) throw invalid()
+      components.push('content.xml')
+    }
     const member = components.join('/')
-    if (!this.drawings.has(member)) {
-      this.owner?.grow('embedded Office drawing target', 192 + 2 * (member.length + part.length))
-      this.drawings.set(member, part)
+    if (!this.requiredMembers.has(member)) {
+      this.owner?.grow('embedded Office member target', 192 + 2 * (member.length + part.length))
+      this.requiredMembers.set(member, part)
     }
   }
 
@@ -139,8 +162,8 @@ export class ComposedOffice {
   }
 
   finish(members: ReadonlySet<string>) {
-    for (const [member, part] of this.drawings) if (!members.has(member))
-      throw failure('composition-unsafe-link', 'pandoc.export', 'Drawing has no embedded package member: ' + member, part)
+    for (const [member, part] of this.requiredMembers) if (!members.has(member))
+      throw failure('composition-unsafe-link', 'pandoc.export', 'Linked content has no embedded package member: ' + member, part)
     if (this.sectionRestart && this.sections > 1)
       throw failure('composition-note-numbering', 'pandoc.export', 'Footnotes restart across Word sections', this.sectionRestart)
   }
