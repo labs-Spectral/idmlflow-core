@@ -171,6 +171,11 @@ export async function* zipIndex(blob: Blob, limits: Pick<Limits, 'maxPackageByte
         continue
       }
       if (entry.symlink) throw failure('invalid_archive', 'Assembly ZIP contains a symbolic link', 'assembly')
+      // The upper word stores st_mode, even when zip.js omits its optional unixMode property.
+      const unixType = (entry.externalFileAttributes >>> 16) & 0o170000
+      if (unixType !== 0 && unixType !== 0o100000 && unixType !== 0o040000) {
+        throw failure('invalid_archive', 'Assembly ZIP contains an unsupported Unix file type', 'assembly')
+      }
       if (!Number.isSafeInteger(entry.compressedSize) || entry.compressedSize < 0 || entry.compressedSize > blob.size) {
         throw failure('invalid_archive', 'Invalid ZIP compressed entry size', 'assembly')
       }

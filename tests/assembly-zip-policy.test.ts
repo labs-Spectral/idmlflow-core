@@ -162,6 +162,27 @@ test.each(['Links/symlink.png', '__MACOSX/._symlink.png'])('rejects ZIP symlinks
   expect(accounting.ownedBytes).toBe(0)
 })
 
+test.each([
+  ['FIFO', 0o010644],
+  ['character device', 0o020600],
+  ['block device', 0o060600],
+  ['socket', 0o140644],
+] as const)('refuses a ZIP %s as an assembly resource', async (type, mode) => {
+  const archive = zip([['Book.idml', bytes], [{ raw: utf8(type), mode }, Uint8Array.of()]])
+  await expect(collect(archive)).rejects.toMatchObject({ code: 'invalid_archive' })
+})
+
+test('rejects a Finder-shaped FIFO before yielding any inventory row', async () => {
+  const archive = zip([
+    ['Book.idml', bytes],
+    [{ raw: utf8('__MACOSX/._Queue'), mode: 0o010000 }, Uint8Array.of()],
+  ])
+  const inventory = zipIndex(file('unused.zip', archive).file, limits, limits.maxArtifactBytes, () => {},
+    signal, undefined, { mode: 'assembly', maxEntries: limits.maxEntries })
+  try { await expect(inventory.next()).rejects.toMatchObject({ code: 'invalid_archive' }) }
+  finally { await inventory.return(undefined) }
+})
+
 test('checks central and local raw filenames when a decoded resource is read', async () => {
   const archive = zip([[{ raw: utf8('Élan.png') }, png], ['Book.idml', bytes]])
   // Replace one continuation byte in the first local header with another valid UTF-8 continuation byte.
@@ -173,23 +194,24 @@ test('checks central and local raw filenames when a decoded resource is read', a
   } finally { source.dispose() }
 })
 
-test('keeps the default ZIP index filename and symlink behavior for Office callers', async () => {
+test('keeps the default ZIP index filename and special-file behavior for Office callers', async () => {
   const archive = zip([
     [{ raw: utf8('Café.png') }, png],
     [{ raw: utf8('another.png'), mode: 0o120777 }, utf8('Café.png')],
+    [{ raw: utf8('Queue'), mode: 0o010644 }, Uint8Array.of()],
   ])
   const sources: string[] = []
   for await (const row of zipIndex(file('unused.zip', archive).file, limits, limits.maxArtifactBytes, () => {})) {
     sources.push(row.sourcePath)
   }
-  expect(sources).toEqual(['Caf├⌐.png', 'another.png'])
+  expect(sources).toEqual(['Caf├⌐.png', 'another.png', 'Queue'])
 })
 
 test('shares normalized encoding and sidecar metadata without exposing a sidecar reader', async () => {
   const archive = zip([
-    [{ raw: utf8('Été/') }, Uint8Array.of()],
-    [{ raw: utf8('Été/./Numéro.idml') }, bytes],
-    [{ raw: utf8('__MACOSX/Été/._Numéro.idml') }, appleDouble],
+    [{ raw: utf8('Été'), mode: 0o040755 }, Uint8Array.of()],
+    [{ raw: utf8('Été/./Numéro.idml'), mode: 0o100644 }, bytes],
+    [{ raw: utf8('__MACOSX/Été/._Numéro.idml'), mode: 0o100644 }, appleDouble],
   ])
   const rows = []
   for await (const row of zipIndex(file('unused.zip', archive).file, limits, limits.maxArtifactBytes, () => {},
@@ -197,7 +219,7 @@ test('shares normalized encoding and sidecar metadata without exposing a sidecar
     rows.push(row)
   }
   expect(rows).toMatchObject([
-    { sourcePath: 'Été/', relativePath: 'Été', directory: true, size: 0, appleDouble: false, encoding: 'utf-8' },
+    { sourcePath: 'Été', relativePath: 'Été', directory: true, size: 0, appleDouble: false, encoding: 'utf-8' },
     { sourcePath: 'Été/./Numéro.idml', relativePath: 'Été/Numéro.idml', directory: false, size: bytes.length, appleDouble: false, encoding: 'utf-8' },
     { sourcePath: '__MACOSX/Été/._Numéro.idml', relativePath: '__MACOSX/Été/._Numéro.idml', directory: false, size: appleDouble.length, appleDouble: true, encoding: 'utf-8' },
   ])
