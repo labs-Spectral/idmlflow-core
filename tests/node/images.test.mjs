@@ -4,6 +4,7 @@ import { once } from 'node:events'
 import { readFile } from 'node:fs/promises'
 import { createRequire, syncBuiltinESMExports } from 'node:module'
 import test from 'node:test'
+import { deflateSync } from 'node:zlib'
 import { fileURLToPath } from 'node:url'
 import { png } from './fixtures/png.mjs'
 import { createBrowserImageConversionPort, imageMagickAsset } from '../../dist/images/index.js'
@@ -81,6 +82,96 @@ test('Node Worker yields original TIFF pixels, normalized orientation, ICC, and 
   assert.ok(accounting.peakBytes > accounting.ownedBytes)
   await port.dispose()
   assert.equal(accounting.ownedBytes, 0)
+})
+
+function syntheticPsd(compression, channels, samples, width = 3, height = 2, alpha = false) {
+  const layers = 2
+  const header = Buffer.alloc(34)
+  header.write('8BPS')
+  header.writeUInt16BE(1, 4)
+  header.writeUInt16BE(channels, 12)
+  header.writeUInt32BE(height, 14)
+  header.writeUInt32BE(width, 18)
+  header.writeUInt16BE(8, 22)
+  header.writeUInt16BE(3, 24)
+  // The marker and record space suffice for the PSD descriptor. Its two
+  // intentionally unreadable layers would fail if passed to ImageMagick.
+  const layerSection = Buffer.alloc(14 + layers * 34)
+  layerSection.writeUInt32BE(layerSection.length - 4)
+  layerSection.writeUInt32BE(layerSection.length - 12, 4)
+  layerSection.writeInt16BE(alpha ? -layers : layers, 8)
+  const method = Buffer.of(0, compression)
+  let encoded = samples
+  if (compression === 1) {
+    const rowCount = channels * height
+    const table = Buffer.alloc(2 * rowCount)
+    const rows = []
+    for (let i = 0; i < rowCount; i++) {
+      const row = Buffer.concat([Buffer.of(width - 1), samples.subarray(width * i, width * (i + 1))])
+      table.writeUInt16BE(row.length, i * 2)
+      rows.push(row)
+    }
+    encoded = Buffer.concat([table, ...rows])
+  } else if (compression === 2) {
+    encoded = deflateSync(samples)
+  } else if (compression === 3) {
+    const predicted = Buffer.from(samples)
+    for (let i = predicted.length - 1; i > 0; i--) {
+      if (i % width !== 0) predicted[i] -= predicted[i - 1]
+    }
+    encoded = deflateSync(predicted)
+  }
+  const bytes = Buffer.concat([header, layerSection, method, encoded])
+  return {
+    ...input(bytes), recipe: 'psd-to-png-v1', width, height,
+    psdComposite: { layerSectionOffset: header.length, compositeOffset: header.length + layerSection.length,
+      layerCount: layers, alpha },
+  }
+}
+
+test('actual Worker selects only saved PSD composite planes for raw, PackBits, ZIP and ZIP prediction', async t => {
+  const codec = createNodeImageConversionPort({ loadWasm: load })
+  t.after(() => codec.dispose())
+  const pixels = [10, 20, 30, 255, 40, 50, 60, 255, 70, 80, 90, 255,
+    100, 110, 120, 255, 130, 140, 150, 255, 160, 170, 180, 255]
+  const masks = Buffer.from([0, 255, 0, 127, 127, 0])
+  const planes = Buffer.from([0, 1, 2].flatMap(channel => pixels.filter((_, i) => i % 4 === channel)))
+  for (const compression of [0, 1, 2, 3]) {
+    const request = syntheticPsd(compression, 5, Buffer.concat([planes, masks, masks]))
+    const converted = await codec.convert(request, signal())
+    const result = png(converted.bytes)
+    assert.deepEqual({ w: result.w, h: result.h, pixels: result.pixels }, { w: 3, h: 2, pixels })
+    assert.equal(converted.sourceSha256, request.sourceSha256)
+    assert.equal(converted.recipe, 'psd-to-png-v1')
+  }
+  const transparent = syntheticPsd(3, 5, Buffer.concat([
+    Buffer.of(245, 255, 128, 255, 185, 255),
+    Buffer.of(255, 245, 128, 255, 200, 255),
+    Buffer.of(255, 255, 128, 255, 215, 255),
+    Buffer.of(255, 255, 128, 0, 200, 0),
+    masks,
+  ]), 3, 2, true)
+  const decoded = png((await codec.convert(transparent, signal())).bytes)
+  assert.deepEqual(decoded.pixels.filter((_, i) => i % 4 === 3), [255, 255, 128, 0, 200, 0])
+})
+
+test('PSD rejects layer, decompression and PNG byte overflows, then retries on the same port', async t => {
+  const samples = Buffer.alloc(18, 20)
+  let loads = 0
+  const blocked = createNodeImageConversionPort({ limits: { maxPsdLayers: 1 }, loadWasm: () => { loads++; return load() } })
+  t.after(() => blocked.dispose())
+  await assert.rejects(blocked.convert(syntheticPsd(0, 3, samples), signal()), { reason: 'budget', message: /layer count/ })
+  assert.equal(loads, 0)
+
+  const codec = createNodeImageConversionPort({ loadWasm: load })
+  t.after(() => codec.dispose())
+  await assert.rejects(codec.convert(syntheticPsd(2, 3, Buffer.alloc(4 * 1024 * 1024), 1, 1), signal()),
+    { reason: 'decode', message: /expands beyond/ })
+  const tinyOutput = createNodeImageConversionPort({ limits: { maxOutputBytes: 40 }, loadWasm: load })
+  t.after(() => tinyOutput.dispose())
+  await assert.rejects(tinyOutput.convert(syntheticPsd(0, 3, samples), signal()), { reason: 'budget' })
+  const result = png((await codec.convert(syntheticPsd(2, 3, samples), signal())).bytes)
+  assert.deepEqual(result.pixels, asGray(Array(6).fill(20)))
 })
 
 test('rejects corrupted and short assets, then accepts verified offset views without mutating loaders', async t => {

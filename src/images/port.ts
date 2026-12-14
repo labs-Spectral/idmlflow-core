@@ -1,11 +1,13 @@
+import { PandocError } from '../pandoc/error.js'
 import type { RuntimeAccounting, RuntimeAllowance, RuntimeLease } from '../runtime-accounting.js'
 import { sha256 } from '../sha256.js'
 import { fixedByteView } from '../wasm/bytes.js'
 import { imageMagickAsset, verifyImageWasm } from './asset.js'
 import { imageLimits } from './limits.js'
 import type { ImageWorker, ImageWorkerReply, ImageWorkerRequest } from './protocol.js'
+import { inspectPsd, psdScratchBytes } from './psd.js'
 import { inspectTiff } from './tiff.js'
-import type { ImageConversionConfig, ImageConversionPort } from './types.js'
+import { ImageConversionRefusal, type ImageConversionConfig, type ImageConversionPort } from './types.js'
 
 function exchange(worker: ImageWorker, request: ImageWorkerRequest, signal: AbortSignal) {
   const transfers = [request.bytes.buffer]
@@ -22,7 +24,11 @@ function exchange(worker: ImageWorker, request: ImageWorkerRequest, signal: Abor
       cleanup()
       if (data?.id !== request.id) reject(new Error('Invalid image Worker response'))
       else if (data.ok === true) resolve(data)
-      else reject(new Error(data.message || 'Image Worker refused the conversion'))
+      else if (data.ok === false && typeof data.message === 'string') {
+        if (request.psd && (data.refusal === 'decode' || data.refusal === 'budget'))
+          reject(new ImageConversionRefusal(data.refusal, data.message))
+        else reject(new Error(data.message || 'Image Worker refused the conversion'))
+      } else reject(new Error('Invalid image Worker response'))
     }
     const failed = (event: Event) => {
       event.preventDefault()
@@ -86,11 +92,13 @@ export function createImageConversionPort(config: ImageConversionConfig, createW
       let returned: RuntimeLease | undefined
       let rejectCancellation!: (reason: unknown) => void
       const cancellation = new Promise<never>((_, reject) => { rejectCancellation = reject })
-      function stop(reason: DOMException) {
+      function stop(reason: Error) {
         if (controller.signal.aborted) return
         controller.abort(reason)
         retire()
-        rejectCancellation(reason)
+        // Expected PSD refusal is recoverable in a multi-image request. Join
+        // Worker retirement before making that refusal visible to the caller.
+        if (!(reason instanceof ImageConversionRefusal)) rejectCancellation(reason)
       }
       const cancelled = () => stop(new DOMException('Image conversion cancelled', 'AbortError'))
       // Caller accessors and accounting can call convert or dispose during admission.
@@ -101,26 +109,50 @@ export function createImageConversionPort(config: ImageConversionConfig, createW
         let initialization: RuntimeLease | undefined
         let output: RuntimeAllowance | undefined
         let inWorker = false
+        let isPsd = false
         try {
           observed = AbortSignal.any([signal])
           observed.addEventListener('abort', cancelled, { once: true })
           if (observed.aborted) cancelled()
           controller.signal.throwIfAborted()
-          timeout = setTimeout(() => stop(new DOMException('Image conversion timed out', 'TimeoutError')), limits.timeoutMs)
-          const { bytes: source, sourceByteLength, sourceSha256, recipe } = input
+          const { bytes: source, sourceByteLength, sourceSha256, recipe, psdComposite, width: psdWidth, height: psdHeight } = input
+          isPsd = recipe === 'psd-to-png-v1'
+          timeout = setTimeout(() => stop(isPsd && inWorker
+            ? new ImageConversionRefusal('timeout', 'PSD conversion timed out')
+            : new DOMException('Image conversion timed out', 'TimeoutError')), limits.timeoutMs)
           const view = fixedByteView(source)
-          if (!view?.byteLength || view.byteLength !== sourceByteLength) throw new Error('Invalid TIFF source length')
-          if (view.byteLength > limits.maxInputBytes) throw new Error('TIFF source exceeds the image input limit')
-          if (recipe !== 'tiff-to-png-v1' || typeof sourceSha256 !== 'string' || !/^[a-f0-9]{64}$/.test(sourceSha256))
+          if (!view?.byteLength || view.byteLength !== sourceByteLength) throw new Error('Invalid image source length')
+          if (view.byteLength > limits.maxInputBytes) {
+            if (isPsd) throw new ImageConversionRefusal('budget', 'PSD source exceeds the image input limit')
+            throw new Error('TIFF source exceeds the image input limit')
+          }
+          if ((!isPsd && recipe !== 'tiff-to-png-v1') || typeof sourceSha256 !== 'string' || !/^[a-f0-9]{64}$/.test(sourceSha256))
             throw new Error('Invalid image recipe or source SHA-256')
           controller.signal.throwIfAborted()
           const accounting = context?.accounting
           controller.signal.throwIfAborted()
-          sourceLease = accounting?.reserve({ 'TIFF snapshot and digest': 2 * view.byteLength, 'Image Worker controls': 8192 })
+          sourceLease = accounting?.reserve({ 'Image snapshot and digest': 2 * view.byteLength, 'Image Worker controls': 8192 })
           controller.signal.throwIfAborted()
           const snapshot = new Uint8Array(view)
-          const { width, height, orientation } = inspectTiff(snapshot, limits)
-          if (await sha256(snapshot) !== sourceSha256) throw new Error('TIFF source SHA-256 differs from the conversion request')
+          let psd: ImageWorkerRequest['psd']
+          let expectedWidth: number, expectedHeight: number
+          if (isPsd) {
+            if (!psdComposite || typeof psdWidth !== 'number' || typeof psdHeight !== 'number')
+              throw new Error('PSD conversion requires a prepared composite descriptor and dimensions')
+            if (await sha256(snapshot) !== sourceSha256) throw new Error('PSD source SHA-256 differs from the conversion request')
+            const { layerSectionOffset, compositeOffset, alpha, layerCount } = psdComposite
+            const composite = { layerSectionOffset, compositeOffset, alpha, layerCount }
+            const metadata = inspectPsd(snapshot, composite, psdWidth, psdHeight, limits)
+            sourceLease?.grow('PSD composite view and inflate chunks', psdScratchBytes(metadata))
+            expectedWidth = psdWidth
+            expectedHeight = psdHeight
+            psd = { composite, width: psdWidth, height: psdHeight }
+          } else {
+            const { width, height, orientation } = inspectTiff(snapshot, limits)
+            if (await sha256(snapshot) !== sourceSha256) throw new Error('TIFF source SHA-256 differs from the conversion request')
+            expectedWidth = orientation >= 5 ? height : width
+            expectedHeight = orientation >= 5 ? width : height
+          }
           controller.signal.throwIfAborted()
 
           if (generation && generation.accounting !== accounting) await retire()
@@ -155,10 +187,8 @@ export function createImageConversionPort(config: ImageConversionConfig, createW
           output = accounting?.offer('Image Worker PNG, hash and profile', resultCapacity)
           controller.signal.throwIfAborted()
           inWorker = true
-          const result = await exchange(worker, { id: ++nextId, bytes: snapshot, wasm, limits }, controller.signal)
+          const result = await exchange(worker, { id: ++nextId, bytes: snapshot, wasm, limits, psd }, controller.signal)
           inWorker = false
-          const expectedWidth = orientation >= 5 ? height : width
-          const expectedHeight = orientation >= 5 ? width : height
           if (result.width !== expectedWidth || result.height !== expectedHeight || !(result.bytes instanceof Uint8Array) ||
               !(result.bytes.buffer instanceof ArrayBuffer) || result.bytes.byteOffset !== 0 ||
               result.bytes.byteLength !== result.bytes.buffer.byteLength ||
@@ -182,6 +212,8 @@ export function createImageConversionPort(config: ImageConversionConfig, createW
         } catch (error) {
           await retire()
           inWorker = false
+          if (isPsd && error instanceof PandocError && error.diagnostic.code === 'limit_exceeded')
+            throw new ImageConversionRefusal('budget', error.message)
           throw error
         } finally {
           if (!inWorker) {

@@ -1,5 +1,7 @@
 export type IccColor = 'GRAY' | 'RGB '
 
+export class PngOutputLimitError extends Error {}
+
 const signature = [137, 80, 78, 71, 13, 10, 26, 10]
 const retained = new Set(['IHDR', 'PLTE', 'IDAT', 'IEND', 'iCCP', 'sRGB', 'gAMA', 'cHRM', 'pHYs', 'tRNS'])
 const crcTable = Uint32Array.from({ length: 256 }, (_, value) => {
@@ -61,7 +63,7 @@ export function copyDisplayPng(bytes: Uint8Array, width: number, height: number,
         if (keep) {
           chunks.add(type)
           outputLength += next - at
-          if (outputLength > maxOutputBytes) throw new Error('PNG output exceeds the image output limit')
+          if (outputLength > maxOutputBytes) throw new PngOutputLimitError('PNG output exceeds the image output limit')
         }
       }
       at = next
