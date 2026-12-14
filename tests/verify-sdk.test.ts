@@ -37,7 +37,7 @@ beforeAll(async () => {
 }, 60_000)
 afterAll(() => rmSync(notices, { recursive: true, force: true }))
 
-const imageVersions = ['0.3.0', '0.4.0', '0.5.0']
+const imageVersions = ['0.3.0', '0.4.0', '0.5.0', '0.6.0']
 
 function fixture({
   brokenExport = false, license = 'AGPL-3.0-only', schema = 1, changes = {},
@@ -282,6 +282,7 @@ test.each(imageVersions)('schema-2 %s retains the image members in both deliveri
 test.each([
   ['0.4.0', 'collected'],
   ['0.5.0', 'through-0.4.0'],
+  ['0.6.0', 'through-0.4.0'],
 ])('%s rejects another release’s Cargo notice inventory', (version, noticeSet) => {
   const f = fixture({ schema: 2, version, noticeSet })
   try { expect(() => cli(f.args)).toThrow(/required notice: notices\/cargo.json/) }
@@ -326,7 +327,7 @@ describe.each(imageVersions)('%s image archive contract', version => {
   })
 })
 
-test.each([[1, '0.2.0'], [1, '0.3.0'], [1, '0.4.0'], [1, '0.5.0'], [2, '0.4.1'], [2, '0.2.1']] as const)(
+test.each([[1, '0.2.0'], [1, '0.3.0'], [1, '0.4.0'], [1, '0.5.0'], [1, '0.6.0'], [2, '0.4.1'], [2, '0.2.1']] as const)(
   'rejects unsupported schema %i release %s', (schema, version) => {
     const f = fixture({ schema, version })
     try { expect(() => cli(f.args)).toThrow(/unsupported SDK release/) }
@@ -420,7 +421,7 @@ test.each([1, 2])('schema %i admits the publication workflow as a source input o
   } finally { rmSync(f.root, { recursive: true, force: true }) }
 })
 
-test.each([[1, '0.1.4'], [2, '0.1.4'], [2, '0.2.0'], [2, '0.3.0'], [2, '0.4.0'], [2, '0.5.0']] as const)(
+test.each([[1, '0.1.4'], [2, '0.1.4'], [2, '0.2.0'], [2, '0.3.0'], [2, '0.4.0'], [2, '0.5.0'], [2, '0.6.0']] as const)(
   'schema %i acquires pinned release %s and rechecks the shared cache', async (schema, version) => {
   const script = '../scripts/verify-sdk.mjs'
   const { acquireSdk } = await import(new URL(script, import.meta.url).href)
