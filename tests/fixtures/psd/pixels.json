@@ -1,0 +1,15 @@
+{
+  "width": 12,
+  "height": 8,
+  "photoshop": "26.11.2",
+  "oracles": {
+    "composite": {
+      "photoshopPngSha256": "947fae927959288a1661ed144b36428d6c87c494f075aaf84365890cc4f24245",
+      "rgbaBase64": "////AP///wD///8A////AP///wD///8A////AP///wD///8A////AP///wD///8A////APAAAP/wAAD/8AAA//AAAP/wAAD/8AAA/////wD///8A////AP///wD///8A////APAAAP/wAAD/8AAA/3gAeP94AHj/eAB4/wAA8IAAAPCAAADwgAAA8ID///8A////APAAAP/wAAD/8AAA/3gAeP94AHj/eAB4/wAA8IAAAPCAAADwgAAA8ID///8A////APAAAP/wAAD/8AAA/3gAeP94AHj/eAB4/wAA8IAAAPCAAADwgAAA8ID///8A////APAAAP/wAAD/8AAA/3gAeP94AHj/eAB4/wAA8IAAAPCAAADwgAAA8ID///8A////APAAAP/wAAD/8AAA//AAAP/wAAD/8AAA/////wD///8A////AP///wD///8A////AP///wD///8A////AP///wD///8A////AP///wD///8A////AP///wD///8A"
+    },
+    "alternate": {
+      "photoshopPngSha256": "f310ecf6a5eb838d6af64b3858eff6d2173745ac4692464f6ff64650fca466aa",
+      "rgbaBase64": "////AP///wD///8A////AP///wD///8A////AP///wD///8A////AP///wD///8A////APAAAP/wAAD/8AAA//AAAP/wAAD/8AAA/////wD///8A////AP///wD///8A////APAAAP/wAAD/8AAA//AAAP/wAAD/8AAA/////wD///8A////AP///wD///8A////APAAAP/wAAD/8AAA//AAAP/wAAD/8AAA/////wD///8A////AP///wD///8A////APAAAP/wAAD/8AAA//AAAP/wAAD/8AAA/////wD///8A////AP///wD///8A////APAAAP/wAAD/8AAA//AAAP/wAAD/8AAA/////wD///8A////AP///wD///8A////APAAAP/wAAD/8AAA//AAAP/wAAD/8AAA/////wD///8A////AP///wD///8A////AP///wD///8A////AP///wD///8A////AP///wD///8A////AP///wD///8A"
+    }
+  }
+}
