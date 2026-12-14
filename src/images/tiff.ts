@@ -1,14 +1,17 @@
-import type { ImageConversionLimits } from './types.js'
+import { validIccProfile } from './icc.js'
+import { ImageConversionRefusal, type ImageConversionLimits } from './types.js'
 
 export interface TiffMetadata {
   width: number
   height: number
   orientation: number
   color: number
+  cmyk: boolean
+  alpha: boolean
   icc?: Uint8Array
 }
 const typeSize = [0, 1, 1, 2, 4, 8, 1, 1, 2, 4, 8, 4, 8, 4]
-const knownTags = new Set([254, 255, 256, 257, 258, 262, 273, 274, 277, 278, 279, 284, 320, 322, 323, 324, 325, 330, 338, 339, 32997, 32998, 34665, 34675])
+const knownTags = new Set([254, 255, 256, 257, 258, 262, 273, 274, 277, 278, 279, 284, 320, 322, 323, 324, 325, 330, 332, 333, 334, 336, 338, 339, 32997, 32998, 34665, 34675])
 
 function malformed(): never { throw new Error('Malformed TIFF metadata') }
 
@@ -46,7 +49,8 @@ export function inspectTiff(bytes: Uint8Array, limits: ImageConversionLimits): T
     const count = u32(row + 4)
     const unit = typeSize[type]
     if (!unit) malformed()
-    if (tag === 34675 && count > limits.maxProfileBytes) throw new Error('TIFF ICC profile exceeds the image profile limit')
+    if (tag === 34675 && count > limits.maxProfileBytes)
+      throw new ImageConversionRefusal('budget', 'TIFF ICC profile exceeds the image profile limit')
     const length = count * unit
     const offset = length > 4 ? u32(row + 8) : row + 8
     range(offset, length)
@@ -75,16 +79,30 @@ export function inspectTiff(bytes: Uint8Array, limits: ImageConversionLimits): T
 
   const width = scalar(256, 0), height = scalar(257, 0), orientation = scalar(274, 1)
   if (!width || !height || orientation < 1 || orientation > 8) malformed()
-  if (width > Math.floor(limits.maxPixels / height)) throw new Error('TIFF dimensions exceed the image pixel limit')
+  if (width > Math.floor(limits.maxPixels / height))
+    throw new ImageConversionRefusal('budget', 'TIFF dimensions exceed the image pixel limit')
   if (scalar(32997, 1) !== 1 || scalar(32998, 1) !== 1) throw new Error('TIFF image and tile depth must be one')
   if ((scalar(254, 0) & 5) !== 0 || ![1, 3].includes(scalar(255, 1)))
     throw new Error('Reduced images and transparency masks are unsupported TIFF sources')
 
   const color = scalar(262, -1)
-  if (![0, 1, 2, 3].includes(color)) throw new Error('Unsupported TIFF photometric interpretation')
-  const channels = color === 2 ? 3 : 1
+  if (![0, 1, 2, 3, 5].includes(color)) throw new Error('Unsupported TIFF photometric interpretation')
+  const cmyk = color === 5
+  if (cmyk) {
+    if (scalar(332, 1) !== 1 || fields.has(333) || scalar(334, 4) !== 4)
+      throw new Error('TIFF ink separations other than the four process CMYK inks are unsupported')
+    const dotRange = fields.get(336)
+    if (dotRange) {
+      if (dotRange.type !== 1 && dotRange.type !== 3) malformed()
+      const value = dotRange.type === 1 ? (index: number) => bytes[dotRange.offset + index] : integers(dotRange)
+      if (dotRange.count !== 2 || value(0) !== 0 || value(1) !== 255)
+        throw new Error('TIFF CMYK must use the standard ink dot range')
+    }
+  }
+  const channels = cmyk ? 4 : color === 2 ? 3 : 1
   const samples = scalar(277, 1)
-  const alpha = fields.get(338)
+  const alpha = fields.has(338)
+  if (cmyk && (samples !== channels || alpha)) throw new Error('TIFF CMYK requires four ink channels without alpha')
   if (!(samples === channels && !alpha) && !(samples === channels + 1 && [1, 2].includes(scalar(338, 0))))
     throw new Error('Unsupported TIFF sample or alpha layout')
   const bits = fields.get(258)
@@ -97,6 +115,7 @@ export function inspectTiff(bytes: Uint8Array, limits: ImageConversionLimits): T
       if (precision < 1 || precision > 8 || depth(i) !== precision) throw new Error('Unsupported TIFF sample precision')
     }
   }
+  if (cmyk && precision !== 8) throw new Error('TIFF CMYK requires 8-bit samples')
   const format = fields.get(339)
   if (format) {
     if (format.count !== samples) malformed()
@@ -114,10 +133,15 @@ export function inspectTiff(bytes: Uint8Array, limits: ImageConversionLimits): T
     }
   }
   const profile = fields.get(34675)
+  let icc: Uint8Array | undefined
   if (profile) {
     if (color === 3) throw new Error('ICC profiles on palette TIFFs are unsupported')
-    if (!profile.count || (profile.type !== 1 && profile.type !== 7)) malformed()
+    icc = bytes.subarray(profile.offset, profile.offset + profile.count)
+    const space = cmyk ? 'CMYK' : color === 2 ? 'RGB ' : 'GRAY'
+    if ((profile.type !== 1 && profile.type !== 7) || !validIccProfile(icc, space))
+      throw new Error('TIFF ICC profile is malformed or incompatible with its samples')
   }
+  if (cmyk && !icc) throw new Error('TIFF CMYK requires an embedded CMYK ICC profile')
 
   const planar = scalar(284, 1)
   if (planar !== 1 && planar !== 2) throw new Error('Unsupported TIFF planar arrangement')
@@ -133,7 +157,8 @@ export function inspectTiff(bytes: Uint8Array, limits: ImageConversionLimits): T
   } else if (tileOffsets && tileCounts && !stripOffsets && !stripCounts) {
     const tileWidth = scalar(322, 0), tileHeight = scalar(323, 0)
     if (!tileWidth || !tileHeight) malformed()
-    if (tileWidth > Math.floor(limits.maxPixels / tileHeight)) throw new Error('TIFF tile dimensions exceed the image pixel limit')
+    if (tileWidth > Math.floor(limits.maxPixels / tileHeight))
+      throw new ImageConversionRefusal('budget', 'TIFF tile dimensions exceed the image pixel limit')
     offsets = tileOffsets
     counts = tileCounts
     segments = Math.ceil(width / tileWidth) * Math.ceil(height / tileHeight)
@@ -145,6 +170,5 @@ export function inspectTiff(bytes: Uint8Array, limits: ImageConversionLimits): T
     if (length === 0) malformed()
     range(offsetAt(i), length)
   }
-  const icc = profile && bytes.subarray(profile.offset, profile.offset + profile.count)
-  return { width, height, orientation, color, icc }
+  return { width, height, orientation, color, cmyk, alpha, icc }
 }

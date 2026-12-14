@@ -143,7 +143,7 @@ export type ImageConversionPolicy = 'tiff-to-png-v1' | 'psd-to-png-v1' | 'tiff-a
 export type ImageConversionRecipe = 'tiff-to-png-v1' | 'psd-to-png-v1'
 
 /**
- * A host refusal for a live PSD request. It never qualifies image bytes.
+ * A host refusal for a live image derivative request. It never qualifies image bytes.
  */
 export interface ImageDerivativeRefusal {
   generation: SafeInteger
@@ -155,7 +155,7 @@ export interface ImageDerivativeRefusal {
   sourceSha256: string
 }
 
-export type ImageDerivativeRefusalReason = 'decode' | 'budget' | 'timeout'
+export type ImageDerivativeRefusalReason = 'decode' | 'budget' | 'timeout' | 'profile'
 
 /**
  * Caller-supplied provenance and PNG. Native validation checks structure and identity.
@@ -1189,9 +1189,14 @@ export declare namespace Output {
     sourceNode: SafeInteger | null
   }
   export type IdmlSpacePolicy = 'indesign-thin-to-nnbsp-v1' | 'preserve'
+  /**
+   * Color management performed by the pinned image Worker.
+   */
+  export type ImageColorTransform = 'cmyk-to-srgb-v1'
   export type ImageConversionPolicy = 'tiff-to-png-v1' | 'psd-to-png-v1' | 'tiff-and-psd-to-png-v1'
   export type ImageConversionRecipe = 'tiff-to-png-v1' | 'psd-to-png-v1'
   export interface ImageConversionRequest {
+    colorTransform?: ImageColorTransform | null
     height: SafeInteger
     iccByteLength?: SafeInteger | null
     iccSha256?: string | null
@@ -1212,6 +1217,7 @@ export declare namespace Output {
   }
   export interface ImageDerivativeReceipt {
     assetSha256: string
+    colorTransform?: ImageColorTransform | null
     converter: string
     converterVersion: string
     height: SafeInteger
@@ -1947,7 +1953,19 @@ export declare namespace Output {
     compositeOffset: SafeInteger
     layerCount: SafeInteger
     layerSectionOffset: SafeInteger
+    /**
+     * RGB is implicit in descriptors produced by SDK 0.6.0.
+     */
+    mode?: PsdCompositeMode | null
+    /**
+     * Photoshop's saved Gray composite is blended against white at partial alpha.
+     */
+    whiteMatte?: boolean | null
   }
+  /**
+   * Color interpretation of the admitted, saved PSD composite.
+   */
+  export type PsdCompositeMode = 'bitmap' | 'grayscale' | 'rgb' | 'cmyk'
   export interface QualifiedStyle {
     category: StyleCategory
     groupPath: string[]
@@ -2485,6 +2503,7 @@ export type HubPropertyNode = Output.HubPropertyNode
 export type HubReference = Output.HubReference
 export type HubReferences = Output.HubReferences
 export type HubRule = Output.HubRule
+export type ImageColorTransform = Output.ImageColorTransform
 export type ImageConversionRequest = Output.ImageConversionRequest
 export type ImageDerivativeReceipt = Output.ImageDerivativeReceipt
 export type IndexPageMarker = Output.IndexPageMarker
@@ -2542,6 +2561,7 @@ export type PropertyInventory = Output.PropertyInventory
 export type PropertyOutcome = Output.PropertyOutcome
 export type PropertyTrace = Output.PropertyTrace
 export type PsdComposite = Output.PsdComposite
+export type PsdCompositeMode = Output.PsdCompositeMode
 export type ReferenceEdge = Output.ReferenceEdge
 export type ReferenceGraph = Output.ReferenceGraph
 export type ReferenceNode = Output.ReferenceNode
@@ -2699,6 +2719,7 @@ export interface ContractTypes {
   HubReferences: HubReferences
   HubRule: HubRule
   IdmlSpacePolicy: IdmlSpacePolicy
+  ImageColorTransform: ImageColorTransform
   ImageConversionPolicy: ImageConversionPolicy
   ImageConversionRecipe: ImageConversionRecipe
   ImageConversionRequest: ImageConversionRequest
@@ -2794,6 +2815,7 @@ export interface ContractTypes {
   PropertyOutcome: PropertyOutcome
   PropertyTrace: PropertyTrace
   PsdComposite: PsdComposite
+  PsdCompositeMode: PsdCompositeMode
   QualifiedStyle: QualifiedStyle
   QuoteType: QuoteType
   RawContract: RawContract

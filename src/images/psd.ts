@@ -1,4 +1,5 @@
-import type { Output } from '../generated/contracts.js'
+import type { Output, PsdCompositeMode } from '../generated/contracts.js'
+import { validIccProfile } from './icc.js'
 import { ImageConversionRefusal, type ImageConversionLimits } from './types.js'
 
 const opaqueLayerSection = Uint8Array.of(0, 0, 0, 0)
@@ -10,6 +11,7 @@ const transparentLayerSection = Uint8Array.of(
   56, 66, 73, 77, 80, 97, 116, 116, 0, 0, 0, 0, // 8BIM Patt
 )
 const resourceSignature = 0x3842494d // 8BIM
+export const psdGrayBlockPixels = 32_768
 const inflateChunkBytes = 4096
 // A 4 KiB deflate input chunk can expand to about 4 MiB even when the
 // source declares a very small image. Allow two chunks in flight.
@@ -18,11 +20,20 @@ const inflateBurstBytes = 8 * 1024 * 1024
 function decodeError(message: string) { return new ImageConversionRefusal('decode', message) }
 function limitError(message: string) { return new ImageConversionRefusal('budget', message) }
 
+const psdModes = {
+  bitmap: { id: 0, depth: 1, channels: 1, space: 'GRAY' },
+  grayscale: { id: 1, depth: 8, channels: 1, space: 'GRAY' },
+  rgb: { id: 3, depth: 8, channels: 3, space: 'RGB ' },
+  cmyk: { id: 4, depth: 8, channels: 4, space: 'CMYK' },
+} as const
+
 interface PsdSource {
+  readonly mode: PsdCompositeMode
   readonly bytes: Uint8Array<ArrayBuffer>
   readonly resources: Uint8Array[]
   readonly icc?: Uint8Array
   readonly alpha: boolean
+  readonly whiteMatte: boolean
   readonly width: number
   readonly height: number
   readonly compression: number
@@ -35,7 +46,10 @@ interface PsdSource {
 
 export function inspectPsd(bytes: Uint8Array<ArrayBuffer>, composite: Output.PsdComposite,
   width: number, height: number, limits: Required<ImageConversionLimits>): PsdSource {
-  const { layerSectionOffset, compositeOffset, layerCount, alpha } = composite
+  const { layerSectionOffset, compositeOffset, layerCount, alpha, mode = 'rgb' } = composite
+  const colorMode = mode ?? 'rgb'
+  if (!Object.hasOwn(psdModes, colorMode)) throw new Error('Invalid saved PSD composite color mode')
+  const { id, depth, channels: baseChannels, space } = psdModes[colorMode]
   if (!Number.isSafeInteger(layerCount) || layerCount < 0 || typeof alpha !== 'boolean' ||
       !Number.isSafeInteger(layerSectionOffset) || layerSectionOffset < 34 || layerSectionOffset + 4 > bytes.length ||
       !Number.isSafeInteger(compositeOffset) || compositeOffset < layerSectionOffset + 4 || compositeOffset + 2 > bytes.length)
@@ -43,12 +57,14 @@ export function inspectPsd(bytes: Uint8Array<ArrayBuffer>, composite: Output.Psd
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
   if (view.getUint32(0) !== 0x38425053 || view.getUint16(4) !== 1 ||
       bytes.subarray(6, 12).some(value => value !== 0) ||
-      view.getUint16(22) !== 8 || view.getUint16(24) !== 3 ||
+      view.getUint16(22) !== depth || view.getUint16(24) !== id ||
       view.getUint32(26) !== 0 || 34 + view.getUint32(30) !== layerSectionOffset ||
       layerSectionOffset + 4 + view.getUint32(layerSectionOffset) !== compositeOffset)
     throw new Error('PSD source header differs from the prepared composite')
   const channels = view.getUint16(12)
-  if (channels < 3 || channels > 56 || (alpha && channels < 4) ||
+  if (channels < baseChannels + Number(alpha) || channels > 56 ||
+      (colorMode === 'bitmap' && channels !== 1) ||
+      ((colorMode === 'bitmap' || colorMode === 'cmyk') && alpha) ||
       width !== view.getUint32(18) || height !== view.getUint32(14) ||
       width < 1 || height < 1 || width > 30_000 || height > 30_000)
     throw new Error('PSD source dimensions or channels differ from the prepared composite')
@@ -90,10 +106,10 @@ export function inspectPsd(bytes: Uint8Array<ArrayBuffer>, composite: Output.Psd
       throw decodeError('PSD has no saved composite image')
     if (id === 1039) {
       if (length > limits.maxProfileBytes) throw limitError('PSD ICC profile exceeds the image profile limit')
-      if (icc || length < 128 || view.getUint32(dataAt) !== length ||
-          view.getUint32(dataAt + 16) !== 0x52474220 || view.getUint32(dataAt + 36) !== 0x61637370)
-        throw decodeError('Malformed or non-RGB PSD ICC profile')
-      icc = bytes.subarray(dataAt, dataAt + length)
+      const profile = bytes.subarray(dataAt, dataAt + length)
+      if (icc || !validIccProfile(profile, space))
+        throw new ImageConversionRefusal('profile', 'Unreadable or incompatible PSD ICC profile')
+      icc = profile
       resources.push(bytes.subarray(at, next))
     }
     if (id === 1005 && length === 16 && !density) {
@@ -102,12 +118,16 @@ export function inspectPsd(bytes: Uint8Array<ArrayBuffer>, composite: Output.Psd
     }
     at = next
   }
+  if (colorMode === 'cmyk' && !icc)
+    throw new ImageConversionRefusal('profile', 'The CMYK PSD has no embedded ICC profile')
   const compression = view.getUint16(compositeOffset)
   const payload = bytes.subarray(compositeOffset + 2)
-  const savedSamples = width * height * channels
-  const decoderChannels = alpha ? 4 : 3
-  const decoderSamples = width * height * decoderChannels
-  if (compression > 3 || !payload.length || (compression === 0 && payload.length !== savedSamples))
+  const planeBytes = (depth === 1 ? Math.ceil(width / 8) : width) * height
+  const savedSamples = planeBytes * channels
+  const decoderChannels = baseChannels + Number(alpha)
+  const decoderSamples = planeBytes * decoderChannels
+  if (compression > 3 || (depth === 1 && compression === 3) ||
+      !payload.length || (compression === 0 && payload.length !== savedSamples))
     throw decodeError('Malformed saved PSD composite image data')
   let decoderParts: Uint8Array[] = []
   let decoderPayloadBytes = decoderSamples
@@ -137,14 +157,17 @@ export function inspectPsd(bytes: Uint8Array<ArrayBuffer>, composite: Output.Psd
   if (decoderBytes + width * height * 4 > limits.maxHeapBytes)
     throw limitError('PSD composite exceeds the image memory limit')
   return {
-    bytes, resources, icc, alpha, width, height, compression, payload, savedSamples,
+    bytes, mode: colorMode, resources, icc, alpha, whiteMatte: colorMode === 'grayscale' && alpha && composite.whiteMatte === true,
+    width, height, compression, payload, savedSamples,
     decoderChannels, decoderParts, decoderBytes,
   }
 }
 
 export function psdScratchBytes(source: PsdSource) {
-  // Keep one bounded inflate chunk allowance in addition to the decoder view.
-  return source.decoderBytes + (source.compression >= 2 ? inflateBurstBytes : 0)
+  const inflation = source.compression >= 2 ? inflateBurstBytes : 0
+  // The pinned Q8 Worker copies at most one block of grayscale pixels and alpha.
+  const matteBlock = source.whiteMatte ? 2 * psdGrayBlockPixels : 0
+  return source.decoderBytes + Math.max(inflation, matteBlock)
 }
 
 async function inflateComposite(payload: Uint8Array<ArrayBuffer>, output: Uint8Array<ArrayBuffer>, total: number) {

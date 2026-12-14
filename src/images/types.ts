@@ -1,4 +1,4 @@
-import type { ImageConversionRecipe, ImageDerivativeRefusalReason, Output } from '../generated/contracts.js'
+import type { ImageColorTransform, ImageConversionRecipe, ImageDerivativeRefusalReason, Output } from '../generated/contracts.js'
 import type { RuntimeAccounting, RuntimeLease } from '../runtime-accounting.js'
 
 export interface ImageConversionLimits {
@@ -27,6 +27,8 @@ export interface ImageConversionInput {
   recipe: ImageConversionRecipe
   /** Native admission data. Required for the PSD recipe. */
   psdComposite?: Output.PsdComposite
+  /** Present for an admitted CMYK source with an embedded ICC profile. */
+  colorTransform?: ImageColorTransform
   width?: number
   height?: number
 }

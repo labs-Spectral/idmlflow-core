@@ -5,20 +5,38 @@ pub(super) const MAX_INPUT: usize = 64 * 1024 * 1024;
 pub(super) const MAX_ICC: usize = 4 * 1024 * 1024;
 const MAX_PIXELS: u64 = 25_000_000;
 const MAX_FIELDS: usize = 4096;
-const TAGS: [u16; 23] = [
-    254, 255, 256, 257, 258, 259, 262, 273, 274, 277, 278, 279, 284, 320, 322, 323, 324, 325, 338,
-    339, 32997, 32998, 34675,
+const TAGS: [u16; 27] = [
+    254, 255, 256, 257, 258, 259, 262, 273, 274, 277, 278, 279, 284, 320, 322, 323, 324, 325, 332,
+    333, 334, 336, 338, 339, 32997, 32998, 34675,
 ];
 
 #[derive(Clone, Copy)]
-pub(super) struct Refusal(pub MediaPlaceholder, pub &'static str);
-const MALFORMED: Refusal = Refusal(MediaPlaceholder::InvalidData, "Malformed TIFF metadata");
+pub(super) struct Refusal(pub MediaPlaceholder, pub &'static str, pub &'static str);
+const MALFORMED: Refusal = Refusal(
+    MediaPlaceholder::InvalidData,
+    "image_conversion_refused",
+    "Malformed TIFF metadata",
+);
 fn unsupported(why: &'static str) -> Refusal {
-    Refusal(MediaPlaceholder::NonEmbeddable, why)
+    Refusal(
+        MediaPlaceholder::NonEmbeddable,
+        "image_conversion_refused",
+        why,
+    )
 }
 fn budget(why: &'static str) -> Refusal {
-    Refusal(MediaPlaceholder::Budget, why)
+    Refusal(MediaPlaceholder::Budget, "tiff_budget_exceeded", why)
 }
+const UNSUPPORTED_DEPTH: Refusal = Refusal(
+    MediaPlaceholder::NonEmbeddable,
+    "tiff_unsupported_depth",
+    "Unsupported TIFF sample precision",
+);
+const INVALID_ICC: Refusal = Refusal(
+    MediaPlaceholder::InvalidData,
+    "tiff_invalid_icc_profile",
+    "TIFF ICC profile is malformed or incompatible with its samples",
+);
 type Checked<T> = std::result::Result<T, Refusal>;
 
 #[derive(Clone, Copy)]
@@ -127,6 +145,56 @@ pub(super) struct Metadata<'a> {
     pub height: u32,
     pub orientation: u32,
     pub icc: Option<&'a [u8]>,
+    pub cmyk: bool,
+}
+
+/// Check display profile structure before passing ICC data to a codec.
+pub(super) fn valid_icc(profile: &[u8], space: [u8; 4]) -> bool {
+    let number = |data: &[u8]| u32::from_be_bytes(*data.first_chunk().unwrap()) as usize;
+    if profile.len() < 132
+        || number(profile) != profile.len()
+        || !matches!(&profile[12..16], b"scnr" | b"mntr" | b"prtr" | b"spac")
+        || profile[16..20] != space
+        || !matches!(&profile[20..24], b"XYZ " | b"Lab ")
+        || &profile[36..40] != b"acsp"
+    {
+        return false;
+    }
+    let tags = number(&profile[128..]);
+    if tags == 0 || tags > (profile.len() - 132) / 12 {
+        return false;
+    }
+    let table_end = 132 + tags * 12;
+    let mut gray_curve = false;
+    for row in profile[132..table_end].chunks_exact(12) {
+        let offset = number(&row[4..]);
+        let size = number(&row[8..]);
+        if !offset.is_multiple_of(4)
+            || offset < table_end
+            || size < 8
+            || offset > profile.len()
+            || size > profile.len() - offset
+        {
+            return false;
+        }
+        let name = &row[..4];
+        if matches!(name, b"kTRC" | b"rTRC" | b"gTRC" | b"bTRC") {
+            let curve = &profile[offset..offset + size];
+            if size < 12
+                || !match &curve[..4] {
+                    b"curv" => number(&curve[8..]) <= (size - 12) / 2,
+                    b"para" if curve[8] == 0 => [1, 3, 4, 5, 7]
+                        .get(curve[9] as usize)
+                        .is_some_and(|parameters| *parameters <= (size - 12) / 4),
+                    _ => false,
+                }
+            {
+                return false;
+            }
+            gray_curve |= name == b"kTRC";
+        }
+    }
+    space != *b"GRAY" || gray_curve
 }
 
 pub(super) fn is_tiff(bytes: &[u8]) -> bool {
@@ -191,15 +259,48 @@ pub(super) fn inspect(bytes: &[u8]) -> Checked<Metadata<'_>> {
         ));
     }
     let color = scalar(262, u32::MAX)?;
+    let cmyk = color == 5;
     let channels = match color {
         0 | 1 | 3 => 1,
         2 => 3,
-        _ => return Err(unsupported("Unsupported TIFF photometric interpretation")),
+        5 => {
+            // InkSet defaults to process CMYK. Ink names identify a separate ink system.
+            if scalar(332, 1)? != 1 || get(333).is_some() || scalar(334, 4)? != 4 {
+                return Err(Refusal(
+                    MediaPlaceholder::NonEmbeddable,
+                    "tiff_named_inks_unsupported",
+                    "TIFF ink separations other than the four process CMYK inks are unsupported",
+                ));
+            }
+            if let Some(range) = get(336) {
+                let standard = match range.kind {
+                    1 => range.data == [0, 255],
+                    3 => range.numbers()?.eq([0, 255]),
+                    _ => return Err(MALFORMED),
+                };
+                if !standard {
+                    return Err(unsupported("TIFF CMYK must use the standard ink dot range"));
+                }
+            }
+            4
+        }
+        _ => {
+            return Err(Refusal(
+                MediaPlaceholder::NonEmbeddable,
+                "tiff_unsupported_mode",
+                "Unsupported TIFF photometric interpretation",
+            ));
+        }
     };
     let samples = scalar(277, 1)?;
     match (samples.checked_sub(channels), get(338)) {
         (Some(0), None) => (),
-        (Some(1), Some(alpha)) if matches!(alpha.scalar()?, 1 | 2) => (),
+        (Some(1), Some(alpha)) if !cmyk && matches!(alpha.scalar()?, 1 | 2) => (),
+        _ if cmyk => {
+            return Err(unsupported(
+                "TIFF CMYK requires four ink channels without alpha",
+            ));
+        }
         _ => return Err(unsupported("Unsupported TIFF sample or alpha layout")),
     }
     let depth = if let Some(bits) = get(258) {
@@ -209,12 +310,19 @@ pub(super) fn inspect(bytes: &[u8]) -> Checked<Metadata<'_>> {
         }
         let depth = values.next().ok_or(MALFORMED)?;
         if !(1..=8).contains(&depth) || values.any(|n| n != depth) {
-            return Err(unsupported("Unsupported TIFF sample precision"));
+            return Err(UNSUPPORTED_DEPTH);
         }
         depth
     } else {
         1
     };
+    if cmyk && depth != 8 {
+        return Err(Refusal(
+            MediaPlaceholder::NonEmbeddable,
+            "tiff_unsupported_depth",
+            "TIFF CMYK requires 8-bit samples",
+        ));
+    }
     if let Some(format) = get(339) {
         let mut values = format.numbers()?;
         if values.len() != samples as usize {
@@ -237,15 +345,25 @@ pub(super) fn inspect(bytes: &[u8]) -> Checked<Metadata<'_>> {
     }
     let icc = get(34675)
         .map(|icc| {
-            if color == 3 {
-                return Err(unsupported("ICC profiles on palette TIFFs are unsupported"));
-            }
-            if !matches!(icc.kind, 1 | 7) || icc.data.is_empty() {
-                return Err(MALFORMED);
+            let space = match color {
+                0 | 1 => *b"GRAY",
+                2 => *b"RGB ",
+                5 => *b"CMYK",
+                _ => return Err(unsupported("ICC profiles on palette TIFFs are unsupported")),
+            };
+            if !matches!(icc.kind, 1 | 7) || !valid_icc(icc.data, space) {
+                return Err(INVALID_ICC);
             }
             Ok(icc.data)
         })
         .transpose()?;
+    if cmyk && icc.is_none() {
+        return Err(Refusal(
+            MediaPlaceholder::NonEmbeddable,
+            "tiff_missing_icc_profile",
+            "TIFF CMYK requires an embedded CMYK ICC profile",
+        ));
+    }
     let planes = match scalar(284, 1)? {
         1 => 1,
         2 => u64::from(samples),
@@ -292,5 +410,6 @@ pub(super) fn inspect(bytes: &[u8]) -> Checked<Metadata<'_>> {
         height,
         orientation,
         icc,
+        cmyk,
     })
 }

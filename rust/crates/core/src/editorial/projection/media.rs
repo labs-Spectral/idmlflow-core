@@ -11,6 +11,7 @@ struct ImageInfo<'a> {
     orientation: u32,
     icc: Option<&'a [u8]>,
     psd_composite: Option<PsdComposite>,
+    color_transform: Option<ImageColorTransform>,
 }
 
 fn inspect_image(
@@ -25,19 +26,24 @@ fn inspect_image(
                 orientation: info.orientation,
                 icc: info.icc,
                 psd_composite: None,
+                color_transform: info.cmyk.then_some(ImageColorTransform::CmykToSrgbV1),
             })
-            .map_err(|reason| (reason.0, "image_conversion_refused", reason.1)),
+            .map_err(|reason| (reason.0, reason.1, reason.2)),
         ImageConversionRecipe::PsdToPngV1 => psd::inspect(bytes)
             .map(|info| ImageInfo {
                 width: info.width,
                 height: info.height,
                 orientation: 1,
                 icc: info.icc,
+                color_transform: (info.mode == PsdCompositeMode::Cmyk)
+                    .then_some(ImageColorTransform::CmykToSrgbV1),
                 psd_composite: Some(PsdComposite {
                     layer_section_offset: safe(info.layer_section_offset),
                     composite_offset: safe(info.composite_offset),
                     alpha: info.alpha,
                     layer_count: safe(info.layer_count),
+                    mode: (info.mode != PsdCompositeMode::Rgb).then_some(info.mode),
+                    white_matte: info.white_matte.then_some(true),
                 }),
             })
             .map_err(|reason| (reason.0, reason.1, reason.2)),
@@ -117,6 +123,7 @@ impl<'a> Images<'a> {
                     orientation: safe(info.orientation as usize),
                     icc_sha256: info.icc.map(digest),
                     icc_byte_length: info.icc.map(|icc| safe(icc.len())),
+                    color_transform: info.color_transform,
                     recipe,
                     psd_composite: info.psd_composite,
                     source_data,
@@ -357,12 +364,17 @@ pub(super) fn resources<'a>(
                     let psd = convert_psd && psd_reference;
                     authorized.insert(id);
                     if let Some(&reason) = target.unavailable_resources.get(id) {
-                        if psd && reason == Budget {
+                        if reason == Budget && (tiff || psd) {
+                            let code = if psd {
+                                "psd_limit_exceeded"
+                            } else {
+                                "tiff_budget_exceeded"
+                            };
                             media_warning(
                                 &mut images.diagnostics,
                                 &r.source,
-                                "psd_limit_exceeded",
-                                "The PSD exceeds the host resource read limit",
+                                code,
+                                "The linked image exceeds the host resource read limit",
                                 left,
                             )?;
                         }
@@ -375,25 +387,35 @@ pub(super) fn resources<'a>(
                     {
                         r.placeholder = Some(reason);
                         None
-                    } else if psd && entry.byte_length.get() > psd::MAX_INPUT as u64 {
+                    } else if (tiff && entry.byte_length.get() > tiff::MAX_INPUT as u64)
+                        || (psd && entry.byte_length.get() > psd::MAX_INPUT as u64)
+                    {
+                        let code = if psd {
+                            "psd_limit_exceeded"
+                        } else {
+                            "tiff_budget_exceeded"
+                        };
                         media_warning(
                             &mut images.diagnostics,
                             &r.source,
-                            "psd_limit_exceeded",
-                            "The PSD exceeds the source byte limit",
+                            code,
+                            "The linked image exceeds the source byte limit",
                             left,
                         )?;
                         r.placeholder = Some(Budget);
                         None
-                    } else if (tiff && entry.byte_length.get() > tiff::MAX_INPUT as u64)
-                        || (!charged.contains(id) && entry.byte_length.get() > remaining_cache)
-                    {
-                        if psd {
+                    } else if !charged.contains(id) && entry.byte_length.get() > remaining_cache {
+                        if tiff || psd {
+                            let code = if psd {
+                                "psd_limit_exceeded"
+                            } else {
+                                "tiff_budget_exceeded"
+                            };
                             media_warning(
                                 &mut images.diagnostics,
                                 &r.source,
-                                "psd_limit_exceeded",
-                                "The PSD exceeds the available IDML media cache budget",
+                                code,
+                                "The linked image exceeds the available IDML media cache budget",
                                 left,
                             )?;
                         }
@@ -441,6 +463,13 @@ pub(super) fn resources<'a>(
                         if looks_tiff
                             && encoded.len() > base64::encoded_len(tiff::MAX_INPUT, true).unwrap()
                         {
+                            media_warning(
+                                &mut images.diagnostics,
+                                &r.source,
+                                "tiff_budget_exceeded",
+                                "The embedded TIFF exceeds the source byte limit",
+                                left,
+                            )?;
                             r.placeholder = Some(Budget);
                             None
                         } else {

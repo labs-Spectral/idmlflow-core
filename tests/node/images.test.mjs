@@ -23,6 +23,7 @@ const fixture = file => readFile(new URL(file, fixtures))
 
 const asGray = samples => samples.flatMap(gray => [gray, gray, gray, 255])
 const grayPixels = asGray([10, 80, 155, 201, 223, 244])
+const blackZeroSamples = [255, 0, 0, 255, 255, 0, 255, 255, 255, 0, 255, 0, 0, 0, 255, 0, 255, 0]
 const rgb = [255, 0, 10, 255, 0, 255, 20, 255, 0, 30, 255, 255, 101, 102, 103, 255, 37, 19, 93, 255, 219, 39, 25, 255]
 
 const alpha = [255, 64, 128, 230, 123, 33]
@@ -49,6 +50,8 @@ test('Node Worker yields original TIFF pixels, normalized orientation, ICC, and 
     ['palette-midgrid.tif', 3, 2, indexed(128)],
     ['gray-oriented-icc.tif', 2, 3, asGray([201, 10, 223, 80, 244, 155])],
     ['gray-alpha-icc.tif', 3, 2, withAlpha(grayPixels)],
+    ['bitmap-black-zero.tif', 9, 2, asGray(blackZeroSamples)],
+    ['bitmap-white-zero.tif', 9, 2, asGray(blackZeroSamples.map(value => 255 - value))],
     ['gray.tif', 3, 2, grayPixels],
   ]
   let firstDigest

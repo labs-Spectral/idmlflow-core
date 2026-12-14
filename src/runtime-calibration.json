@@ -1,8 +1,8 @@
 {
-  "asset": "add104b8822e1a485514363f026ef55bbe41954ae3c10d93807189acb301fdbb",
+  "asset": "0e593bbc90ea5657237b0a25b44d17b1917ffcd33a456ecd3816a6be58524b5e",
   "browser": {
     "schemaVersion": 1,
-    "evidence": "sha256:268952ef0c0a03efa33791ead9e7987ebf3bffd28f687bef97d8a02ef3ff2de2",
+    "evidence": "sha256:73da682a4419b1f60c4760010cc6c8ff09a423fb73fc3ed663c4af7b0f2c79d2",
     "idmlHeapBytes": 738197504,
     "pandocHeapBytes": 872415232,
     "maxSharedBytes": 3623878656,
@@ -35,12 +35,12 @@
   "images": {
     "schemaVersion": 1,
     "scope": "Synthetic 3 \u00d7 2 RGB TIFF through the local browser runtime. Shared ownership is a logical reservation. Codec heap samples are WASM linear memory.",
-    "evidence": "sha256:2ea7e5124ac8ed717ddbadd7a712acdd06571e31304d54363eb60fdbcc1026aa",
+    "evidence": "sha256:31d63c2195203c0267fd406b817642decd3f72f884c9458a8bc886b03315c424",
     "recipe": "tiff-to-png-v1",
-    "engineSha256": "add104b8822e1a485514363f026ef55bbe41954ae3c10d93807189acb301fdbb",
+    "engineSha256": "0e593bbc90ea5657237b0a25b44d17b1917ffcd33a456ecd3816a6be58524b5e",
     "pandocSha256": "28b8957656c10114bc34e63978503b06be7404c92129fef9299782fd1829eef8",
     "imageMagickWasmSha256": "9d4d47d8cce4317c8dd2c05a57d896d71d99af454ac5d2ab51b43058cee417ae",
-    "imageWorkerSha256": "5977db6d37725773e621a35d2e9d4f86de0a738d39f758ec7d16c40832f89e61",
+    "imageWorkerSha256": "dbc969cf04ea4dc1587c2a783884abb22cd84a9e78644dccd901e67621ccd9c2",
     "fixture": {
       "documentSha256": "80e73d986f74d1a16aa2ed1a6371888e5295def04c90d6c39de9a02c611933dd",
       "sourceSha256": "2b98ed1b0ebeb6d2c385e3f16de0f3689400121a0400671a774d1f0c69929823",
@@ -58,17 +58,17 @@
     "measurements": {
       "chromium": {
         "browserVersion": "147.0.7727.15",
-        "baselineOwnedBytes": 1797955841,
-        "warmOwnedBytes": 2081880185,
-        "markdownPeakSharedBytes": 2266814976,
+        "baselineOwnedBytes": 1797986483,
+        "warmOwnedBytes": 2081910827,
+        "markdownPeakSharedBytes": 2266845618,
         "sampledImageHeapBytes": 16777216,
         "disposedOwnedBytes": 0
       },
       "webkit": {
         "browserVersion": "26.4",
-        "baselineOwnedBytes": 1797955841,
-        "warmOwnedBytes": 2081880185,
-        "markdownPeakSharedBytes": 2266814976,
+        "baselineOwnedBytes": 1797986483,
+        "warmOwnedBytes": 2081910827,
+        "markdownPeakSharedBytes": 2266845618,
         "sampledImageHeapBytes": 16777216,
         "disposedOwnedBytes": 0
       }

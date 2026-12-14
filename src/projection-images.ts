@@ -1,5 +1,5 @@
 import type { IdmlClient } from './client.js'
-import type { ImageConversionRecipe, ImageDerivativeSupplement, Output } from './generated/contracts.js'
+import type { ImageConversionRecipe, ImageDerivativeRefusalReason, ImageDerivativeSupplement, Output } from './generated/contracts.js'
 import { ImageConversionRefusal, type ImageConversionOutput, type ImageConversionPort } from './images/types.js'
 import { imageMagickAsset } from './images/asset.js'
 import { classified, failure } from './pandoc/error.js'
@@ -10,8 +10,12 @@ import type { RuntimeAccounting, RuntimeLease } from './runtime-accounting.js'
 import { fixedByteView } from './wasm/bytes.js'
 
 export type DerivativeFiles = ReadonlyMap<number, Uint8Array<ArrayBuffer>>
-function imageBudget(recipe: ImageConversionRecipe, message: string) {
-  return recipe === 'psd-to-png-v1'
+export function canRefuseImage(request: Output.ImageConversionRequest, reason?: ImageDerivativeRefusalReason) {
+  return request.recipe === 'psd-to-png-v1' || request.colorTransform === 'cmyk-to-srgb-v1' ||
+    reason === 'budget' || (reason === 'profile' && typeof request.iccSha256 === 'string')
+}
+function imageBudget(recoverable: boolean, message: string) {
+  return recoverable
     ? new ImageConversionRefusal('budget', message)
     : failure('limit_exceeded', 'pandoc.resources', message)
 }
@@ -32,7 +36,7 @@ export class RetainedDerivatives {
   }
 
   async capture(view: Uint8Array, digest: string, owner?: RuntimeLease, accounting?: RuntimeAccounting,
-    recipe: ImageConversionRecipe = 'tiff-to-png-v1') {
+    recoverable: boolean = false) {
     if (typeof digest !== 'string' || digest.length !== 64 || !/^[a-f0-9]{64}$/.test(digest))
       throw failure('asset_integrity', 'pandoc.resources', 'Invalid PNG digest')
     const existing = this.pngs.get(digest)
@@ -42,7 +46,7 @@ export class RetainedDerivatives {
       return existing
     }
     if (view.length > this.remainingBytes || this.remainingFiles < 1)
-      throw imageBudget(recipe, 'Verified PNGs exceed the combined writer file budget')
+      throw imageBudget(recoverable, 'Verified PNGs exceed the combined writer file budget')
     this.remainingBytes -= view.length
     this.remainingFiles--
     const bytes = await verifiedPng(view, digest, owner, accounting)
@@ -90,7 +94,7 @@ export async function convertPreparedImage(preparation: Binding, request: Output
   signal.throwIfAborted()
   let returned: RuntimeLease | undefined
   try {
-    const { sourceByteLength, sourceSha256, recipe, psdComposite } = request
+    const { sourceByteLength, sourceSha256, recipe, psdComposite, colorTransform } = request
     const psd = recipe === 'psd-to-png-v1'
     if (psd && !psdComposite)
       throw failure('invalid_contract', 'pandoc.resources', 'Prepared PSD has no composite descriptor', request.source.part)
@@ -98,6 +102,7 @@ export async function convertPreparedImage(preparation: Binding, request: Output
     const cached = shared?.find(recipe, sourceSha256)
     const output = cached ?? await port.convert({
       bytes: source, sourceByteLength, sourceSha256, recipe,
+      ...(colorTransform && { colorTransform }),
       ...(psdComposite && { psdComposite, width: request.width, height: request.height }),
     }, signal, accounting && { accounting, retain: lease => { returned = lease } })
     signal.throwIfAborted()
@@ -111,9 +116,9 @@ export async function convertPreparedImage(preparation: Binding, request: Output
         height !== (request.orientation >= 5 ? request.width : request.height))
       throw failure('asset_integrity', 'pandoc.resources', 'Image converter provenance differs from the prepared request')
     if (view.length > maxOutput)
-      throw imageBudget(recipe, 'Invalid derivative size or writer input budget exceeded')
+      throw imageBudget(canRefuseImage(request), 'Invalid derivative size or writer input budget exceeded')
     if (!returned && !cached) working?.grow('injected image output', outputByteLength)
-    const bytes = cached?.bytes ?? (shared ? await shared.capture(view, outputSha256, retained, accounting, recipe)
+    const bytes = cached?.bytes ?? (shared ? await shared.capture(view, outputSha256, retained, accounting, canRefuseImage(request))
       : await verifiedPng(view, outputSha256, retained, accounting))
     signal.throwIfAborted()
     if (!cached) shared?.remember({
@@ -130,7 +135,7 @@ export async function convertPreparedImage(preparation: Binding, request: Output
     return { bytes, supplement }
   } catch (error) {
     signal.throwIfAborted()
-    if (error instanceof ImageConversionRefusal && request.recipe === 'psd-to-png-v1') throw error
+    if (error instanceof ImageConversionRefusal && canRefuseImage(request, error.reason)) throw error
     throw classified(error, 'conversion_failed', 'pandoc.resources', request.source.part)
   } finally { returned?.release() }
 }
@@ -150,7 +155,7 @@ export async function supplyPreparedImages(client: IdmlClient, preparation: Outp
     try {
       signal.throwIfAborted()
       if (request.sourceByteLength > budget.maxInputBytes)
-        throw imageBudget(request.recipe, 'Prepared image exceeds input budget')
+        throw imageBudget(canRefuseImage(request), 'Prepared image exceeds input budget')
       const source = request.origin.kind === 'manifest'
         ? await readManifest(host, { resourceId: request.origin.id, purpose: 'image', maxBytes: request.sourceByteLength,
           generation: preparation.generation, sessionId, jobId: request.index + 1 }, signal, working)
@@ -163,7 +168,7 @@ export async function supplyPreparedImages(client: IdmlClient, preparation: Outp
       files.set(request.index, bytes)
     } catch (error) {
       signal.throwIfAborted()
-      if (!(error instanceof ImageConversionRefusal) || request.recipe !== 'psd-to-png-v1') throw error
+      if (!(error instanceof ImageConversionRefusal) || !canRefuseImage(request, error.reason)) throw error
       await client.refuseImageDerivative(preparation.id, {
         preparation: preparation.id, generation: preparation.generation, modelHash: preparation.modelHash,
         profileHash: preparation.profileHash, index: request.index, sourceSha256: request.sourceSha256, reason: error.reason,

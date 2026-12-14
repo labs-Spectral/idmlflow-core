@@ -47,7 +47,7 @@ export function copyDisplayPng(bytes: Uint8Array, width: number, height: number,
           const color = bytes[at + 17]
           if ((iccColor === 'GRAY' && color !== 0 && color !== 4) ||
               (iccColor === 'RGB ' && color !== 2 && color !== 3 && color !== 6))
-            throw new Error('PNG color type is incompatible with the TIFF ICC profile')
+            throw new Error('PNG color type is incompatible with the embedded ICC profile')
         }
         if (type === 'IDAT') {
           if (endedData) malformed()
