@@ -93,7 +93,7 @@ export async function convertPreparedImage(preparation: Binding, request: Output
     if (psd && !psdComposite)
       throw failure('invalid_contract', 'pandoc.resources', 'Prepared PSD has no composite descriptor', request.source.part)
     // The manifest read and source hash have been verified for this occurrence even on a cache hit.
-    const cached = psd ? shared?.find(recipe, sourceSha256) : undefined
+    const cached = shared?.find(recipe, sourceSha256)
     const output = cached ?? await port.convert({
       bytes: source, sourceByteLength, sourceSha256, recipe,
       ...(psdComposite && { psdComposite, width: request.width, height: request.height }),
@@ -114,7 +114,7 @@ export async function convertPreparedImage(preparation: Binding, request: Output
     const bytes = cached?.bytes ?? (shared ? await shared.capture(view, outputSha256, retained, accounting, recipe)
       : await verifiedPng(view, outputSha256, retained, accounting))
     signal.throwIfAborted()
-    if (psd && !cached) shared?.remember({
+    if (!cached) shared?.remember({
       bytes, recipe, sourceSha256, converter, converterVersion, assetSha256, outputSha256, outputByteLength, width, height,
     }, retained)
     const encoded = 4 * Math.ceil(bytes.length / 3)

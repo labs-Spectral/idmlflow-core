@@ -138,7 +138,24 @@ export type HubId = Handle & { readonly [handleKind]: "HubId" }
 
 export type IdmlSpacePolicy = 'indesign-thin-to-nnbsp-v1' | 'preserve'
 
-export type ImageConversionRecipe = 'tiff-to-png-v1'
+export type ImageConversionPolicy = 'tiff-to-png-v1' | 'psd-to-png-v1' | 'tiff-and-psd-to-png-v1'
+
+export type ImageConversionRecipe = 'tiff-to-png-v1' | 'psd-to-png-v1'
+
+/**
+ * A host refusal for a live PSD request. It never qualifies image bytes.
+ */
+export interface ImageDerivativeRefusal {
+  generation: SafeInteger
+  index: SafeInteger
+  modelHash: string
+  preparation: PreparationId
+  profileHash: string
+  reason: ImageDerivativeRefusalReason
+  sourceSha256: string
+}
+
+export type ImageDerivativeRefusalReason = 'decode' | 'budget' | 'timeout'
 
 /**
  * Caller-supplied provenance and PNG. Native validation checks structure and identity.
@@ -552,7 +569,7 @@ export interface ProjectionParagraph {
 export interface ProjectionTarget {
   definitions?: DefinitionRelation[]
   format?: ProjectionFormat & string
-  imageConversion?: ImageConversionRecipe | null
+  imageConversion?: ImageConversionPolicy | null
   metadata?: {
     [k: string]: ProjectionMetadata
   }
@@ -1172,7 +1189,8 @@ export declare namespace Output {
     sourceNode: SafeInteger | null
   }
   export type IdmlSpacePolicy = 'indesign-thin-to-nnbsp-v1' | 'preserve'
-  export type ImageConversionRecipe = 'tiff-to-png-v1'
+  export type ImageConversionPolicy = 'tiff-to-png-v1' | 'psd-to-png-v1' | 'tiff-and-psd-to-png-v1'
+  export type ImageConversionRecipe = 'tiff-to-png-v1' | 'psd-to-png-v1'
   export interface ImageConversionRequest {
     height: SafeInteger
     iccByteLength?: SafeInteger | null
@@ -1180,6 +1198,7 @@ export declare namespace Output {
     index: SafeInteger
     orientation: SafeInteger
     origin: MediaOrigin
+    psdComposite?: PsdComposite | null
     recipe: ImageConversionRecipe
     source: SourceRef
     sourceByteLength: SafeInteger
@@ -1882,7 +1901,7 @@ export declare namespace Output {
   export interface ProjectionTarget {
     definitions: DefinitionRelation[]
     format: ProjectionFormat & string
-    imageConversion?: ImageConversionRecipe | null
+    imageConversion?: ImageConversionPolicy | null
     metadata: {
       [k: string]: ProjectionMetadata
     }
@@ -1919,6 +1938,15 @@ export declare namespace Output {
      * Compound index of the physical property or its owning attribute element.
      */
     sourceNode: SafeInteger | null
+  }
+  /**
+   * Offsets into the hash-bound PSD and the transparency semantics of its saved composite.
+   */
+  export interface PsdComposite {
+    alpha: boolean
+    compositeOffset: SafeInteger
+    layerCount: SafeInteger
+    layerSectionOffset: SafeInteger
   }
   export interface QualifiedStyle {
     category: StyleCategory
@@ -2513,6 +2541,7 @@ export type ProjectionRunOrigin = Output.ProjectionRunOrigin
 export type PropertyInventory = Output.PropertyInventory
 export type PropertyOutcome = Output.PropertyOutcome
 export type PropertyTrace = Output.PropertyTrace
+export type PsdComposite = Output.PsdComposite
 export type ReferenceEdge = Output.ReferenceEdge
 export type ReferenceGraph = Output.ReferenceGraph
 export type ReferenceNode = Output.ReferenceNode
@@ -2590,6 +2619,7 @@ export interface WasmEngine {
   preparePandoc(mapped: MappedId, target: ProjectionTarget): EngineResult<Output.ProjectionPreparation>
   projectHubProperties(id: TaggedId, options: CompatibilityOptions): EngineResult<Output.HubDraft>
   projectHubPropertiesWithFontmaps(id: TaggedId, options: CompatibilityOptions, fontmaps: Array<FontMap>): EngineResult<Output.HubDraft>
+  refuseImageDerivative(preparation: PreparationId, refusal: ImageDerivativeRefusal): EngineResult<null>
   release(document: DocumentId): EngineResult<null>
   releaseStage(stage: StageRef): EngineResult<null>
   resolvedSource(sorted: SortedId): EngineResult<Output.ResolvedSource>
@@ -2607,7 +2637,7 @@ export interface WasmEngine {
   xmlPart(document: DocumentId, path: string): EngineResult<Output.XmlArena>
 }
 
-export const operationNames = ["analyzeLists","applyMapping","applyMappingWith","applyPhasePatch","artifacts","beforeWorkspaceFilter","buildCompound","buildEditorial","buildSorted","buildSortedWithWorkspace","compoundDocument","compoundWorkspacePolicy","editorialDocument","editorialStageBytes","evictResources","forkCompound","hubDocument","inspect","mappedDocument","modify","open","packageMetadata","phaseDocument","preparePandoc","projectHubProperties","projectHubPropertiesWithFontmaps","release","releaseStage","resolvedSource","resourceRequirements","sourceBytes","sourcePart","styles","supplyImageDerivative","supplyResource","taggedDocument","toDocBook","toHub","toPandoc","toTagged","xmlPart"] as const
+export const operationNames = ["analyzeLists","applyMapping","applyMappingWith","applyPhasePatch","artifacts","beforeWorkspaceFilter","buildCompound","buildEditorial","buildSorted","buildSortedWithWorkspace","compoundDocument","compoundWorkspacePolicy","editorialDocument","editorialStageBytes","evictResources","forkCompound","hubDocument","inspect","mappedDocument","modify","open","packageMetadata","phaseDocument","preparePandoc","projectHubProperties","projectHubPropertiesWithFontmaps","refuseImageDerivative","release","releaseStage","resolvedSource","resourceRequirements","sourceBytes","sourcePart","styles","supplyImageDerivative","supplyResource","taggedDocument","toDocBook","toHub","toPandoc","toTagged","xmlPart"] as const
 
 export interface ContractTypes {
   AdditionalSource: AdditionalSource
@@ -2669,9 +2699,12 @@ export interface ContractTypes {
   HubReferences: HubReferences
   HubRule: HubRule
   IdmlSpacePolicy: IdmlSpacePolicy
+  ImageConversionPolicy: ImageConversionPolicy
   ImageConversionRecipe: ImageConversionRecipe
   ImageConversionRequest: ImageConversionRequest
   ImageDerivativeReceipt: ImageDerivativeReceipt
+  ImageDerivativeRefusal: ImageDerivativeRefusal
+  ImageDerivativeRefusalReason: ImageDerivativeRefusalReason
   ImageDerivativeSupplement: ImageDerivativeSupplement
   IndexPageMarker: IndexPageMarker
   IndexTopic: IndexTopic
@@ -2760,6 +2793,7 @@ export interface ContractTypes {
   PropertyInventory: PropertyInventory
   PropertyOutcome: PropertyOutcome
   PropertyTrace: PropertyTrace
+  PsdComposite: PsdComposite
   QualifiedStyle: QualifiedStyle
   QuoteType: QuoteType
   RawContract: RawContract

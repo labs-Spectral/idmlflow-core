@@ -163,7 +163,9 @@ impl Invocation {
                 },
             )?;
             if args.optional("image-wasm").is_some() {
-                target.image_conversion = Some(ImageConversionRecipe::TiffToPngV1);
+                target
+                    .image_conversion
+                    .get_or_insert(ImageConversionPolicy::TiffToPngV1);
             }
             if target.format != fmt {
                 return Err("Target format must match --format".into());

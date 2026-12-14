@@ -282,9 +282,9 @@ pub(super) fn inspect(bytes: &[u8]) -> Checked<Info<'_>> {
     if u64::from(width) * u64::from(height) > MAX_PIXELS {
         return Err(budget("PSD dimensions exceed the image pixel limit"));
     }
-    if depth != 8 || color != RGB || !matches!(channels, 3 | 4) {
+    if depth != 8 || color != RGB || !(3..=56).contains(&channels) {
         return Err(unsupported(
-            "PSD requires RGB 8-bit samples with three or four channels",
+            "PSD requires RGB 8-bit samples and a valid channel count",
         ));
     }
     if !block(&mut remaining)?.is_empty() {
@@ -293,11 +293,12 @@ pub(super) fn inspect(bytes: &[u8]) -> Checked<Info<'_>> {
     let resources = inspect_resources(block(&mut remaining)?)?;
     let layer_section_offset = bytes.len() - remaining.len();
     let (layers, transparency_marker) = inspect_layers(block(&mut remaining)?)?;
-    if (layers < 0 || transparency_marker) && channels != 4 {
+    if (layers < 0 || transparency_marker) && channels < 4 {
         return Err(INVALID);
     }
-    let alpha = channels == 4
-        && (layers < 0 || transparency_marker || (layers == 0 && !resources.has_named_alpha));
+    let alpha = layers < 0
+        || transparency_marker
+        || (channels == 4 && layers == 0 && !resources.has_named_alpha);
     inspect_composite(remaining, width, height, channels)?;
     Ok(Info {
         width,
@@ -358,6 +359,9 @@ mod tests {
         let info = inspect(&bytes).unwrap();
         assert_eq!((info.width, info.height), (2, 1));
         assert_eq!(info.layer_count, 1);
+        let with_mask = fixture(5, &[], &layers(-1), &[0; 12]);
+        assert!(inspect(&with_mask).unwrap().alpha);
+
         assert!(info.alpha);
         assert_eq!(&bytes[info.composite_offset..], &composite);
         assert_eq!(

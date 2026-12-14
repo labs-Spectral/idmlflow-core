@@ -52,29 +52,110 @@ fn icc_matches(input: &[u8], len: u64, hash: &str, png_color_type: u8) -> bool {
     }
 }
 
+#[derive(Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(untagged)]
+pub(crate) enum ImageDerivative {
+    Verified(ImageDerivativeReceipt),
+    Refused(ImageDerivativeRefusalReason),
+}
+
+fn stale_derivative() -> EngineError {
+    EngineError::new(
+        "stale_image_derivative",
+        "media",
+        "Image derivative does not match the live preparation",
+    )
+}
+
+pub(crate) fn validate_image_refusal(
+    preparation: &ProjectionPreparation,
+    refusal: &ImageDerivativeRefusal,
+) -> Result<usize> {
+    if refusal.preparation != preparation.id
+        || refusal.generation != preparation.generation
+        || refusal.model_hash != preparation.model_hash
+        || refusal.profile_hash != preparation.profile_hash
+    {
+        return Err(stale_derivative());
+    }
+    let index = usize::try_from(refusal.index.get()).map_err(|_| stale_derivative())?;
+    let request = preparation
+        .image_requests
+        .get(index)
+        .ok_or_else(stale_derivative)?;
+    if refusal.source_sha256 != request.source_sha256
+        || request.recipe != ImageConversionRecipe::PsdToPngV1
+    {
+        return Err(stale_derivative());
+    }
+    Ok(index)
+}
+
+impl ImageDerivativeRefusalReason {
+    fn diagnostic(self) -> (MediaPlaceholder, &'static str, &'static str) {
+        match self {
+            Self::Decode => (
+                MediaPlaceholder::InvalidData,
+                "psd_composite_unreadable",
+                "The saved PSD composite could not be decoded",
+            ),
+            Self::Budget => (
+                MediaPlaceholder::Budget,
+                "psd_limit_exceeded",
+                "The saved PSD composite exceeds an image conversion limit",
+            ),
+            Self::Timeout => (
+                MediaPlaceholder::Budget,
+                "psd_conversion_timeout",
+                "The saved PSD composite did not decode within its deadline",
+            ),
+        }
+    }
+}
+
+pub(super) fn refusal_diagnostics(
+    prepared: &Prepared,
+    diagnostics: &mut Vec<Diagnostic>,
+    left: &mut u64,
+) -> Result<()> {
+    for (index, outcome) in prepared.image_derivatives.iter().enumerate() {
+        let Some(ImageDerivative::Refused(reason)) = outcome else {
+            continue;
+        };
+        let (_, code, message) = reason.diagnostic();
+        let source = &prepared.public.image_requests[index].source;
+        spend(left, 192 + source.part.len() + code.len() + message.len())?;
+        diagnostics.push(Diagnostic {
+            phase: "media".into(),
+            severity: Severity::Warning,
+            code: code.into(),
+            message: message.into(),
+            part: Some(source.part.clone()),
+            locator: Some(source.locator),
+        });
+    }
+    Ok(())
+}
+
 pub(crate) fn validate_derivative(
     preparation: &ProjectionPreparation,
     supply: &ImageDerivativeSupplement,
     mut left: u64,
 ) -> Result<(ImageDerivativeReceipt, u64)> {
-    let stale = || {
-        EngineError::new(
-            "stale_image_derivative",
-            "media",
-            "Image derivative does not match the live preparation",
-        )
-    };
     if supply.preparation != preparation.id
         || supply.generation != preparation.generation
         || supply.model_hash != preparation.model_hash
         || supply.profile_hash != preparation.profile_hash
     {
-        return Err(stale());
+        return Err(stale_derivative());
     }
-    let i = usize::try_from(supply.index.get()).map_err(|_| stale())?;
-    let request = preparation.image_requests.get(i).ok_or_else(stale)?;
+    let i = usize::try_from(supply.index.get()).map_err(|_| stale_derivative())?;
+    let request = preparation
+        .image_requests
+        .get(i)
+        .ok_or_else(stale_derivative)?;
     if supply.source_sha256 != request.source_sha256 || supply.recipe != request.recipe {
-        return Err(stale());
+        return Err(stale_derivative());
     }
     let invalid = |why| at("invalid_image_derivative", why, &request.source);
     if supply.converter != CONVERTER
@@ -121,7 +202,14 @@ pub(crate) fn validate_derivative(
     };
     if u64::from(png.width) != width.get() || u64::from(png.height) != height.get() {
         return Err(invalid(
-            "Image derivative dimensions do not match the TIFF orientation",
+            "Image derivative dimensions do not match the prepared source",
+        ));
+    }
+    if let Some(composite) = &request.psd_composite
+        && bytes[PNG_COLOR_TYPE_OFFSET] != if composite.alpha { 6 } else { 2 }
+    {
+        return Err(invalid(
+            "PNG color type does not match the saved PSD composite",
         ));
     }
     match (png.icc_zlib, &request.icc_sha256, request.icc_byte_length) {
@@ -173,7 +261,7 @@ pub(crate) fn require_derivatives(prepared: &Prepared) -> Result<()> {
         let request = &prepared.public.image_requests[i];
         return Err(at(
             "missing_image_derivative",
-            "A selected TIFF still needs its PNG derivative",
+            "A selected image still needs its PNG derivative or an eligible refusal",
             &request.source,
         ));
     }
@@ -217,13 +305,24 @@ pub(super) fn overlay(
     let mut paths = Vec::new();
     for request in &prepared.public.image_requests {
         let hash = &request.source_sha256;
-        let ordinal = by_source.entry(hash).or_insert(0usize);
+        let kind = match request.recipe {
+            ImageConversionRecipe::TiffToPngV1 => "tiff",
+            ImageConversionRecipe::PsdToPngV1 => "psd",
+        };
+        if matches!(
+            prepared.image_derivatives[request.index.get() as usize],
+            Some(ImageDerivative::Refused(_))
+        ) {
+            paths.push(String::new());
+            continue;
+        }
+        let ordinal = by_source.entry((kind, hash)).or_insert(0usize);
         loop {
             spend(left, 160)?;
             let path = if *ordinal == 0 {
-                format!("idmlflow-tiff-{hash}.png")
+                format!("idmlflow-{kind}-{hash}.png")
             } else {
-                format!("idmlflow-tiff-{hash}-{ordinal}.png")
+                format!("idmlflow-{kind}-{hash}-{ordinal}.png")
             };
             *ordinal += 1;
             if occupied.insert(path.clone()) {
@@ -234,15 +333,22 @@ pub(super) fn overlay(
     }
     for &(placement, image) in &prepared.image_bindings {
         let path = &paths[image];
-        let receipt = prepared.image_derivatives[image]
+        let resource = &mut resources[placement];
+        let receipt = match prepared.image_derivatives[image]
             .as_ref()
-            .expect("validated receipt");
+            .expect("validated image outcome")
+        {
+            ImageDerivative::Verified(receipt) => receipt,
+            ImageDerivative::Refused(reason) => {
+                resource.placeholder = Some(reason.diagnostic().0);
+                continue;
+            }
+        };
         spend(
             left,
             path.len() + receipt.output_sha256.len() + receipt.output_media_type.len(),
         )?;
         *left -= size(receipt, *left)?;
-        let resource = &mut resources[placement];
         resource.path = Some(path.clone());
         resource.media_type = Some(receipt.output_media_type.clone());
         resource.sha256 = Some(receipt.output_sha256.clone());

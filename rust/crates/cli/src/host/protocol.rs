@@ -1,8 +1,8 @@
 //! The single private native helper exchange. Payloads borrow their native storage.
 use crate::{Result, present};
 use idmlflow_core::{
-    Diagnostic, ImageConversionRequest, ImageDerivativeSupplement, MathRequest, MathSupplement,
-    PandocProjection, PreparationId, SafeInteger, Versions,
+    Diagnostic, ImageConversionRequest, ImageDerivativeRefusal, ImageDerivativeSupplement,
+    MathRequest, MathSupplement, PandocProjection, PreparationId, SafeInteger, Versions,
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
@@ -82,11 +82,17 @@ pub(super) struct ImageData<'a> {
     pub profile_hash: &'a str,
     pub request: &'a ImageConversionRequest,
     pub image_wasm_path: &'a Path,
+    pub max_output_bytes: u64,
 }
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(super) struct ImageReply {
-    pub supplement: ImageDerivativeSupplement,
+#[serde(untagged, deny_unknown_fields)]
+pub(super) enum ImageReply {
+    Derived {
+        supplement: ImageDerivativeSupplement,
+    },
+    Refused {
+        refusal: ImageDerivativeRefusal,
+    },
 }
 #[derive(Serialize)]
 pub(super) struct WriteData<'a> {

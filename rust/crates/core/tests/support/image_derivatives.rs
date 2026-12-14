@@ -975,3 +975,129 @@ fn scoped_manifest_skips_filtered_placements_and_preserves_private_package_resou
     ));
     assert_eq!(output.value.image_requests.len(), 1);
 }
+
+#[test]
+fn psd_and_tiff_prepare_together_and_only_psd_accepts_a_bound_refusal() {
+    let mut psd = b"8BPS".to_vec();
+    psd.extend(1u16.to_be_bytes());
+    psd.extend([0; 6]);
+    psd.extend(3u16.to_be_bytes());
+    for dimension in [3u32, 2] {
+        psd.extend(dimension.to_be_bytes());
+    }
+    psd.extend(8u16.to_be_bytes());
+    psd.extend(3u16.to_be_bytes());
+    psd.extend([0; 14]); // Empty color mode data, resources and layers, then raw compression.
+    psd.extend([42; 18]); // Three planar channels of 2 by 3 pixels.
+    let tiff = tiff(TiffOptions::default());
+    let story = image("linked-psd", "../Links/image.psd", None)
+        + &image("linked-tiff", "../Links/image.tif", None);
+    let (mut engine, document, mapped) = build(
+        &story,
+        &[],
+        vec![
+            manifest("photoshop", "Links/image.psd", psd.len()),
+            manifest("tiff", "Links/image.tif", tiff.len()),
+        ],
+        MappingProfile::default(),
+        false,
+    );
+    supply_resource(&mut engine, document, "photoshop", &psd);
+    supply_resource(&mut engine, document, "tiff", &tiff);
+    let prepared = engine
+        .prepare_pandoc(
+            mapped,
+            ProjectionTarget {
+                image_conversion: Some(ImageConversionPolicy::TiffAndPsdToPngV1),
+                ..Default::default()
+            },
+        )
+        .unwrap()
+        .value;
+    let requests = &prepared.image_requests;
+    assert_eq!(requests.len(), 2);
+    let photoshop = requests
+        .iter()
+        .find(|request| request.recipe == ImageConversionRecipe::PsdToPngV1)
+        .unwrap();
+    let tiff = requests
+        .iter()
+        .find(|request| request.recipe == ImageConversionRecipe::TiffToPngV1)
+        .unwrap();
+    assert_eq!(photoshop.source_media_type, "image/vnd.adobe.photoshop");
+    assert!(!photoshop.psd_composite.as_ref().unwrap().alpha);
+    assert!(tiff.psd_composite.is_none());
+
+    let refusal = |request: &ImageConversionRequest, reason| ImageDerivativeRefusal {
+        preparation: prepared.id,
+        generation: prepared.generation,
+        model_hash: prepared.model_hash.clone(),
+        profile_hash: prepared.profile_hash.clone(),
+        index: request.index,
+        source_sha256: request.source_sha256.clone(),
+        reason,
+    };
+    use ImageDerivativeRefusalReason::{Budget, Decode};
+    assert_eq!(
+        engine
+            .refuse_image_derivative(prepared.id, refusal(tiff, Decode))
+            .unwrap_err()
+            .code(),
+        "stale_image_derivative"
+    );
+    let mut stale = refusal(photoshop, Decode);
+    stale.source_sha256 = "0".repeat(64);
+    assert_eq!(
+        engine
+            .refuse_image_derivative(prepared.id, stale)
+            .unwrap_err()
+            .code(),
+        "stale_image_derivative"
+    );
+    engine
+        .refuse_image_derivative(prepared.id, refusal(photoshop, Decode))
+        .unwrap();
+    engine
+        .refuse_image_derivative(prepared.id, refusal(photoshop, Decode))
+        .unwrap();
+    assert_eq!(
+        engine
+            .refuse_image_derivative(prepared.id, refusal(photoshop, Budget))
+            .unwrap_err()
+            .code(),
+        "conflicting_image_derivative"
+    );
+    assert_eq!(
+        engine.to_pandoc(prepared.id, vec![]).unwrap_err().code(),
+        "missing_image_derivative"
+    );
+    let derivative = png(2, 3, 42, &[]);
+    supply(
+        &mut engine,
+        prepared.id,
+        &supplement(&prepared, tiff.index.get() as usize, &derivative),
+    )
+    .unwrap();
+    let output = engine.to_pandoc(prepared.id, vec![]).unwrap();
+    let refused = output
+        .value
+        .resources
+        .iter()
+        .find(|resource| {
+            resource
+                .original_reference
+                .as_deref()
+                .is_some_and(|path| path.ends_with(".psd"))
+        })
+        .unwrap();
+    assert_eq!(refused.placeholder, Some(MediaPlaceholder::InvalidData));
+    assert!(refused.path.is_none());
+    assert!(refused.derivation.is_none());
+    assert_eq!(tagged(&output.value.ast, "Image").len(), 1);
+    assert!(
+        output
+            .diagnostics
+            .iter()
+            .any(|d| d.code == "psd_composite_unreadable" && d.locator.is_some())
+    );
+}
