@@ -28,3 +28,9 @@ The `references/*.rgba` files are raw interleaved RGBA8 samples in row-major ord
 - `duotone.rgba` and `duotone-gray.rgba` are 20 × 6. Photoshop converted the original Duotone witness to RGB, then to sRGB with relative colorimetric intent and Black Point Compensation. The gray reference is the document before two inks were applied. Their maximum ΔE76 is 28.00. The gray approximation and the two-ink render therefore have distinct test evidence.
 
 The original grayscale profile is a D50 ICC v2.1 profile with a gamma of 1.8, created with LittleCMS for this fixture. The Photoshop Duotone was configured using an original .ADO data file authored from Adobe's public format description. The independently saved Photoshop PSD carries instrumented ink names, colors and curves, with no basis in shipped Photoshop presets. Adobe documents the separate .ADO preset format. The color-mode data in a Duotone PSD remains undocumented. [Adobe Photoshop file formats specification](https://www.adobe.com/devnet-apps/photoshop/fileformatashtml/) · [TIFF 6.0, separated images](https://pdfa.org/wp-content/uploads/2020/07/TIFF6.pdf#page=70)
+
+## Writer verification
+
+`tests/node/psd-writers.test.mjs` checks the bytes actually written by DOCX, ODT and Markdown, including paths and the composition receipt. The public chapters exercise grayscale, both bitmap polarities, reused content, same-name links and localized refusals. Run these tests with the built SDK, the pinned ImageMagick and Pandoc WASM, and Node 24.
+
+The optional Photoshop ICC run takes `IDMLFLOW_PRIVATE_COLOR_FIXTURES`. Point it at a local directory with `color-icc-proof.idml` and the original `gray-layered-icc.psd`, `gray-layered-icc.tif`, `cmyk-icc.psd` and `cmyk-icc.tif`. They contain profiles from the authoring installation. The local Figure 1.1 regression also takes `IDMLFLOW_PRIVATE_FIGURE_PSD` and `IDMLFLOW_PRIVATE_FIGURE_TIFF`. It checks the 1300 × 789 sample hash after writing each format.
