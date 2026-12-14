@@ -415,8 +415,10 @@ test('Photoshop gray and Bitmap pixels survive single, separate and grouped chap
     for (const [refused, code] of [[a[6], 'psd_unsupported_mode'], [b[3], 'psd_icc_profile_required']]) {
       assert.equal(refused.disposition, 'placeholder')
       assert.equal(refused.assetKey, null)
-      assert.ok(output.receipt.issues.some(item => item.kind === 'warning' && item.diagnostic.code === code &&
-        item.diagnostic.part === refused.source.part && item.diagnostic.locator === refused.source.locator))
+      const issue = output.receipt.issues.find(item => item.kind === 'warning' && item.diagnostic.code === code)
+      assert.ok(issue, code)
+      assert.equal(issue.diagnostic.part, refused.source.part)
+      assert.deepEqual(issue.diagnostic.locator, refused.source.locator)
     }
     await assertDelivery(output, embedded([...a, ...b]), data, verifyImage)
   })
