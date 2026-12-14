@@ -8,6 +8,7 @@ import { deflateSync } from 'node:zlib'
 import { fileURLToPath } from 'node:url'
 import { png } from './fixtures/png.mjs'
 import { createBrowserImageConversionPort, imageMagickAsset } from '../../dist/images/index.js'
+import { createImageConversionPort } from '../../dist/images/port.js'
 import { createNodeImageConversionPort } from '../../dist/node/index.js'
 import { createRuntimeBudget } from '../../dist/runtime-accounting.js'
 
@@ -172,6 +173,61 @@ test('PSD rejects layer, decompression and PNG byte overflows, then retries on t
   await assert.rejects(tinyOutput.convert(syntheticPsd(0, 3, samples), signal()), { reason: 'budget' })
   const result = png((await codec.convert(syntheticPsd(2, 3, samples), signal())).bytes)
   assert.deepEqual(result.pixels, asGray(Array(6).fill(20)))
+})
+
+test('a PSD Worker deadline is recoverable only after retirement, with immediate reuse', { timeout: 6_000 }, async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  let releaseFirstWorker
+  let startedRetirement
+  let startedConversion
+  const retiring = new Promise(resolve => { startedRetirement = resolve })
+  const posted = new Promise(resolve => { startedConversion = resolve })
+  let created = 0
+  const codec = createImageConversionPort({ loadWasm: load, limits: { timeoutMs: 750 } }, () => {
+    const first = ++created === 1
+    const worker = new EventTarget()
+    return Object.assign(worker, {
+      postMessage({ id }) {
+        if (first) startedConversion()
+        else queueMicrotask(() => worker.dispatchEvent(new MessageEvent('message', {
+          data: { id, ok: true, width: 3, height: 2, bytes: Uint8Array.of(1, 2, 3) },
+        })))
+      },
+      terminate() {
+        if (first) return new Promise(resolve => {
+          releaseFirstWorker = resolve
+          startedRetirement()
+        })
+      },
+    })
+  })
+  t.after(async () => { releaseFirstWorker?.(); await codec.dispose() })
+  const request = syntheticPsd(0, 3, Buffer.alloc(18))
+  let settled = false
+  const attempt = codec.convert(request, signal()).finally(() => { settled = true })
+  const refused = assert.rejects(attempt, { name: 'ImageConversionRefusal', reason: 'timeout' })
+  await posted
+  t.mock.timers.tick(750)
+  await retiring
+  assert.equal(settled, false)
+  releaseFirstWorker()
+  await refused
+  const result = await codec.convert(request, signal())
+  assert.equal(result.recipe, 'psd-to-png-v1')
+  assert.equal(created, 2)
+})
+
+test('an uncooperative PSD asset loader still times out as an infrastructure error', async t => {
+  let settle
+  const codec = createNodeImageConversionPort({
+    limits: { timeoutMs: 25 },
+    loadWasm: () => new Promise(resolve => { settle = resolve }),
+  })
+  t.after(async () => { settle?.(new Uint8Array()); await codec.dispose() })
+  const request = syntheticPsd(0, 3, Buffer.alloc(18))
+  await assert.rejects(codec.convert(request, signal()), { name: 'TimeoutError' })
+  await assert.rejects(codec.convert(request, signal()), /active conversion/)
+  settle(new Uint8Array())
 })
 
 test('rejects corrupted and short assets, then accepts verified offset views without mutating loaders', async t => {
