@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import { expect, test, vi } from 'vitest'
 import * as sdk from '../src/index.js'
 import type { CompositionRequest, CompositionOccurrence } from '../src/index.js'
+import { imageConversionDefaults } from '../src/images/limits.js'
 import { installIdmlWorker } from '../src/worker/runtime.js'
 import { TestWorker, wasm } from './fixtures/blocking-engine.js'
 import { bookFiles, budget, limits, mapping } from './fixtures/projection-book.js'
@@ -70,6 +71,38 @@ test('checks repeated qualified occurrences and binds one ordered write and its 
     await client.dispose()
   }
 })
+test('binds the effective image conversion policy and preserves the implicit TIFF policy', async () => {
+  const { client, port, options } = setup()
+  const images = { convert: vi.fn(), dispose: vi.fn(), limits: imageConversionDefaults }
+  const withImages = { ...options, imageConversion: images }
+  const alternateLimits = { ...imageConversionDefaults, maxPsdLayers: imageConversionDefaults.maxPsdLayers - 1 }
+  const alternate = { ...options, imageConversion: { ...images, limits: alternateLimits } }
+  const base = request(chapter('one'))
+  const tiff = { ...base, target: { ...base.target, imageConversion: 'tiff-to-png-v1' as const } }
+  const mixed = { ...base, target: { ...base.target, imageConversion: 'tiff-and-psd-to-png-v1' as const } }
+  try {
+    const legacy = await sdk.checkComposition(client, base, port, withImages)
+    const tiffCheck = await sdk.checkComposition(client, tiff, port, withImages)
+    const mixedCheck = await sdk.checkComposition(client, mixed, port, withImages)
+    expect(legacy).toMatchObject({ exportable: true, binding: expect.any(String) })
+    expect(tiffCheck.binding).toBe(legacy.binding)
+    expect(mixedCheck).toMatchObject({ exportable: true, binding: expect.any(String) })
+    expect(mixedCheck.binding).not.toBe(tiffCheck.binding)
+    expect((await sdk.checkComposition(client, tiff, port, alternate)).binding).toBe(tiffCheck.binding)
+    expect((await sdk.checkComposition(client, mixed, port, alternate)).binding).not.toBe(mixedCheck.binding)
+    await expect(sdk.composeDocument(client, mixed, port, { ...withImages, expectedBinding: tiffCheck.binding! }))
+      .rejects.toMatchObject({ diagnostic: { code: 'composition-binding-mismatch' } })
+    expect(port.exportAst).not.toHaveBeenCalled()
+    const artifact = await sdk.composeDocument(client, mixed, port, { ...withImages, expectedBinding: mixedCheck.binding! })
+    expect(artifact.receipt.preparation.imageRecipe).toBe('tiff-and-psd-to-png-v1')
+    expect(artifact.receipt.preparation.imageLimits).toMatchObject({ maxPsdLayers: imageConversionDefaults.maxPsdLayers })
+    expect(images.convert).not.toHaveBeenCalled()
+    expect(images.dispose).not.toHaveBeenCalled()
+  } finally {
+    await client.dispose()
+  }
+})
+
 test('requires an exact document selector and captures the caller request before asynchronous preparation', async () => {
   const { client, port, options } = setup()
   const pair = [

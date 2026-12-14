@@ -143,8 +143,8 @@ export function captureRequest(
   if (!['docx', 'odt', 'markdown'].includes(format))
     throw invalid('Select the DOCX, ODT or Markdown composition writer')
   if (!['strict', 'keep-text'].includes(referencePolicy)) throw invalid('Select a composition reference policy')
-  if (imageConversion !== undefined && imageConversion !== 'tiff-to-png-v1')
-    throw invalid('Unknown image conversion recipe')
+  if (imageConversion !== undefined && !isContract('ImageConversionPolicy', imageConversion))
+    throw invalid('Unknown image conversion policy')
   if (!Array.isArray(occurrences) || !occurrences.length) throw invalid('Expected ordered composition occurrences')
   const count = occurrences.length
   if (count > limits.maxOccurrences || count > budget.maxNodes) throw limit('Too many composition occurrences')

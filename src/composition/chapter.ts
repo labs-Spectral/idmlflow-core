@@ -1,4 +1,4 @@
-import { isContract, type Limits, type Output } from '../generated/contracts.js'
+import { isContract, type ImageConversionPolicy, type Limits, type Output } from '../generated/contracts.js'
 import type { AssemblySource } from '../assembly.js'
 import type { IdmlClient, ResponseLease } from '../client.js'
 import type { ProjectedMedia, WriterScope } from '../projection.js'
@@ -32,6 +32,7 @@ interface ChapterContext {
   astLeft: { bytes: number; nodes: number }
   nativeLimits?: Limits
   images?: ImageConversionPort
+  imageRecipe: ImageConversionPolicy | null
   derivatives: RetainedDerivatives
 }
 export async function prepareChapter(position: number, context: ChapterContext) {
@@ -50,6 +51,7 @@ export async function prepareChapter(position: number, context: ChapterContext) 
     astLeft,
     nativeLimits,
     images,
+    imageRecipe,
   } = context
   const { signal, accounting, writerInput } = scope
   const chapter = input.chapters[position]
@@ -129,7 +131,7 @@ export async function prepareChapter(position: number, context: ChapterContext) 
     const target = {
       format: input.format,
       requireQualifiedMediaPath: chapter.scope === 'shared',
-      ...((images || input.imageConversion) && { imageConversion: 'tiff-to-png-v1' as const }),
+      ...(imageRecipe && { imageConversion: imageRecipe }),
     }
     const qualified = await qualifiedProjection(
       client,
