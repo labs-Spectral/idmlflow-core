@@ -1,12 +1,11 @@
 //! Bounded inspection of Photoshop's saved composite, independent of the layer decoder.
-use crate::MediaPlaceholder;
+use crate::{MediaPlaceholder, PsdCompositeMode};
 
 pub(super) const MAX_INPUT: usize = 64 * 1024 * 1024;
 const MAX_PIXELS: u64 = 25_000_000;
 const MAX_DIMENSION: u32 = 30_000;
 const MAX_LAYERS: u16 = 64;
 const MAX_RESOURCES: usize = 4096;
-const RGB: u16 = 3;
 const ICC_PROFILE: u16 = 1039;
 const VERSION_INFO: u16 = 1057;
 
@@ -31,6 +30,28 @@ fn unsupported(message: &'static str) -> Refusal {
         message,
     )
 }
+
+fn unsupported_depth(message: &'static str) -> Refusal {
+    Refusal(
+        MediaPlaceholder::NonEmbeddable,
+        "psd_unsupported_depth",
+        message,
+    )
+}
+
+fn unsupported_mode(message: &'static str) -> Refusal {
+    Refusal(
+        MediaPlaceholder::NonEmbeddable,
+        "psd_unsupported_mode",
+        message,
+    )
+}
+
+const INVALID_ICC: Refusal = Refusal(
+    MediaPlaceholder::InvalidData,
+    "psd_invalid_icc_profile",
+    "PSD ICC profile is malformed or incompatible with the composite color mode",
+);
 
 fn budget(message: &'static str) -> Refusal {
     Refusal(MediaPlaceholder::Budget, "psd_limit_exceeded", message)
@@ -61,10 +82,76 @@ fn block<'a>(bytes: &mut &'a [u8]) -> Checked<&'a [u8]> {
     take(bytes, length)
 }
 
+impl PsdCompositeMode {
+    fn base_channels(self) -> u16 {
+        match self {
+            Self::Bitmap | Self::Grayscale => 1,
+            Self::Rgb => 3,
+            Self::Cmyk => 4,
+        }
+    }
+
+    fn depth(self) -> u16 {
+        match self {
+            Self::Bitmap => 1,
+            Self::Grayscale | Self::Rgb | Self::Cmyk => 8,
+        }
+    }
+
+    fn icc_space(self) -> [u8; 4] {
+        match self {
+            Self::Bitmap | Self::Grayscale => *b"GRAY",
+            Self::Rgb => *b"RGB ",
+            Self::Cmyk => *b"CMYK",
+        }
+    }
+}
+
+fn color_mode(id: u16) -> Checked<PsdCompositeMode> {
+    match id {
+        0 => Ok(PsdCompositeMode::Bitmap),
+        1 => Ok(PsdCompositeMode::Grayscale),
+        2 => Err(unsupported_mode("Indexed PSD composites are not qualified")),
+        3 => Ok(PsdCompositeMode::Rgb),
+        4 => Ok(PsdCompositeMode::Cmyk),
+        7 => Err(unsupported_mode(
+            "Multichannel PSD composites are not qualified",
+        )),
+        8 => Err(unsupported_mode(
+            "PSD duotone ink rendering is not qualified",
+        )),
+        9 => Err(unsupported_mode("Lab PSD composites are not qualified")),
+        _ => Err(unsupported_mode(
+            "PSD composite color mode is not qualified",
+        )),
+    }
+}
+
 #[derive(Default)]
 struct ImageResources<'a> {
     icc: Option<&'a [u8]>,
     has_named_alpha: bool,
+    photoshop_writer: bool,
+}
+
+fn is_photoshop_writer(mut data: &[u8]) -> bool {
+    const WRITER: &[u8] = b"Adobe Photoshop";
+    let Ok(length) = long(&mut data) else {
+        return false;
+    };
+    let length = length as usize;
+    if length != WRITER.len() && length != WRITER.len() + 1 {
+        return false;
+    }
+    let Ok(name) = take(&mut data, length * 2) else {
+        return false;
+    };
+    let (writer, terminator) = name.split_at(WRITER.len() * 2);
+    (terminator.is_empty() || terminator == [0, 0])
+        && writer
+            .chunks_exact(2)
+            .zip(WRITER)
+            .all(|(unit, &byte)| unit == [0, byte])
 }
 
 fn inspect_resources(mut bytes: &[u8]) -> Checked<ImageResources<'_>> {
@@ -92,20 +179,14 @@ fn inspect_resources(mut bytes: &[u8]) -> Checked<ImageResources<'_>> {
                 if merged == 0 {
                     return Err(MISSING_COMPOSITE);
                 }
+                metadata.photoshop_writer = is_photoshop_writer(data);
             }
             ICC_PROFILE => {
                 if data.len() > super::tiff::MAX_ICC {
                     return Err(budget("PSD ICC profile exceeds the image profile limit"));
                 }
                 if metadata.icc.replace(data).is_some() {
-                    return Err(INVALID);
-                }
-                if data.len() < 132 || data.get(16..20) != Some(b"RGB ") {
-                    return Err(unsupported("PSD ICC profile is not an RGB profile"));
-                }
-                let length = data.len();
-                if long(&mut data)? as usize != length || data.get(32..36) != Some(b"acsp") {
-                    return Err(INVALID);
+                    return Err(INVALID_ICC);
                 }
             }
             // Pascal and Unicode names identify saved alpha channels other than the merged alpha.
@@ -172,8 +253,8 @@ fn inspect_layers(mut bytes: &[u8]) -> Checked<(i16, bool)> {
             b"Mtrn" if data.is_empty() => transparent = true,
             b"Layr" | b"Mtrn" => return Err(INVALID),
             b"Lr16" | b"Lr32" => {
-                return Err(unsupported(
-                    "PSD layer depth is outside the RGB 8-bit profile",
+                return Err(unsupported_depth(
+                    "PSD 16-bit or 32-bit layer data is outside the qualified depth",
                 ));
             }
             _ => (),
@@ -182,8 +263,8 @@ fn inspect_layers(mut bytes: &[u8]) -> Checked<(i16, bool)> {
     Err(budget("PSD exceeds the layer information record limit"))
 }
 
-fn check_rle_row(mut packed: &[u8], width: usize) -> Checked<()> {
-    let mut remaining = width;
+fn check_rle_row(mut packed: &[u8], row_bytes: usize) -> Checked<()> {
+    let mut remaining = row_bytes;
     while let Some((&marker, data)) = packed.split_first() {
         packed = data;
         let len = match marker {
@@ -206,27 +287,40 @@ fn check_rle_row(mut packed: &[u8], width: usize) -> Checked<()> {
     Ok(())
 }
 
-fn inspect_composite(mut data: &[u8], width: u32, height: u32, channels: u16) -> Checked<()> {
+fn inspect_composite(
+    mut data: &[u8],
+    width: u32,
+    height: u32,
+    channels: u16,
+    mode: PsdCompositeMode,
+) -> Checked<()> {
     if data.len() <= 2 {
         return Err(MISSING_COMPOSITE);
     }
     let compression = word(&mut data)?;
     let rows = height as usize * usize::from(channels);
-    let width = width as usize;
+    let row_bytes = if mode == PsdCompositeMode::Bitmap {
+        (width as usize).div_ceil(8)
+    } else {
+        width as usize
+    };
     match compression {
-        0 if data.len() == rows * width => (),
+        0 if data.len() == rows * row_bytes => (),
         1 => {
             let mut scanline_sizes = take(&mut data, rows * 2)?;
             while !scanline_sizes.is_empty() {
                 let size = usize::from(word(&mut scanline_sizes)?);
-                check_rle_row(take(&mut data, size)?, width)?;
+                check_rle_row(take(&mut data, size)?, row_bytes)?;
             }
             if !data.is_empty() {
                 return Err(INVALID);
             }
         }
+        3 if mode == PsdCompositeMode::Bitmap => {
+            return Err(unsupported("PSD Bitmap ZIP prediction is not qualified"));
+        }
         2 | 3 => {
-            // The worker inflates this zlib stream into a fixed-size RGB(A) buffer and
+            // The worker inflates this zlib stream with a fixed-size composite bound and
             // rejects wrong lengths and checksums before passing a raw composite to the codec.
             let header = u16::from_be_bytes(*data.first_chunk().ok_or(INVALID)?);
             if data.len() < 8
@@ -249,10 +343,12 @@ pub(super) struct Info<'a> {
     pub width: u32,
     pub height: u32,
     pub icc: Option<&'a [u8]>,
+    pub mode: PsdCompositeMode,
     pub composite_offset: usize,
     pub layer_section_offset: usize,
     pub layer_count: usize,
     pub alpha: bool,
+    pub white_matte: bool,
 }
 
 pub(super) fn inspect(bytes: &[u8]) -> Checked<Info<'_>> {
@@ -276,15 +372,32 @@ pub(super) fn inspect(bytes: &[u8]) -> Checked<Info<'_>> {
     let width = long(&mut remaining)?;
     let depth = word(&mut remaining)?;
     let color = word(&mut remaining)?;
-    if width == 0 || height == 0 || width > MAX_DIMENSION || height > MAX_DIMENSION {
+    if width == 0 || height == 0 {
         return Err(INVALID);
+    }
+    if width > MAX_DIMENSION || height > MAX_DIMENSION {
+        return Err(budget(
+            "PSD width or height exceeds the image dimension limit",
+        ));
     }
     if u64::from(width) * u64::from(height) > MAX_PIXELS {
         return Err(budget("PSD dimensions exceed the image pixel limit"));
     }
-    if depth != 8 || color != RGB || !(3..=56).contains(&channels) {
+    let mode = color_mode(color)?;
+    if depth != mode.depth() {
+        return Err(unsupported_depth(if mode == PsdCompositeMode::Bitmap {
+            "PSD Bitmap composite requires 1-bit samples"
+        } else {
+            "PSD Grayscale, RGB, and CMYK composites require 8-bit samples"
+        }));
+    }
+    let base_channels = mode.base_channels();
+    if !(base_channels..=56).contains(&channels) {
+        return Err(INVALID);
+    }
+    if mode == PsdCompositeMode::Bitmap && channels != 1 {
         return Err(unsupported(
-            "PSD requires RGB 8-bit samples and a valid channel count",
+            "PSD Bitmap composite requires a single channel",
         ));
     }
     if !block(&mut remaining)?.is_empty() {
@@ -293,21 +406,39 @@ pub(super) fn inspect(bytes: &[u8]) -> Checked<Info<'_>> {
     let resources = inspect_resources(block(&mut remaining)?)?;
     let layer_section_offset = bytes.len() - remaining.len();
     let (layers, transparency_marker) = inspect_layers(block(&mut remaining)?)?;
-    if (layers < 0 || transparency_marker) && channels < 4 {
+    let marked_alpha = layers < 0 || transparency_marker;
+    if marked_alpha && channels <= base_channels {
         return Err(INVALID);
     }
-    let alpha = layers < 0
-        || transparency_marker
-        || (channels == 4 && layers == 0 && !resources.has_named_alpha);
-    inspect_composite(remaining, width, height, channels)?;
+    let alpha = marked_alpha
+        || (channels == base_channels + 1 && layers == 0 && !resources.has_named_alpha);
+    inspect_composite(remaining, width, height, channels, mode)?;
+    if mode == PsdCompositeMode::Cmyk && alpha {
+        return Err(unsupported_mode(
+            "CMYK PSD merged transparency requires separate qualification",
+        ));
+    }
+    match resources.icc {
+        Some(icc) if !super::tiff::valid_icc(icc, mode.icc_space()) => return Err(INVALID_ICC),
+        None if mode == PsdCompositeMode::Cmyk => {
+            return Err(Refusal(
+                MediaPlaceholder::NonEmbeddable,
+                "psd_icc_profile_required",
+                "CMYK PSD requires an embedded CMYK ICC profile for conversion to sRGB",
+            ));
+        }
+        _ => (),
+    }
     Ok(Info {
         width,
         height,
         icc: resources.icc,
+        mode,
         composite_offset: bytes.len() - remaining.len(),
         layer_section_offset,
         layer_count: usize::from(layers.unsigned_abs()),
         alpha,
+        white_matte: mode == PsdCompositeMode::Grayscale && alpha && resources.photoshop_writer,
     })
 }
 
@@ -320,14 +451,20 @@ mod tests {
         target.extend_from_slice(bytes);
     }
 
+    fn resource(id: u16, data: &[u8]) -> Vec<u8> {
+        let mut bytes = b"8BIM".to_vec();
+        bytes.extend_from_slice(&id.to_be_bytes());
+        bytes.extend_from_slice(&[0; 2]); // Empty Pascal name and padding.
+        append_block(&mut bytes, data);
+        bytes.resize(bytes.len() + data.len() % 2, 0);
+        bytes
+    }
+
     fn version_info(has_composite: bool) -> Vec<u8> {
-        let mut bytes = b"8BIM\x04\x21\0\0".to_vec();
         let mut data = 1u32.to_be_bytes().to_vec();
         data.push(u8::from(has_composite));
         data.extend_from_slice(&[0; 12]); // The two empty strings and file version.
-        append_block(&mut bytes, &data);
-        bytes.push(0);
-        bytes
+        resource(VERSION_INFO, &data)
     }
 
     fn layers(count: i16) -> Vec<u8> {
@@ -349,6 +486,95 @@ mod tests {
         append_block(&mut bytes, layers);
         bytes.extend_from_slice(composite);
         bytes
+    }
+
+    #[test]
+    fn grayscale_uses_a_gray_profile_and_distinguishes_merged_alpha() {
+        let profile = include_bytes!("../../../../../../tests/fixtures/images/gray.icc");
+        let profile_resource = resource(ICC_PROFILE, profile);
+        let mut opaque = fixture(1, &profile_resource, &[], &[0, 0, 18, 213]);
+        opaque[25] = 1;
+        let info = inspect(&opaque).unwrap();
+        assert_eq!(info.mode, PsdCompositeMode::Grayscale);
+        assert_eq!(info.icc, Some(profile.as_slice()));
+        assert!(!info.alpha);
+
+        let mut merged_alpha = fixture(3, &profile_resource, &layers(-1), &[0; 8]);
+        merged_alpha[25] = 1;
+        let info = inspect(&merged_alpha).unwrap();
+        assert!(info.alpha);
+        assert!(!info.white_matte);
+
+        let mut version = vec![0, 0, 0, 1, 1];
+        version.extend(15u32.to_be_bytes());
+        for unit in "Adobe Photoshop".encode_utf16() {
+            version.extend(unit.to_be_bytes());
+        }
+        version.extend([0; 8]); // Empty reader and file version.
+        let mut adobe_resources = resource(VERSION_INFO, &version);
+        adobe_resources.extend(&profile_resource);
+        let mut adobe = fixture(3, &adobe_resources, &layers(-1), &[0; 8]);
+        adobe[25] = 1;
+        let info = inspect(&adobe).unwrap();
+        assert!(info.alpha);
+        assert!(info.white_matte);
+
+        let mut named_channel = resource(1006, b"\x04Mask");
+        named_channel.extend(profile_resource);
+        let mut flat_named = fixture(2, &named_channel, &[], &[0; 6]);
+        flat_named[25] = 1;
+        assert!(!inspect(&flat_named).unwrap().alpha);
+
+        let mut invalid_profile = profile.to_vec();
+        invalid_profile[136..140].copy_from_slice(&u32::MAX.to_be_bytes());
+        let mut malformed = fixture(1, &resource(ICC_PROFILE, &invalid_profile), &[], &[0; 4]);
+        malformed[25] = 1;
+        assert_eq!(inspect(&malformed).unwrap_err(), INVALID_ICC);
+    }
+
+    #[test]
+    fn bitmap_checks_partial_bytes_at_the_end_of_each_composite_row() {
+        let packed = [0, 0, 0xa0, 0x18, 0x50, 0xe0];
+        let mut raw = fixture(1, &[], &[], &packed);
+        raw[14..18].copy_from_slice(&2u32.to_be_bytes());
+        raw[18..22].copy_from_slice(&13u32.to_be_bytes());
+        raw[23] = 1;
+        raw[25] = 0;
+        let info = inspect(&raw).unwrap();
+        assert_eq!((info.width, info.height), (13, 2));
+        assert_eq!(info.mode, PsdCompositeMode::Bitmap);
+        assert!(!info.alpha);
+        assert_eq!(inspect(&raw[..raw.len() - 1]).unwrap_err(), INVALID);
+
+        let composite_offset = info.composite_offset;
+        raw.truncate(composite_offset);
+        // Two rows, each encoded as its own two-byte PackBits literal.
+        raw.extend([0, 1, 0, 3, 0, 3, 1, 0xa0, 0x18, 1, 0x50, 0xe0]);
+        assert!(inspect(&raw).is_ok());
+        raw[composite_offset + 6] = 2;
+        assert_eq!(inspect(&raw).unwrap_err(), INVALID);
+    }
+
+    #[test]
+    fn cmyk_requires_an_embedded_matching_profile() {
+        let mut unprofiled = fixture(4, &[], &[], &[0; 10]);
+        unprofiled[25] = 4;
+        assert_eq!(
+            inspect(&unprofiled).unwrap_err().1,
+            "psd_icc_profile_required"
+        );
+
+        let mut merged_alpha = fixture(5, &[], &layers(-1), &[0; 12]);
+        merged_alpha[25] = 4;
+        assert_eq!(
+            inspect(&merged_alpha).unwrap_err().1,
+            "psd_unsupported_mode"
+        );
+
+        let profile = include_bytes!("../../../../../../tests/fixtures/images/gray.icc");
+        let mut wrong_space = fixture(4, &resource(ICC_PROFILE, profile), &[], &[0; 10]);
+        wrong_space[25] = 4;
+        assert_eq!(inspect(&wrong_space).unwrap_err(), INVALID_ICC);
     }
 
     #[test]
@@ -407,8 +633,13 @@ mod tests {
         assert_eq!(inspect(&bytes).unwrap_err().1, "psd_unsupported_profile");
         bytes[5] = 1;
         bytes[23] = 16;
-        assert_eq!(inspect(&bytes).unwrap_err().1, "psd_unsupported_profile");
+        assert_eq!(inspect(&bytes).unwrap_err().1, "psd_unsupported_depth");
         bytes[23] = 8;
+        for mode in [2, 7, 8, 9] {
+            bytes[25] = mode;
+            assert_eq!(inspect(&bytes).unwrap_err().1, "psd_unsupported_mode");
+        }
+        bytes[25] = 3;
         bytes[14..18].copy_from_slice(&10_000u32.to_be_bytes());
         bytes[18..22].copy_from_slice(&10_000u32.to_be_bytes());
         assert_eq!(inspect(&bytes).unwrap_err().0, MediaPlaceholder::Budget);

@@ -5,7 +5,7 @@ import { effectiveBudget } from '../pandoc/budget.js'
 import { createNodeImageConversionPort } from './images-port.js'
 import { imageMagickAsset } from '../images/asset.js'
 import { ImageConversionRefusal } from '../images/types.js'
-import { convertPreparedImage } from '../projection-images.js'
+import { canRefuseImage, convertPreparedImage } from '../projection-images.js'
 import { qualifyMath, writeProjection } from '../projection.js'
 import type { ResourceHost } from '../resource-host.js'
 import { createSupervisedPort, readPinnedWasm, type NodePandocBudget } from './pandoc-ast-port.js'
@@ -104,7 +104,7 @@ export async function handleRequest(
           !Number.isSafeInteger(maxOutputBytes) || maxOutputBytes < 0 || maxOutputBytes > budget.maxInputBytes ||
           typeof imageWasmPath !== 'string' || !isAbsolute(imageWasmPath) ||
           Object.keys(image).some(k => !['index', 'source', 'origin', 'sourceMediaType', 'sourceSha256', 'sourceByteLength',
-            'width', 'height', 'orientation', 'iccSha256', 'iccByteLength', 'recipe', 'psdComposite', 'sourceData'].includes(k))) protocol()
+            'width', 'height', 'orientation', 'iccSha256', 'iccByteLength', 'colorTransform', 'recipe', 'psdComposite', 'sourceData'].includes(k))) protocol()
       const source = bytes(image.sourceData, image.sourceByteLength)
       const codec = createNodeImageConversionPort({
         loadWasm: active => readPinnedWasm(imageWasmPath, imageMagickAsset.wasm, 'magick.wasm', () => active.throwIfAborted(), 'image.load'),
@@ -115,7 +115,7 @@ export async function handleRequest(
         return { supplement }
       } catch (error) {
         signal.throwIfAborted()
-        if (image.recipe !== 'psd-to-png-v1' || !(error instanceof ImageConversionRefusal)) throw error
+        if (!(error instanceof ImageConversionRefusal) || !canRefuseImage(image, error.reason)) throw error
         return { refusal: { preparation: id, generation, modelHash, profileHash,
           index: image.index, sourceSha256: image.sourceSha256, reason: error.reason } }
       } finally { await codec.dispose() }
@@ -143,6 +143,7 @@ export async function handleRequest(
       if (!origin || !fields(origin, ['kind', 'id']) || !fields(derivation, [
         'index', 'recipe', 'sourceMediaType', 'sourceSha256', 'sourceByteLength', 'outputMediaType', 'outputSha256',
         'outputByteLength', 'width', 'height', 'converter', 'converterVersion', 'assetSha256',
+        ...(Object.hasOwn(derivation, 'colorTransform') ? ['colorTransform'] : []),
       ])) protocol()
       expected.add(derivation.index)
     }

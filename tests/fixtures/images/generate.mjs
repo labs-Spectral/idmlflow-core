@@ -4,7 +4,7 @@ import { writeFileSync } from 'node:fs'
 const short = values => [3, values]
 const long = (...values) => [4, values]
 const rational = (numerator, denominator) => [5, [numerator, denominator]]
-const sizes = { 1: 1, 3: 2, 4: 4, 5: 4, 7: 1, 13: 4 }
+const sizes = { 1: 1, 2: 1, 3: 2, 4: 4, 5: 4, 7: 1, 13: 4 }
 const folder = new URL('./', import.meta.url)
 const save = (name, bytes) => writeFileSync(new URL(name, folder), bytes)
 
@@ -148,6 +148,13 @@ save('gray-alpha-icc.tif', tiff({
   pixels: grayAlpha,
   tags: [[277, short([2])], [258, short([8, 8])], [338, short([2])], [34675, [7, [...icc]]]],
 }))
+for (const [color, polarity] of [[0, 'white-zero'], [1, 'black-zero']]) {
+  // Two 9-pixel rows with nonzero padding to detect byte alignment errors.
+  save(`bitmap-${polarity}.tif`, tiff({
+    pixels: [0x9b, 0xff, 0x45, 0x7f],
+    tags: [[256, long(9)], [258, short([1])], [262, short([color])]],
+  }))
+}
 save('gray.icc', icc)
 save('gray-exif-ifd13.tif', tiff({ big: true, exif: 13 }))
 save('rgb.tif', tiff({ pixels: rgb, big: true, tags: rgbTags }))
@@ -168,6 +175,17 @@ save('multipage.tif', tiff({ pages: true }))
 save('precision16.tif', tiff({ pixels: gray.flatMap(value => [0, value]), tags: [[258, short([16])]] }))
 save('float.tif', tiff({ tags: [[339, short([3])]] }))
 save('separated.tif', tiff({ tags: [[262, short([5])]] }))
+const cmyk = [0, 0, 0, 0, 50, 200, 0, 0, 240, 0, 0, 100, 200, 0, 150, 30, 0, 0, 0, 255, 255, 255, 255, 255]
+const cmykTags = [[262, short([5])], [277, short([4])], [258, short([8, 8, 8, 8])]]
+save('cmyk-unprofiled.tif', tiff({ pixels: cmyk, tags: cmykTags }))
+save('cmyk-wrong-icc.tif', tiff({ pixels: cmyk, tags: [...cmykTags, [34675, [7, [...icc]]]] }))
+save('named-inks.tif', tiff({
+  pixels: cmyk,
+  tags: [...cmykTags, [332, short([2])], [333, [2, [...Buffer.from('Blue\0Red\0Green\0Black\0')]]], [334, short([4])]],
+}))
+const corruptIcc = Buffer.from(icc)
+corruptIcc.writeUInt32BE(icc.length, 136) // Point its first tag beyond the declared profile.
+save('gray-invalid-icc.tif', tiff({ tags: [[34675, [7, [...corruptIcc]]]] }))
 save('image-depth.tif', tiff({ tags: [[32997, long(2)]] }))
 save('tile-depth.tif', tiff({ tags: [[32998, long(2)]] }))
 save('hostile-geometry.tif', tiff({ tags: [[256, long(0xffffffff)], [257, long(0xffffffff)]] }))

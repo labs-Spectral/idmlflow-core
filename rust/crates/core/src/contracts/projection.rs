@@ -151,6 +151,16 @@ impl ImageConversionPolicy {
         matches!(self, Self::PsdToPngV1 | Self::TiffAndPsdToPngV1)
     }
 }
+/// Color interpretation of the admitted, saved PSD composite.
+#[cfg_attr(feature = "contract-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PsdCompositeMode {
+    Bitmap,
+    Grayscale,
+    Rgb,
+    Cmyk,
+}
 /// Offsets into the hash-bound PSD and the transparency semantics of its saved composite.
 #[cfg_attr(feature = "contract-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Serialize)]
@@ -160,6 +170,12 @@ pub struct PsdComposite {
     pub composite_offset: SafeInteger,
     pub layer_count: SafeInteger,
     pub alpha: bool,
+    /// RGB is implicit in descriptors produced by SDK 0.6.0.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mode: Option<PsdCompositeMode>,
+    /// Photoshop's saved Gray composite is blended against white at partial alpha.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub white_matte: Option<bool>,
 }
 #[cfg_attr(feature = "contract-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Serialize)]
@@ -178,12 +194,21 @@ pub struct ImageConversionRequest {
     pub icc_sha256: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub icc_byte_length: Option<SafeInteger>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub color_transform: Option<ImageColorTransform>,
     pub recipe: ImageConversionRecipe,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub psd_composite: Option<PsdComposite>,
     /// Canonical base64 for package or embedded originals. Manifest bytes stay with the host.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub source_data: Option<String>,
+}
+/// Color management performed by the pinned image Worker.
+#[cfg_attr(feature = "contract-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ImageColorTransform {
+    CmykToSrgbV1,
 }
 /// Caller-supplied provenance and PNG. Native validation checks structure and identity.
 /// The host is responsible for verifying and executing the pinned codec.
@@ -211,8 +236,9 @@ pub enum ImageDerivativeRefusalReason {
     Decode,
     Budget,
     Timeout,
+    Profile,
 }
-/// A host refusal for a live PSD request. It never qualifies image bytes.
+/// A host refusal for a live image derivative request. It never qualifies image bytes.
 #[cfg_attr(feature = "contract-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -242,6 +268,8 @@ pub struct ImageDerivativeReceipt {
     pub converter: String,
     pub converter_version: String,
     pub asset_sha256: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub color_transform: Option<ImageColorTransform>,
 }
 #[cfg_attr(feature = "contract-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Serialize)]

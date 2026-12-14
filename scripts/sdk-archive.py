@@ -47,7 +47,7 @@ NPM_EXPORTS = {
     key: {"types": stem + ".d.ts", "import": stem + ".js"}
     for key, stem in {**EXPORT_STEMS, "./wasm": "./wasm/idmlflow"}.items()
 }
-IMAGE_RELEASES = ("0.3.0", "0.4.0", "0.5.0", "0.6.0")
+IMAGE_RELEASES = ("0.3.0", "0.4.0", "0.5.0", "0.6.0", "0.6.1")
 IMAGE_EXPORT = {"types": "./dist/images/index.d.ts", "import": "./dist/images/index.js"}
 IMAGE_REQUIRED = {
     "dist/images/images.worker.js": "browser-image-worker",
@@ -90,7 +90,7 @@ NOTICE_PROFILES = {
         "19931e75d33694852ae189af37ca38692e880c57186922884c46ba94e29c4512",
         "2d2abc528b2d9834c966e7093aafd4684918ebdbf54e90d3589eec065de71e99",
     )),
-    **dict.fromkeys(("0.5.0", "0.6.0"), (
+    **dict.fromkeys(("0.5.0", "0.6.0", "0.6.1"), (
         "4ed5891a425c77cf700eaa110541141f7cfe54809824754bf773f344dfe23216",
         "8bfb308cf7a314498ca269bb6e61fff83823ead5af9728456eb151063d1ae970",
     )),

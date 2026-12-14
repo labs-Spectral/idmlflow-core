@@ -27,7 +27,7 @@ export function checkPackagedSource(verified, pkg, assets, root) {
   const members = new Map(verified.inventory.map(row => [row.path, row]))
   const allowed = new Set(['package.json', 'dist/pandoc/pandoc.worker.js'])
   const bundledImageSources = new Set(['src/images/worker.ts', 'src/node/images-worker.ts', 'src/images/runtime.ts'])
-  const hasImageWorkers = ['0.3.0', '0.4.0', '0.5.0', '0.6.0'].includes(pkg.version)
+  const hasImageWorkers = ['0.3.0', '0.4.0', '0.5.0', '0.6.0', '0.6.1'].includes(pkg.version)
   if (hasImageWorkers) {
     for (const bundle of ['dist/images/images.worker.js', 'dist/node/images.worker.js']) {
       assert.ok(members.has(bundle), 'Missing SDK member: ' + bundle)

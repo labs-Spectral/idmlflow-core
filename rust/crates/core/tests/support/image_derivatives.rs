@@ -494,13 +494,14 @@ fn image_derivatives_refuse_ineligible_tiff_metadata() {
     });
     let icc_count = 10 + 11 * 12 + 4;
     hostile_icc[icc_count..icc_count + 4].copy_from_slice(&(4u32 * 1024 * 1024 + 1).to_le_bytes());
-    for (bytes, reason) in [
+    for (bytes, reason, code) in [
         (
             tiff(TiffOptions {
                 multipage: true,
                 ..Default::default()
             }),
             MediaPlaceholder::NonEmbeddable,
+            "image_conversion_refused",
         ),
         (
             tiff(TiffOptions {
@@ -508,13 +509,15 @@ fn image_derivatives_refuse_ineligible_tiff_metadata() {
                 ..Default::default()
             }),
             MediaPlaceholder::NonEmbeddable,
+            "tiff_unsupported_depth",
         ),
         (
             tiff(TiffOptions {
-                color: Some(5),
+                color: Some(6),
                 ..Default::default()
             }),
             MediaPlaceholder::NonEmbeddable,
+            "tiff_unsupported_mode",
         ),
         (
             tiff(TiffOptions {
@@ -522,6 +525,7 @@ fn image_derivatives_refuse_ineligible_tiff_metadata() {
                 ..Default::default()
             }),
             MediaPlaceholder::NonEmbeddable,
+            "image_conversion_refused",
         ),
         (
             tiff(TiffOptions {
@@ -529,6 +533,7 @@ fn image_derivatives_refuse_ineligible_tiff_metadata() {
                 ..Default::default()
             }),
             MediaPlaceholder::InvalidData,
+            "image_conversion_refused",
         ),
         (
             tiff(TiffOptions {
@@ -536,6 +541,7 @@ fn image_derivatives_refuse_ineligible_tiff_metadata() {
                 ..Default::default()
             }),
             MediaPlaceholder::InvalidData,
+            "image_conversion_refused",
         ),
         (
             tiff(TiffOptions {
@@ -543,20 +549,34 @@ fn image_derivatives_refuse_ineligible_tiff_metadata() {
                 ..Default::default()
             }),
             MediaPlaceholder::Budget,
+            "tiff_budget_exceeded",
         ),
-        (hostile_count, MediaPlaceholder::InvalidData),
-        (hostile_offset, MediaPlaceholder::InvalidData),
-        (hostile_icc, MediaPlaceholder::Budget),
+        (
+            hostile_count,
+            MediaPlaceholder::InvalidData,
+            "image_conversion_refused",
+        ),
+        (
+            hostile_offset,
+            MediaPlaceholder::InvalidData,
+            "image_conversion_refused",
+        ),
+        (
+            hostile_icc,
+            MediaPlaceholder::Budget,
+            "tiff_budget_exceeded",
+        ),
         (
             b"II\x2b\0\x08\0\0\0".to_vec(),
             MediaPlaceholder::NonEmbeddable,
+            "image_conversion_refused",
         ),
     ] {
         let (mut e, d, m) = linked(&bytes);
         supply_resource(&mut e, d, "source", &bytes);
         let result = e.prepare_pandoc(m, target()).unwrap();
         assert_eq!(result.diagnostics.len(), 1);
-        assert_eq!(result.diagnostics[0].code, "image_conversion_refused");
+        assert_eq!(result.diagnostics[0].code, code);
         assert!(result.diagnostics[0].locator.is_some());
         let p = result.value;
         assert!(
@@ -566,6 +586,40 @@ fn image_derivatives_refuse_ineligible_tiff_metadata() {
                 .is_none()
         );
         assert_eq!(p.resources[0].placeholder, Some(reason));
+    }
+}
+
+#[test]
+fn image_derivatives_distinguish_missing_and_bad_profiles_from_tiff_named_inks() {
+    for (bytes, reason, code) in [
+        (
+            include_bytes!("../../../../../tests/fixtures/images/cmyk-unprofiled.tif").as_slice(),
+            MediaPlaceholder::NonEmbeddable,
+            "tiff_missing_icc_profile",
+        ),
+        (
+            include_bytes!("../../../../../tests/fixtures/images/cmyk-wrong-icc.tif").as_slice(),
+            MediaPlaceholder::InvalidData,
+            "tiff_invalid_icc_profile",
+        ),
+        (
+            include_bytes!("../../../../../tests/fixtures/images/gray-invalid-icc.tif").as_slice(),
+            MediaPlaceholder::InvalidData,
+            "tiff_invalid_icc_profile",
+        ),
+        (
+            include_bytes!("../../../../../tests/fixtures/images/named-inks.tif").as_slice(),
+            MediaPlaceholder::NonEmbeddable,
+            "tiff_named_inks_unsupported",
+        ),
+    ] {
+        let (mut e, d, m) = linked(bytes);
+        supply_resource(&mut e, d, "source", bytes);
+        let result = e.prepare_pandoc(m, target()).unwrap();
+        assert!(result.value.image_requests.is_empty());
+        assert_eq!(result.value.resources[0].placeholder, Some(reason));
+        assert_eq!(result.diagnostics[0].code, code);
+        assert!(result.diagnostics[0].locator.is_some());
     }
 }
 

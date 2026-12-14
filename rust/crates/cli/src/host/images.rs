@@ -14,14 +14,13 @@ impl Book<'_> {
             return Err("Image conversion file budget exceeded".into());
         }
         for mut request in requests {
+            let recoverable = request.recipe == ImageConversionRecipe::PsdToPngV1
+                || request.color_transform.is_some();
             let image_wasm_path = helper
                 .image_wasm_path
                 .as_deref()
                 .ok_or("Prepared image requires --image-wasm")?;
             if request.source_byte_length.get() > helper.budget.max_input_bytes.get() {
-                if request.recipe != ImageConversionRecipe::PsdToPngV1 {
-                    return Err("Image conversion input budget exceeded".into());
-                }
                 self.engine.refuse_image_derivative(
                     preparation.id,
                     ImageDerivativeRefusal {
@@ -64,9 +63,11 @@ impl Book<'_> {
             let supplement = match reply {
                 protocol::ImageReply::Derived { supplement } => supplement,
                 protocol::ImageReply::Refused { refusal } => {
-                    if refusal.index != request.index
-                        || request.recipe != ImageConversionRecipe::PsdToPngV1
-                    {
+                    let eligible = recoverable
+                        || refusal.reason == ImageDerivativeRefusalReason::Budget
+                        || (refusal.reason == ImageDerivativeRefusalReason::Profile
+                            && request.icc_sha256.is_some());
+                    if refusal.index != request.index || !eligible {
                         return Err("Invalid image helper refusal".into());
                     }
                     self.engine

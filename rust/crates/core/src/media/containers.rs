@@ -59,6 +59,7 @@ pub(crate) struct PngMetadata<'a> {
     pub width: u32,
     pub height: u32,
     pub icc_zlib: Option<&'a [u8]>,
+    pub has_color_key: bool,
 }
 
 fn png(mut chunks: &[u8], derivative: bool) -> Option<(Variant, PngMetadata<'_>)> {
@@ -200,6 +201,7 @@ fn png(mut chunks: &[u8], derivative: bool) -> Option<(Variant, PngMetadata<'_>)
                         width,
                         height,
                         icc_zlib,
+                        has_color_key: png_ancillary & 32 != 0,
                     },
                 ));
             }
