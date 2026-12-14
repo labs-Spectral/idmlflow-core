@@ -1,6 +1,6 @@
 # Using IDMLFlow
 
-Install the exact npm version with `npm install --save-exact @spectral_labs/idmlflow@0.5.0` once it is public. A verified tarball is also supported. See the [package installation instructions](../README.md#use-the-package).
+Install the exact npm version with `npm install --save-exact @spectral_labs/idmlflow@0.6.0` once it is public. A verified tarball is also supported. See the [package installation instructions](../README.md#use-the-package).
 
 ## Low-level IDML WASM
 
@@ -219,7 +219,16 @@ For DOCX or ODT, select that format, omit `markdownMediaDirectory` and save the 
 
 ### App deployment
 
-The published 0.5.0 SDK predates these PSD policies. Deploy the same new SDK release, bundled Workers, IDML WASM and its glue together. For a text snapshot or independently served files, use the hashes in that release's manifest when copying `dist/worker`, `dist/pandoc`, `dist/images` and the matching IDML WASM. The separately supplied Pandoc 3.9 and `@imagemagick/magick-wasm@0.0.46` assets keep their existing pins and hashes.
+Install the exact PSD-capable SDK when the [0.6.0 release](https://github.com/labs-Spectral/idmlflow-core/releases/tag/idmlflow-v0.6.0) is available.
+
+```sh
+npm install --save-exact @spectral_labs/idmlflow@0.6.0
+```
+
+- Deploy the SDK, its bundled Workers, the IDML WASM and its glue from the same 0.6.0 release. For a text snapshot or independently served files, use the verified release manifest to check the copies in `dist/worker`, `dist/pandoc`, `dist/images` and the matching IDML WASM. Give each deployed SDK version its own asset URLs when older builds may still be open.
+- Keep the existing verified Pandoc 3.9 and `@imagemagick/magick-wasm@0.0.46` WASM files. Supply the ImageMagick asset through the existing abort-aware loader.
+- Replace `target.imageConversion: 'tiff-to-png-v1'` with `target.imageConversion: 'tiff-and-psd-to-png-v1'` for individual exports, separate chapter exports, and the grouped book request wherever both formats are wanted. For a grouped book, pass the binding from `checkComposition` to `compose` with the same target. A policy change requires a new eligibility check.
+- Verify a linked PSD in the packaged app and an ordered book with PSD and TIFF. Check the placement warning and media receipt. For Markdown with `media/`, persist each file at the exact path returned by the SDK and compare its digest with the receipt. The native INDB reader already used by Desktop has its own delivery.
 
 ## Editorial output
 
