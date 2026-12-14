@@ -136,6 +136,8 @@ function convertTiff({ bytes, limits }: ImageWorkerRequest) {
       return displayPng(image, iccColor, limits, colorType, cmyk ? '8' : undefined)
     })
   } catch (error) {
+    if (error instanceof PngOutputLimitError)
+      throw new ImageConversionRefusal('budget', error.message)
     if (resourceError(error))
       throw new ImageConversionRefusal('budget', 'The TIFF exceeds an image conversion limit')
     if (cmyk && error instanceof MagickError)
