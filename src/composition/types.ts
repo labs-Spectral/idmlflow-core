@@ -1,5 +1,6 @@
 import type { AssemblyDocument, AssemblyFile, AssemblyLimits } from '../assembly.js'
-import type { Limits, MappingProfile, Output, ReferencePolicy } from '../generated/contracts.js'
+import type { ImageConversionPolicy, Limits, MappingProfile, Output, ReferencePolicy } from '../generated/contracts.js'
+import type { ImageConversionLimits } from '../images/types.js'
 import type { PandocAstBudget } from '../pandoc/types.js'
 import type { ProjectedArtifact, ProjectedMedia, ProjectionOptions, WriterEvidence } from '../projection.js'
 
@@ -23,7 +24,7 @@ export interface CompositionRequest {
   readonly metadata?: { readonly title?: string; readonly lang?: string }
   readonly target: {
     readonly format: CompositionFormat
-    readonly imageConversion?: 'tiff-to-png-v1'
+    readonly imageConversion?: ImageConversionPolicy
   } & Readonly<Pick<ProjectionOptions, 'wordStyleNames' | 'markdownMediaDirectory' | 'referenceDoc'>>
 }
 export interface CompositionLimits {
@@ -69,8 +70,8 @@ export interface CompositionPreparation {
   idmlHeapBytes: number | null
   sharedBytes: number | null
   writerLimits: NonNullable<import('../pandoc/port.js').PandocAstPort['executionLimits']> | null
-  imageLimits: Readonly<import('../images/types.js').ImageConversionLimits> | null
-  imageRecipe: 'tiff-to-png-v1' | null
+  imageLimits: Readonly<ImageConversionLimits> | null
+  imageRecipe: ImageConversionPolicy | null
 }
 export type CompositionEligibility = {
   issues: CompositionIssue[]

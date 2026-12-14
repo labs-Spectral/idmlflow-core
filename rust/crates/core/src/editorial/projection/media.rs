@@ -2,7 +2,67 @@ use super::*;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use std::borrow::Cow;
 
-type ImageAdmission = std::result::Result<usize, tiff::Refusal>;
+type ImageRefusal = (MediaPlaceholder, &'static str, &'static str);
+type ImageAdmission = std::result::Result<usize, ImageRefusal>;
+
+struct ImageInfo<'a> {
+    width: u32,
+    height: u32,
+    orientation: u32,
+    icc: Option<&'a [u8]>,
+    psd_composite: Option<PsdComposite>,
+}
+
+fn inspect_image(
+    bytes: &[u8],
+    recipe: ImageConversionRecipe,
+) -> std::result::Result<ImageInfo<'_>, ImageRefusal> {
+    match recipe {
+        ImageConversionRecipe::TiffToPngV1 => tiff::inspect(bytes)
+            .map(|info| ImageInfo {
+                width: info.width,
+                height: info.height,
+                orientation: info.orientation,
+                icc: info.icc,
+                psd_composite: None,
+            })
+            .map_err(|reason| (reason.0, "image_conversion_refused", reason.1)),
+        ImageConversionRecipe::PsdToPngV1 => psd::inspect(bytes)
+            .map(|info| ImageInfo {
+                width: info.width,
+                height: info.height,
+                orientation: 1,
+                icc: info.icc,
+                psd_composite: Some(PsdComposite {
+                    layer_section_offset: safe(info.layer_section_offset),
+                    composite_offset: safe(info.composite_offset),
+                    alpha: info.alpha,
+                    layer_count: safe(info.layer_count),
+                }),
+            })
+            .map_err(|reason| (reason.0, reason.1, reason.2)),
+    }
+}
+
+fn media_warning(
+    diagnostics: &mut Vec<Diagnostic>,
+    source: &SourceRef,
+    code: &str,
+    message: &str,
+    left: &mut u64,
+) -> Result<()> {
+    reserve_source(left, &source.part, source.native_id.as_deref())?;
+    spend(left, 192 + message.len() + code.len())?;
+    diagnostics.push(Diagnostic {
+        phase: "media".into(),
+        severity: Severity::Warning,
+        code: code.into(),
+        message: message.into(),
+        part: Some(source.part.clone()),
+        locator: Some(source.locator),
+    });
+    Ok(())
+}
 
 #[derive(Default)]
 pub(super) struct Images<'a> {
@@ -17,10 +77,11 @@ impl<'a> Images<'a> {
         origin: &'a MediaOrigin,
         source: &SourceRef,
         bytes: &[u8],
+        recipe: ImageConversionRecipe,
         include_data: bool,
         left: &mut u64,
     ) -> Result<ImageAdmission> {
-        let outcome = match tiff::inspect(bytes) {
+        let outcome = match inspect_image(bytes, recipe) {
             Ok(info) => {
                 let index = self.requests.len();
                 let source_data = if matches!(origin, MediaOrigin::Manifest(_)) {
@@ -28,7 +89,8 @@ impl<'a> Images<'a> {
                 } else {
                     spend(
                         left,
-                        base64::encoded_len(bytes.len(), true).expect("bounded TIFF"),
+                        base64::encoded_len(bytes.len(), true)
+                            .expect("bounded image conversion input"),
                     )?;
                     include_data.then(|| STANDARD.encode(bytes))
                 };
@@ -43,7 +105,11 @@ impl<'a> Images<'a> {
                     index: safe(index),
                     source: source.clone(),
                     origin: origin.clone(),
-                    source_media_type: "image/tiff".into(),
+                    source_media_type: match recipe {
+                        ImageConversionRecipe::TiffToPngV1 => "image/tiff",
+                        ImageConversionRecipe::PsdToPngV1 => "image/vnd.adobe.photoshop",
+                    }
+                    .into(),
                     source_sha256: digest(bytes),
                     source_byte_length: safe(bytes.len()),
                     width: safe(info.width as usize),
@@ -51,22 +117,14 @@ impl<'a> Images<'a> {
                     orientation: safe(info.orientation as usize),
                     icc_sha256: info.icc.map(digest),
                     icc_byte_length: info.icc.map(|icc| safe(icc.len())),
-                    recipe: ImageConversionRecipe::TiffToPngV1,
+                    recipe,
+                    psd_composite: info.psd_composite,
                     source_data,
                 });
                 Ok(index)
             }
             Err(reason) => {
-                reserve_source(left, &source.part, source.native_id.as_deref())?;
-                spend(left, 192 + reason.1.len())?;
-                self.diagnostics.push(Diagnostic {
-                    phase: "media".into(),
-                    severity: Severity::Warning,
-                    code: "image_conversion_refused".into(),
-                    message: reason.1.into(),
-                    part: Some(source.part.clone()),
-                    locator: Some(source.locator),
-                });
+                media_warning(&mut self.diagnostics, source, reason.1, reason.2, left)?;
                 Err(reason)
             }
         };
@@ -92,14 +150,48 @@ impl<'a> Images<'a> {
     }
 }
 
-fn tiff_extension(path: &str) -> bool {
+fn extension(path: &str) -> Option<&str> {
     path.rsplit(['/', '\\'])
         .next()
         .and_then(|leaf| leaf.rsplit_once('.'))
-        .is_some_and(|(name, ext)| {
-            !name.is_empty()
-                && (ext.eq_ignore_ascii_case("tif") || ext.eq_ignore_ascii_case("tiff"))
-        })
+        .filter(|(name, _)| !name.is_empty())
+        .map(|(_, ext)| ext)
+}
+
+fn tiff_extension(path: &str) -> bool {
+    extension(path)
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("tif") || ext.eq_ignore_ascii_case("tiff"))
+}
+
+fn psd_extension(path: &str) -> bool {
+    extension(path).is_some_and(|ext| ext.eq_ignore_ascii_case("psd"))
+}
+
+fn psd_layer_override(s: &Source, graphic: SafeInteger, left: &mut u64) -> Result<bool> {
+    let Some(options) = s.child(graphic, "GraphicLayerOption") else {
+        return Ok(false);
+    };
+    // GraphicLayer can contain other GraphicLayer elements for groups.
+    let mut stack = vec![options];
+    while let Some(parent) = stack.pop() {
+        spend(left, 16usize.saturating_mul(s.children[idx(parent)].len()))?;
+        for &i in &s.children[idx(parent)] {
+            if s.native.name(i) != "GraphicLayer" {
+                continue;
+            }
+            if matches!(
+                (
+                    s.native.attr(i, "OriginalVisibility"),
+                    s.native.attr(i, "CurrentVisibility")
+                ),
+                (Some("true"), Some("false")) | (Some("false"), Some("true"))
+            ) {
+                return Ok(true);
+            }
+            stack.push(i);
+        }
+    }
+    Ok(false)
 }
 fn alternative<'a>(s: &Source<'a>, v: &EditorialMedia) -> Option<&'a str> {
     let label = s
@@ -222,9 +314,34 @@ pub(super) fn resources<'a>(
             }
         }
         let kind = s.native.name(v.graphic_node);
-        let convert = target.image_conversion.is_some() && kind == "Image";
+        let convert_tiff = kind == "Image"
+            && target
+                .image_conversion
+                .is_some_and(ImageConversionPolicy::tiff);
+        let convert_psd = kind == "Image"
+            && target
+                .image_conversion
+                .is_some_and(ImageConversionPolicy::psd);
         if let Some(origin) = &v.origin {
-            if convert && let Some(&admission) = images.known.get(origin) {
+            let psd_reference = match origin {
+                MediaOrigin::Package(path) => psd_extension(path),
+                MediaOrigin::Manifest(id) => cache
+                    .entry(&pkg.metadata.manifest, id)
+                    .is_some_and(|entry| psd_extension(&entry.relative_path)),
+                MediaOrigin::Embedded(_) => false,
+            };
+            if convert_psd && psd_reference && psd_layer_override(s, v.graphic_node, left)? {
+                media_warning(
+                    &mut images.diagnostics,
+                    &r.source,
+                    "psd_layer_visibility_override",
+                    "The saved PSD composite may differ from this InDesign placement because layer visibility was overridden",
+                    left,
+                )?;
+            }
+            if (convert_tiff || convert_psd)
+                && let Some(&admission) = images.known.get(origin)
+            {
                 images.bind(admission, out.len(), &mut r, left)?;
                 out.push(r);
                 continue;
@@ -236,20 +353,50 @@ pub(super) fn resources<'a>(
                         .entry(&pkg.metadata.manifest, id)
                         .ok_or_else(|| invalid("Missing manifest identity"))?;
                     path = Some(entry.relative_path.as_str());
-                    let tiff = convert && tiff_extension(&entry.relative_path);
+                    let tiff = convert_tiff && tiff_extension(&entry.relative_path);
+                    let psd = convert_psd && psd_reference;
                     authorized.insert(id);
                     if let Some(&reason) = target.unavailable_resources.get(id) {
+                        if psd && reason == Budget {
+                            media_warning(
+                                &mut images.diagnostics,
+                                &r.source,
+                                "psd_limit_exceeded",
+                                "The PSD exceeds the host resource read limit",
+                                left,
+                            )?;
+                        }
                         r.placeholder = Some(reason);
                         None
                     } else if !tiff
+                        && !psd
                         && let Err(reason) =
                             crate::hub::expected_format(&entry.relative_path, kind == "Image")
                     {
                         r.placeholder = Some(reason);
                         None
+                    } else if psd && entry.byte_length.get() > psd::MAX_INPUT as u64 {
+                        media_warning(
+                            &mut images.diagnostics,
+                            &r.source,
+                            "psd_limit_exceeded",
+                            "The PSD exceeds the source byte limit",
+                            left,
+                        )?;
+                        r.placeholder = Some(Budget);
+                        None
                     } else if (tiff && entry.byte_length.get() > tiff::MAX_INPUT as u64)
                         || (!charged.contains(id) && entry.byte_length.get() > remaining_cache)
                     {
+                        if psd {
+                            media_warning(
+                                &mut images.diagnostics,
+                                &r.source,
+                                "psd_limit_exceeded",
+                                "The PSD exceeds the available IDML media cache budget",
+                                left,
+                            )?;
+                        }
                         r.placeholder = Some(Budget);
                         None
                     } else {
@@ -285,7 +432,7 @@ pub(super) fn resources<'a>(
                     {
                         let mut encoded = s.text(data, left)?;
                         encoded.retain(|c| !matches!(c, ' ' | '\t' | '\r' | '\n'));
-                        let looks_tiff = convert
+                        let looks_tiff = convert_tiff
                             && (v.original_reference.as_deref().is_some_and(tiff_extension)
                                 || encoded
                                     .get(..8)
@@ -349,14 +496,30 @@ pub(super) fn resources<'a>(
                 }
                 let reference = path.or(v.original_reference.as_deref()).unwrap_or("");
                 let expected = crate::hub::expected_format(reference, kind == "Image");
-                if convert
+                if convert_psd && psd_reference {
+                    let admission = images.inspect(
+                        origin,
+                        &r.source,
+                        &bytes,
+                        ImageConversionRecipe::PsdToPngV1,
+                        include_image_data,
+                        left,
+                    )?;
+                    images.bind(admission, out.len(), &mut r, left)?;
+                } else if convert_tiff
                     && (tiff_extension(reference)
                         || ((matches!(expected, Ok(None))
                             || matches!(origin, MediaOrigin::Embedded(_)))
                             && tiff::is_tiff(&bytes)))
                 {
-                    let admission =
-                        images.inspect(origin, &r.source, &bytes, include_image_data, left)?;
+                    let admission = images.inspect(
+                        origin,
+                        &r.source,
+                        &bytes,
+                        ImageConversionRecipe::TiffToPngV1,
+                        include_image_data,
+                        left,
+                    )?;
                     images.bind(admission, out.len(), &mut r, left)?;
                 } else {
                     match expected.and_then(|expected| crate::hub::admit_image(&bytes, expected)) {

@@ -103,8 +103,16 @@ async function run(
       )
         throw invalid('Invalid composition assembly limits')
       const nativeLimits = isContract('Limits', native) ? native : undefined
-      const writerLimits = suppliedPort.executionLimits ?? null,
-        imageLimits = imageConversion?.limits ?? null
+      const input = captureRequest(request, budget, limits, assembly, owner, (id) => {
+        occurrenceId = id
+      })
+      const imageRecipe = input.imageConversion ?? (imageConversion ? 'tiff-to-png-v1' : null)
+      let imageLimits: CompositionPreparation['imageLimits'] = imageConversion?.limits ?? null
+      if (imageLimits && imageRecipe === 'tiff-to-png-v1') {
+        const { maxPsdLayers: _maxPsdLayers, ...tiffLimits } = imageLimits
+        imageLimits = tiffLimits
+      }
+      const writerLimits = suppliedPort.executionLimits ?? null
       const preparation: CompositionPreparation = {
         compositionLimits: limits,
         occurrenceBudget,
@@ -112,12 +120,8 @@ async function run(
         sharedBytes: accounting?.maxBytes ?? null,
         writerLimits: snapshotJson(writerLimits, budget, chargeSnapshot(owner)).snapshot as typeof writerLimits,
         imageLimits: snapshotJson(imageLimits, budget, chargeSnapshot(owner)).snapshot as typeof imageLimits,
-        imageRecipe: imageConversion ? 'tiff-to-png-v1' : null,
+        imageRecipe,
       }
-      const input = captureRequest(request, budget, limits, assembly, owner, (id) => {
-        occurrenceId = id
-      })
-      if (input.imageConversion) preparation.imageRecipe = input.imageConversion
       let sourceLeft = limits.maxSourceBytes,
         readLeft = limits.maxResourceReadBytes
       const spendSource = (n: number) => {
@@ -178,6 +182,7 @@ async function run(
               astLeft,
               nativeLimits,
               images: boundImages,
+              imageRecipe,
               derivatives,
             })
             const { projection } = chapter.qualified

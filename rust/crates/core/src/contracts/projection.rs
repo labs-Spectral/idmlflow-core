@@ -58,7 +58,7 @@ pub struct ProjectionTarget {
     pub metadata: BTreeMap<String, ProjectionMetadata>,
     pub unavailable_resources: BTreeMap<ResourceId, MediaPlaceholder>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub image_conversion: Option<ImageConversionRecipe>,
+    pub image_conversion: Option<ImageConversionPolicy>,
     /// Shared manifests require placement evidence for the full member path.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub require_qualified_media_path: bool,
@@ -129,6 +129,37 @@ pub struct MathSupplement {
 pub enum ImageConversionRecipe {
     #[serde(rename = "tiff-to-png-v1")]
     TiffToPngV1,
+    #[serde(rename = "psd-to-png-v1")]
+    PsdToPngV1,
+}
+#[cfg_attr(feature = "contract-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ImageConversionPolicy {
+    #[serde(rename = "tiff-to-png-v1")]
+    TiffToPngV1,
+    #[serde(rename = "psd-to-png-v1")]
+    PsdToPngV1,
+    #[serde(rename = "tiff-and-psd-to-png-v1")]
+    TiffAndPsdToPngV1,
+}
+impl ImageConversionPolicy {
+    pub(crate) fn tiff(self) -> bool {
+        matches!(self, Self::TiffToPngV1 | Self::TiffAndPsdToPngV1)
+    }
+
+    pub(crate) fn psd(self) -> bool {
+        matches!(self, Self::PsdToPngV1 | Self::TiffAndPsdToPngV1)
+    }
+}
+/// Offsets into the hash-bound PSD and the transparency semantics of its saved composite.
+#[cfg_attr(feature = "contract-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PsdComposite {
+    pub layer_section_offset: SafeInteger,
+    pub composite_offset: SafeInteger,
+    pub layer_count: SafeInteger,
+    pub alpha: bool,
 }
 #[cfg_attr(feature = "contract-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Serialize)]
@@ -148,6 +179,8 @@ pub struct ImageConversionRequest {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub icc_byte_length: Option<SafeInteger>,
     pub recipe: ImageConversionRecipe,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub psd_composite: Option<PsdComposite>,
     /// Canonical base64 for package or embedded originals. Manifest bytes stay with the host.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub source_data: Option<String>,
@@ -170,6 +203,27 @@ pub struct ImageDerivativeSupplement {
     pub asset_sha256: String,
     pub output_sha256: String,
     pub png_base64: String,
+}
+#[cfg_attr(feature = "contract-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ImageDerivativeRefusalReason {
+    Decode,
+    Budget,
+    Timeout,
+}
+/// A host refusal for a live PSD request. It never qualifies image bytes.
+#[cfg_attr(feature = "contract-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ImageDerivativeRefusal {
+    pub preparation: PreparationId,
+    pub generation: SafeInteger,
+    pub model_hash: String,
+    pub profile_hash: String,
+    pub index: SafeInteger,
+    pub source_sha256: String,
+    pub reason: ImageDerivativeRefusalReason,
 }
 #[cfg_attr(feature = "contract-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]

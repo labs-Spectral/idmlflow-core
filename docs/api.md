@@ -1,6 +1,6 @@
 # Using IDMLFlow
 
-Install the exact npm version with `npm install --save-exact @spectral_labs/idmlflow@0.5.0` once it is public. A verified tarball is also supported. See the [package installation instructions](../README.md#use-the-package).
+Install the exact npm version with `npm install --save-exact @spectral_labs/idmlflow@0.6.0` once it is public. A verified tarball is also supported. See the [package installation instructions](../README.md#use-the-package).
 
 ## Low-level IDML WASM
 
@@ -138,7 +138,7 @@ export async function exportChapters(
 }
 ```
 
-The browser methods return `Promise<CompositionEligibility>` and `Promise<ComposedArtifact>`. Their optional second arguments are `{ signal?: AbortSignal }` and `{ expectedBinding?: string; signal?: AbortSignal }`, respectively. The root functions take `(client: IdmlClient, request: CompositionRequest, port: PandocAstPort, options: ComposeOptions)` and return the corresponding promises. All four result and request types are exported from the package root. Supply a finite writer `budget` in low-level options and an image port for TIFF conversion. The browser uses its configured writer and image Workers.
+The browser methods return `Promise<CompositionEligibility>` and `Promise<ComposedArtifact>`. Their optional second arguments are `{ signal?: AbortSignal }` and `{ expectedBinding?: string; signal?: AbortSignal }`, respectively. The root functions take `(client: IdmlClient, request: CompositionRequest, port: PandocAstPort, options: ComposeOptions)` and return the corresponding promises. All four result and request types are exported from the package root. Supply a finite writer `budget` in low-level options and an image port for TIFF or PSD conversion. The browser uses its configured writer and image Workers.
 
 **Resource scope.** A selection without a selector must contain one IDML. For several documents, select an exact `{ resourceId }` or a normalized `{ relativePath, archivePath? }`. Use both the archive and member path for a ZIP member. An occurrence may also use an `AssemblyDocument` directly. Shared scope, the default, requires the placement to identify its media by path. A basename alone can select a resource in chapter scope only when the chapter’s manifest establishes that authority and the match is unambiguous. An unavailable placement yields a visible placeholder when supported. Caller-supplied `provenance` is a string record carried in the receipt.
 
@@ -152,7 +152,7 @@ Compose repeats qualification against current inputs and rejects a stale binding
 
 **Measured browser case.** Twelve illustrated chapters totaling 83,258 IDML bytes produced a 1.79 MB DOCX with 49 placed images, 11 placeholders, 12 footnotes and 24 independent lists. Check and compose took 1.27 s and 0.88 s in Chromium 147, and 2.25 s and 1.21 s in WebKit 26.4. The run used a 16,000,000-byte input limit, a 12,000,000-byte output limit, 32 file slots, 100,000 nodes and depth 100. Peak logical reservation was 926,881,417 bytes. Sampled linear heaps reached 4,128,768 bytes for IDML, 113,639,424 for Pandoc and 16,777,216 for images. All three Workers retired with zero SDK-owned bytes after disposal. Times cover the local SDK operations on this sample. Host staging, persistence and end-to-end deadlines require measurement in the integrating application.
 
-Update the SDK, its module Workers, Rust bindings and IDML WASM together. If the app serves assets itself, deploy the copies identified by the SDK manifests in `dist/wasm`, `dist/pandoc` and `dist/images`. The external programs are Pandoc 3.9 and ImageMagick WASM 0.0.46. A browser runtime configured for TIFF also needs its matching image Worker and verified codec asset.
+Update the SDK, its module Workers, Rust bindings and IDML WASM together. If the app serves assets itself, deploy the copies identified by the SDK manifests in `dist/wasm`, `dist/pandoc` and `dist/images`. The external programs are Pandoc 3.9 and ImageMagick WASM 0.0.46. A browser runtime configured for TIFF or PSD also needs its matching image Worker and verified codec asset.
 
 For an individual conversion, pass `referencePolicy` in the fourth argument to `runtime.convert` to opt in to the hyperlink policy. Low-level callers select it at mapping time with `client.applyMappingWith(editorial, { profile, references: 'keep-text' })`. The existing `applyMapping` operation and the default single-document conversion retain their historical behavior.
 
@@ -171,6 +171,64 @@ The default profile allows up to 64 MiB each for input and output, 25 million pi
 DOCX and ODT use the derivative in the document package, and Markdown returns it as a sidecar. Read the receipt’s `media` entries for the original placement, identity, disposition and output locations. Each derivative records the original TIFF digest and length, exact PNG digest and length, dimensions, recipe, converter version and codec asset digest. Compare the derivative’s output digest with the embedded file or sidecar. Use the artifact digest for the main document. Preserve the original TIFF if it is needed for archival use.
 
 The native engine binds each supplied derivative to its live preparation. It validates the PNG structure, checks its oriented dimensions and ICC profile against the prepared TIFF, and computes the digest of the supplied PNG bytes. The first-party image adapter verifies and executes the pinned codec. When you inject a custom image port or call `supplyImageDerivative` directly, the supplying host vouches for the converter identity and for how the output pixels were produced.
+
+## Optional PSD conversion
+
+Use `imageConversion: 'psd-to-png-v1'` to select PSD conversion, or `imageConversion: 'tiff-and-psd-to-png-v1'` to enable both recipes in one request. Existing targets using `tiff-to-png-v1` and callers that provide a codec without selecting a policy still convert TIFF only. Provide the same `loadImageMagickWasm` loader used for TIFF, or pass an image conversion port to the low-level SDK.
+
+The PSD recipe reads the saved composite of a linked RGB 8-bit PSD at its original pixel dimensions and preserves its transparency and supported RGB ICC profile. It accepts raw, PackBits and ZIP composite storage, including ZIP prediction. CMYK, higher bit depths and PSB require separate qualification. Save with **Maximize Compatibility** in Photoshop to include a usable composite. The recipe uses a visible placeholder and a localized diagnostic when the composite is absent, malformed, unreadable or outside the configured limits. For an InDesign placement with an explicit layer visibility override, the output uses the saved composite and reports `psd_layer_visibility_override`. Check such placements against InDesign when their appearance matters. [Adobe layer comp documentation](https://helpx.adobe.com/photoshop/desktop/app-integrations/use-photoshop-layer-comps-in-indesign.html)
+
+The PSD defaults allow 64 MiB of input, 64 MiB of PNG output, 25 million pixels, 64 source layers, 4 MiB of ICC data, 256 MiB of ImageMagick WASM linear memory and 30 seconds per conversion. The image port can apply a lower `maxPsdLayers` or other host limits. Writer, resource and runtime budgets also apply. Limits are ceilings and individual images may reach the available memory or deadline sooner. Each successful PSD conversion has the individual `psd-to-png-v1` derivative recipe in the receipt. The recipe ignores auxiliary saved selection channels when preparing RGB or RGBA for the decoder.
+
+Read the media receipt and diagnostics before reporting a successful conversion of a placement. `psd_composite_missing` identifies an absent composite. `psd_invalid_data` identifies malformed structure and `psd_composite_unreadable` identifies a decode failure after admission. `psd_unsupported_profile` identifies an unsupported source profile. `psd_limit_exceeded` and `psd_conversion_timeout` identify media budget and codec deadline failures. The output keeps a visible placeholder for each refused placement. Caller cancellation cancels the export, and a failure to load or verify the pinned codec is an export error.
+
+For a single IDML, or for each chapter when writing a separate document, use the same target. The runtime below is configured with `loadImageMagickWasm`.
+
+```ts
+const result = await runtime.convert(
+  files,
+  mapping,
+  { format: 'markdown', imageConversion: 'tiff-and-psd-to-png-v1' },
+  { markdownMediaDirectory: 'media', signal },
+)
+```
+
+A book uses the policy on its composition target. Run both operations with the same request, and rerun the check if the target, including the image policy, changes.
+
+```ts
+import type { CompositionRequest } from '@spectral_labs/idmlflow'
+
+const request: CompositionRequest = {
+  occurrences,
+  order: { source: 'manual', modifiedByUser: false },
+  referencePolicy: 'keep-text',
+  target: {
+    format: 'markdown',
+    markdownMediaDirectory: 'media',
+    imageConversion: 'tiff-and-psd-to-png-v1',
+  },
+}
+
+const review = await runtime.checkComposition(request, { signal })
+const artifact = review.exportable
+  ? await runtime.compose(request, { expectedBinding: review.binding, signal })
+  : undefined
+```
+
+For DOCX or ODT, select that format, omit `markdownMediaDirectory` and save the returned document bytes. Its PNGs are incorporated in the document package. For Markdown, save the document and write every `result.files` or `artifact.files` entry at its literal relative path. Compare the paths, media dispositions and digests with the receipt. The native CLI accepts the same image policy in its `--target` JSON with `--image-wasm` and continues to use flat Markdown sidecars.
+
+### App deployment
+
+Install the exact PSD-capable SDK when the [0.6.0 release](https://github.com/labs-Spectral/idmlflow-core/releases/tag/idmlflow-v0.6.0) is available.
+
+```sh
+npm install --save-exact @spectral_labs/idmlflow@0.6.0
+```
+
+- Deploy the SDK, its bundled Workers, the IDML WASM and its glue from the same 0.6.0 release. For a text snapshot or independently served files, use the verified release manifest to check the copies in `dist/worker`, `dist/pandoc`, `dist/images` and the matching IDML WASM. Give each deployed SDK version its own asset URLs when older builds may still be open.
+- Keep the existing verified Pandoc 3.9 and `@imagemagick/magick-wasm@0.0.46` WASM files. Supply the ImageMagick asset through the existing abort-aware loader.
+- Replace `target.imageConversion: 'tiff-to-png-v1'` with `target.imageConversion: 'tiff-and-psd-to-png-v1'` for individual exports, separate chapter exports, and the grouped book request wherever both formats are wanted. For a grouped book, pass the binding from `checkComposition` to `compose` with the same target. A policy change requires a new eligibility check.
+- Verify a linked PSD in the packaged app and an ordered book with PSD and TIFF. Check the placement warning and media receipt. For Markdown with `media/`, persist each file at the exact path returned by the SDK and compare its digest with the receipt. The native INDB reader already used by Desktop has its own delivery.
 
 ## Editorial output
 

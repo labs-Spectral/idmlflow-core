@@ -1,3 +1,4 @@
+import type { ImageConversionRecipe, ImageDerivativeRefusalReason, Output } from '../generated/contracts.js'
 import type { RuntimeAccounting, RuntimeLease } from '../runtime-accounting.js'
 
 export interface ImageConversionLimits {
@@ -5,6 +6,8 @@ export interface ImageConversionLimits {
   maxOutputBytes: number
   maxPixels: number
   maxProfileBytes: number
+  /** Number of source Photoshop layer records. The codec only reads the saved composite. */
+  maxPsdLayers?: number
   /** WASM linear memory ceiling in bytes, in whole 64 KiB pages. */
   maxHeapBytes: number
   timeoutMs: number
@@ -13,7 +16,7 @@ export interface ImageConversionLimits {
 export interface ImageConversionConfig {
   /** Supply the original pinned wasm32 asset. The returned bytes remain yours. */
   loadWasm(signal: AbortSignal): Promise<Uint8Array>
-  /** Input, output, pixel and ICC ceilings may be lowered from the recipe defaults. */
+  /** Input, output, pixel, ICC and PSD layer ceilings may be lowered from the recipe defaults. */
   limits?: Partial<ImageConversionLimits>
 }
 
@@ -21,7 +24,18 @@ export interface ImageConversionInput {
   bytes: Uint8Array
   sourceSha256: string
   sourceByteLength: number
-  recipe: 'tiff-to-png-v1'
+  recipe: ImageConversionRecipe
+  /** Native admission data. Required for the PSD recipe. */
+  psdComposite?: Output.PsdComposite
+  width?: number
+  height?: number
+}
+
+export class ImageConversionRefusal extends Error {
+  constructor(readonly reason: ImageDerivativeRefusalReason, message: string) {
+    super(message)
+    this.name = 'ImageConversionRefusal'
+  }
 }
 
 export interface ImageConversionOutput {
@@ -31,7 +45,7 @@ export interface ImageConversionOutput {
   outputByteLength: number
   width: number
   height: number
-  recipe: 'tiff-to-png-v1'
+  recipe: ImageConversionRecipe
   converter: 'imagemagick-wasm'
   converterVersion: '0.0.46'
   assetSha256: string

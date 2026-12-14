@@ -4,6 +4,7 @@ import { isContract, type Output } from '../generated/contracts.js'
 import { effectiveBudget } from '../pandoc/budget.js'
 import { createNodeImageConversionPort } from './images-port.js'
 import { imageMagickAsset } from '../images/asset.js'
+import { ImageConversionRefusal } from '../images/types.js'
 import { convertPreparedImage } from '../projection-images.js'
 import { qualifyMath, writeProjection } from '../projection.js'
 import type { ResourceHost } from '../resource-host.js'
@@ -91,23 +92,32 @@ export async function handleRequest(
       }
     }
     if (request.kind === 'image') {
-      if (!fields(data, ['id', 'generation', 'modelHash', 'profileHash', 'request', 'imageWasmPath'])) protocol()
-      const { id, generation, modelHash, profileHash, request: image, imageWasmPath } = data
+      if (!fields(data, ['id', 'generation', 'modelHash', 'profileHash', 'request', 'imageWasmPath',
+        ...(Object.hasOwn(data, 'maxOutputBytes') ? ['maxOutputBytes'] : [])])) protocol()
+      const { id, generation, modelHash, profileHash, request: image, imageWasmPath,
+        maxOutputBytes = budget.maxInputBytes } = data
       if (!isContract('PreparationId', id) || typeof generation !== 'number' || !positive(generation) ||
           typeof modelHash !== 'string' || typeof profileHash !== 'string' ||
           !isContract('ImageConversionRequest', image) || !fields(image.origin, ['kind', 'id']) ||
           image.sourceByteLength > budget.maxInputBytes ||
-          !positive(image.sourceByteLength) || typeof imageWasmPath !== 'string' || !isAbsolute(imageWasmPath) ||
+          !positive(image.sourceByteLength) || typeof maxOutputBytes !== 'number' ||
+          !Number.isSafeInteger(maxOutputBytes) || maxOutputBytes < 0 || maxOutputBytes > budget.maxInputBytes ||
+          typeof imageWasmPath !== 'string' || !isAbsolute(imageWasmPath) ||
           Object.keys(image).some(k => !['index', 'source', 'origin', 'sourceMediaType', 'sourceSha256', 'sourceByteLength',
-            'width', 'height', 'orientation', 'iccSha256', 'iccByteLength', 'recipe', 'sourceData'].includes(k))) protocol()
+            'width', 'height', 'orientation', 'iccSha256', 'iccByteLength', 'recipe', 'psdComposite', 'sourceData'].includes(k))) protocol()
       const source = bytes(image.sourceData, image.sourceByteLength)
       const codec = createNodeImageConversionPort({
         loadWasm: active => readPinnedWasm(imageWasmPath, imageMagickAsset.wasm, 'magick.wasm', () => active.throwIfAborted(), 'image.load'),
       })
       try {
         const { supplement } = await convertPreparedImage({ id, generation, modelHash, profileHash }, image, source,
-          codec, budget.maxInputBytes, signal)
+          codec, maxOutputBytes, signal)
         return { supplement }
+      } catch (error) {
+        signal.throwIfAborted()
+        if (image.recipe !== 'psd-to-png-v1' || !(error instanceof ImageConversionRefusal)) throw error
+        return { refusal: { preparation: id, generation, modelHash, profileHash,
+          index: image.index, sourceSha256: image.sourceSha256, reason: error.reason } }
       } finally { await codec.dispose() }
     }
     if (request.kind !== 'write') protocol()

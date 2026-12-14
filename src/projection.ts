@@ -1,7 +1,7 @@
 import { checkFilename } from './pandoc/resources.js'
 import { ComposedOffice } from './composed-office.js'
 import type { IdmlClient, ResponseLease } from './client.js'
-import type { MappedId, MathSupplement, Output, ProjectionTarget } from './generated/contracts.js'
+import { isContract, type MappedId, type MathSupplement, type Output, type ProjectionTarget } from './generated/contracts.js'
 import type { ImageConversionPort } from './images/types.js'
 import { supplyPreparedImages, type DerivativeFiles, type RetainedDerivatives } from './projection-images.js'
 import type { ResourceHost } from './resource-host.js'
@@ -150,9 +150,9 @@ export async function projectWithCapturedStyles(client: IdmlClient, mapped: Mapp
   const leases: ResponseLease[] = []
   try {
     if (images) {
-      if (target.imageConversion != null && target.imageConversion !== 'tiff-to-png-v1')
-        throw failure('unsupported_rule', 'pandoc.resources', 'Unsupported image conversion recipe')
-      target.imageConversion = 'tiff-to-png-v1'
+      if (target.imageConversion != null && !isContract('ImageConversionPolicy', target.imageConversion))
+        throw failure('unsupported_rule', 'pandoc.resources', 'Unsupported image conversion policy')
+      target.imageConversion ??= 'tiff-to-png-v1'
     }
     return await writeProjection(target, port, resources, options, (budget, signal, owner) =>
       qualifiedProjection(client, mapped, target, port, budget, signal, lease => leases.push(lease), resources,

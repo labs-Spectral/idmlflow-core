@@ -799,30 +799,80 @@ impl Engine {
             state.package.metadata.limits.max_artifact_bytes.get() - state.editorial_bytes;
         let (receipt, mut left) =
             editorial::projection::validate_derivative(&prepared.public, &supplement, remaining)?;
-        let slot = &mut prepared.image_derivatives[receipt.index.get() as usize];
-        let receipt_size = editorial::size(&receipt, left)?;
-        left -= receipt_size;
+        Self::record_image_outcome(
+            state,
+            preparation,
+            receipt.index.get() as usize,
+            editorial::projection::ImageDerivative::Verified(receipt.clone()),
+            &mut left,
+        )?;
+        Ok(OperationOutput::new(receipt))
+    }
+
+    pub fn refuse_image_derivative(
+        &mut self,
+        preparation: PreparationId,
+        refusal: ImageDerivativeRefusal,
+    ) -> EngineResult<()> {
+        let key = StageRef::Preparation(preparation);
+        let state = self
+            .documents
+            .get_mut(&key.document())
+            .ok_or_else(EngineError::handle)?;
+        let prepared = state
+            .preparations
+            .get(&preparation)
+            .ok_or_else(EngineError::handle)?;
+        let index = editorial::projection::validate_image_refusal(&prepared.public, &refusal)?;
+        let mut left =
+            state.package.metadata.limits.max_artifact_bytes.get() - state.editorial_bytes;
+        Self::record_image_outcome(
+            state,
+            preparation,
+            index,
+            editorial::projection::ImageDerivative::Refused(refusal.reason),
+            &mut left,
+        )?;
+        Ok(OperationOutput::new(()))
+    }
+
+    fn record_image_outcome(
+        state: &mut Document,
+        preparation: PreparationId,
+        index: usize,
+        outcome: editorial::projection::ImageDerivative,
+        left: &mut u64,
+    ) -> Result<(), EngineError> {
+        let key = StageRef::Preparation(preparation);
+        let slot = &mut state
+            .preparations
+            .get_mut(&preparation)
+            .expect("live preparation")
+            .image_derivatives[index];
+        let outcome_size = editorial::size(&outcome, *left)?;
+        crate::xml::charge(left, outcome_size, "Image derivative response")?;
         if let Some(previous) = slot {
-            if previous != &receipt {
+            if previous != &outcome {
                 return Err(EngineError::new(
                     "conflicting_image_derivative",
                     "media",
-                    "A different PNG was already supplied for this image",
+                    "A different outcome was already supplied for this image",
                 ));
             }
         } else {
             // The slot already carries the four serialized bytes of null.
-            let charge = receipt_size - 4;
-            crate::xml::charge(&mut left, charge, "Image derivative receipt")?;
+            let charge = outcome_size - 4;
+            crate::xml::charge(left, charge, "Image derivative receipt")?;
             state.editorial_bytes += charge;
             *state
                 .editorial_charges
                 .get_mut(&key)
                 .expect("live preparation charge") += charge;
-            *slot = Some(receipt.clone());
+            *slot = Some(outcome);
         }
-        Ok(OperationOutput::new(receipt))
+        Ok(())
     }
+
     pub fn to_pandoc(
         &mut self,
         id: PreparationId,

@@ -4,6 +4,7 @@ mod capabilities;
 mod derivatives;
 mod equations;
 mod media;
+mod psd;
 mod render;
 mod source;
 mod tiff;
@@ -15,7 +16,7 @@ pub(crate) struct Prepared {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     image_bindings: Vec<(usize, usize)>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub image_derivatives: Vec<Option<ImageDerivativeReceipt>>,
+    pub image_derivatives: Vec<Option<ImageDerivative>>,
 }
 pub(super) fn spend(left: &mut u64, n: usize) -> Result<()> {
     crate::xml::charge(left, n as u64, "Pandoc projection construction")
@@ -136,7 +137,9 @@ pub(crate) fn prepare(
         images.diagnostics,
     ))
 }
-pub(crate) use derivatives::{require_derivatives, validate_derivative};
+pub(crate) use derivatives::{
+    ImageDerivative, require_derivatives, validate_derivative, validate_image_refusal,
+};
 pub(crate) fn validate_supplements(
     s: &ProjectionPreparation,
     x: &[MathSupplement],
@@ -238,8 +241,9 @@ pub(crate) fn finalize(
     let mut renderer =
         render::Renderer::new(source, m, e, s, &resources, &supplements, order, left)?;
     let ast = renderer.document()?;
-    let diagnostics = std::mem::take(&mut renderer.diagnostics);
+    let mut diagnostics = std::mem::take(&mut renderer.diagnostics);
     let mut left = renderer.leftover();
+    derivatives::refusal_diagnostics(s, &mut diagnostics, &mut left)?;
     let paragraphs = m
         .paragraphs
         .iter()

@@ -9,15 +9,32 @@ impl Book<'_> {
     ) -> Result<BTreeMap<u64, String>> {
         let mut derivatives = BTreeMap::new();
 
-        for mut request in std::mem::take(&mut preparation.image_requests) {
+        let requests = std::mem::take(&mut preparation.image_requests);
+        if requests.len() as u64 > helper.budget.max_files.get() {
+            return Err("Image conversion file budget exceeded".into());
+        }
+        for mut request in requests {
             let image_wasm_path = helper
                 .image_wasm_path
                 .as_deref()
-                .ok_or("Prepared TIFF requires --image-wasm")?;
-            if derivatives.len() as u64 >= helper.budget.max_files.get()
-                || request.source_byte_length.get() > helper.budget.max_input_bytes.get()
-            {
-                return Err("Image conversion input budget exceeded".into());
+                .ok_or("Prepared image requires --image-wasm")?;
+            if request.source_byte_length.get() > helper.budget.max_input_bytes.get() {
+                if request.recipe != ImageConversionRecipe::PsdToPngV1 {
+                    return Err("Image conversion input budget exceeded".into());
+                }
+                self.engine.refuse_image_derivative(
+                    preparation.id,
+                    ImageDerivativeRefusal {
+                        preparation: preparation.id,
+                        generation: preparation.generation,
+                        model_hash: preparation.model_hash.clone(),
+                        profile_hash: preparation.profile_hash.clone(),
+                        index: request.index,
+                        source_sha256: request.source_sha256,
+                        reason: ImageDerivativeRefusalReason::Budget,
+                    },
+                )?;
+                continue;
             }
             if let MediaOrigin::Manifest(id) = &request.origin {
                 let original = self
@@ -26,7 +43,7 @@ impl Book<'_> {
                 if original.len() as u64 != request.source_byte_length.get()
                     || hash(&original) != request.source_sha256
                 {
-                    return Err("TIFF source differs from preparation".into());
+                    return Err("Image source differs from preparation".into());
                 }
                 request.source_data = Some(STANDARD.encode(original));
             }
@@ -37,13 +54,26 @@ impl Book<'_> {
                 profile_hash: &preparation.profile_hash,
                 request: &request,
                 image_wasm_path,
+                max_output_bytes: *remaining,
             };
             let reply: protocol::ImageReply = helper.call(
                 protocol::Kind::Image,
                 &data,
                 self.limits.max_artifact_bytes.get(),
             )?;
-            let supplement = reply.supplement;
+            let supplement = match reply {
+                protocol::ImageReply::Derived { supplement } => supplement,
+                protocol::ImageReply::Refused { refusal } => {
+                    if refusal.index != request.index
+                        || request.recipe != ImageConversionRecipe::PsdToPngV1
+                    {
+                        return Err("Invalid image helper refusal".into());
+                    }
+                    self.engine
+                        .refuse_image_derivative(preparation.id, refusal)?;
+                    continue;
+                }
+            };
             if supplement.index != request.index
                 || supplement.source_sha256 != request.source_sha256
                 || supplement.png_base64.len() as u64 > 4 * remaining.div_ceil(3)
