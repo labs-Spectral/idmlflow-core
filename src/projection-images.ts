@@ -83,8 +83,10 @@ export async function convertPreparedImage(preparation: Binding, request: Output
   source: Uint8Array<ArrayBuffer>, port: ImageConversionPort, maxOutput: number, signal: AbortSignal,
   working?: RuntimeLease, retained?: RuntimeLease, accounting?: RuntimeAccounting, shared?: RetainedDerivatives) {
   signal.throwIfAborted()
-  if (source.length !== request.sourceByteLength || await sha256(source, accounting) !== request.sourceSha256)
-    throw failure('asset_integrity', 'pandoc.resources', 'Image source differs from native preparation', request.source.part)
+  if (source.length !== request.sourceByteLength || await sha256(source, accounting) !== request.sourceSha256) {
+    const format = request.recipe === 'tiff-to-png-v1' ? 'TIFF' : 'PSD'
+    throw failure('asset_integrity', 'pandoc.resources', format + ' source differs from native preparation', request.source.part)
+  }
   signal.throwIfAborted()
   let returned: RuntimeLease | undefined
   try {

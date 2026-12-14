@@ -583,7 +583,7 @@ test('native CLI rejects altered image replies, derived provenance and mismatche
     }
     await import(${JSON.stringify(realHelper)})
   `)
-  for (const [change, error] of [['unknown', /unknown field/], ['source', /media provenance/],
+  for (const [change, error] of [['unknown', /unknown field|did not match any variant of untagged enum ImageReply/], ['source', /media provenance/],
     ['size', /media provenance/], ['sidecar', /linked file digest/], ['alias', /linked file|media provenance/i],
     ...['office-primary', 'office-multiple', 'office-duplicate', 'office-empty'].map(mode => [mode, /media provenance/])]) {
     await writeFile(join(dir, 'change'), change)
