@@ -1,6 +1,6 @@
 # Using IDMLFlow
 
-Install the exact npm version with `npm install --save-exact @spectral_labs/idmlflow@0.6.1` once it is public. A verified tarball is also supported. See the [package installation instructions](../README.md#use-the-package).
+Install the exact npm version with `npm install --save-exact @spectral_labs/idmlflow@0.6.2` once it is public. A verified tarball is also supported. See the [package installation instructions](../README.md#use-the-package).
 
 ## Low-level IDML WASM
 
@@ -234,15 +234,15 @@ For DOCX or ODT, select that format, omit `markdownMediaDirectory` and save the 
 
 ### App deployment
 
-Install the exact SDK when the [0.6.1 release](https://github.com/labs-Spectral/idmlflow-core/releases/tag/idmlflow-v0.6.1) is available.
+Install the exact SDK when the [0.6.2 release](https://github.com/labs-Spectral/idmlflow-core/releases/tag/idmlflow-v0.6.2) is available.
 
 ```sh
-npm install --save-exact @spectral_labs/idmlflow@0.6.1
+npm install --save-exact @spectral_labs/idmlflow@0.6.2
 ```
 
-- Deploy the SDK, its bundled Workers, the IDML WASM and its glue from the same 0.6.1 release. For a text snapshot or independently served files, use the verified release manifest to check the copies in `dist/worker`, `dist/pandoc`, `dist/images` and the matching IDML WASM. Give each deployed SDK version its own asset URLs when older builds may still be open.
+- Deploy the SDK, its bundled Workers, the IDML WASM and its glue from the same 0.6.2 release. For a text snapshot or independently served files, use the verified release manifest to check the copies in `dist/worker`, `dist/pandoc`, `dist/images` and the matching IDML WASM. Give each deployed SDK version its own asset URLs when older builds may still be open.
 - Keep the existing verified Pandoc 3.9 and `@imagemagick/magick-wasm@0.0.46` WASM files. Supply the ImageMagick asset through the existing abort-aware loader.
-- The 0.6.1 expansion uses the same policy. If your target still uses TIFF only, replace `target.imageConversion: 'tiff-to-png-v1'` with `target.imageConversion: 'tiff-and-psd-to-png-v1'` for individual exports, separate chapter exports, and the grouped book request wherever both formats are wanted. For a grouped book, pass the binding from `checkComposition` to `compose` with the same target. A policy change requires a new eligibility check.
+- Use the same image conversion policy as in 0.6.1. If your target still uses TIFF only, replace `target.imageConversion: 'tiff-to-png-v1'` with `target.imageConversion: 'tiff-and-psd-to-png-v1'` for individual exports, separate chapter exports, and the grouped book request wherever both formats are wanted. For a grouped book, pass the binding from `checkComposition` to `compose` with the same target. A policy change requires a new eligibility check.
 - Verify a linked grayscale PSD such as Figure 1.1 and an ordered book with PSD and TIFF in the packaged app. Check localized warnings and the media receipt. For Markdown with `media/`, persist each file at the exact path returned by the SDK and compare its digest with the receipt. The native INDB reader already used by Desktop has its own delivery.
 
 ## Editorial output
