@@ -50,21 +50,25 @@ pnpm cli convert --input basic.idml --limits limits.json --mapping mapping.json 
 Install the exact SDK version after it appears on npm.
 
 ```sh
-npm install --save-exact @spectral_labs/idmlflow@0.6.1
+npm install --save-exact @spectral_labs/idmlflow@0.6.2
 ```
 
 To install from an archive, download the published pair from [GitHub Releases](https://github.com/labs-Spectral/idmlflow-core/releases) and obtain the final manifest SHA-256 from an independent release record. Verify the pair with `scripts/verify-sdk.mjs` from an IDMLFlow checkout that supports the selected version.
 
 ```sh
-gh release download idmlflow-v0.6.1 --repo labs-Spectral/idmlflow-core \
-  --pattern idmlflow-sdk-0.6.1.json --pattern idmlflow-sdk-0.6.1.tgz --dir ./idmlflow-release
+gh release download idmlflow-v0.6.2 --repo labs-Spectral/idmlflow-core \
+  --pattern idmlflow-sdk-0.6.2.json --pattern idmlflow-sdk-0.6.2.tgz --dir ./idmlflow-release
 node "$IDMLFLOW_SOURCE/scripts/verify-sdk.mjs" \
-  ./idmlflow-release/idmlflow-sdk-0.6.1.json ./idmlflow-release/idmlflow-sdk-0.6.1.tgz \
+  ./idmlflow-release/idmlflow-sdk-0.6.2.json ./idmlflow-release/idmlflow-sdk-0.6.2.tgz \
   --published --manifest-sha256 "$IDMLFLOW_MANIFEST_SHA256"
-npm install --save-exact ./idmlflow-release/idmlflow-sdk-0.6.1.tgz
+npm install --save-exact ./idmlflow-release/idmlflow-sdk-0.6.2.tgz
 ```
 
 A browser host passes selected files, a mapping profile, finite memory budgets and asset locations. The SDK returns document bytes with a receipt that describes the actual artifact and media dispositions. Check diagnostics and refusals when importing books with unsupported structures or resources.
+
+### Markdown in 0.6.2
+
+The Markdown writer omits empty paragraphs, including empty styled blocks and captions, for individual documents and composed books. Figures, image identifiers, notes and anchors are preserved.
 
 ### Linked PSD and TIFF color modes in 0.6.1
 
@@ -112,7 +116,7 @@ From a clean, committed checkout, create and verify a local SDK pair:
 
 ```sh
 pnpm package:sdk delivery
-pnpm check:delivery delivery/idmlflow-sdk-0.6.1.json delivery/idmlflow-sdk-0.6.1.tgz
+pnpm check:delivery delivery/idmlflow-sdk-0.6.2.json delivery/idmlflow-sdk-0.6.2.tgz
 ```
 
 Choose an output directory on a filesystem that supports hard links. The producer uses hard links to install completed files without overwriting existing ones. After verification, you can copy the ordinary manifest and tarball to another filesystem.
