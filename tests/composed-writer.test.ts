@@ -72,8 +72,11 @@ test.skipIf(!spawnSync('pandoc',['--version'],{encoding:'utf8'}).stdout?.startsW
 })
 
 test('raw content is a composed preflight blocker before publication', async () => {
-  await expect(run('markdown',undefined,[{t:'RawBlock',c:['html','<p>verbatim</p>']}]))
-    .rejects.toMatchObject({diagnostic:{code:'composition-raw-content'}})
+  for (const block of [
+    { t: 'RawBlock', c: ['html', '<p>verbatim</p>'] },
+    { t: 'Para', c: [{ t: 'RawInline', c: ['html', ' '] }] },
+  ]) await expect(run('markdown', undefined, [block]))
+    .rejects.toMatchObject({ diagnostic: { code: 'composition-raw-content' } })
   expect(exportAst).not.toHaveBeenCalled()
 })
 
