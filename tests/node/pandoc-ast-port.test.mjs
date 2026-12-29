@@ -805,3 +805,100 @@ with zipfile.ZipFile(io.BytesIO(sys.stdin.buffer.read())) as z:
     })
   } finally {await port.dispose()}
 })
+
+test('Markdown omits empty paragraphs and figure captions across chapter and book exports', async t => {
+  const { collectAssembly, composeDocument, createIdmlClient, projectDocument, runtimeProfiles } =
+    await import('@spectral_labs/idmlflow')
+  const { createNodeIdmlWorkerFactory, createNodePandocAstPort } = await api()
+  const limits = runtimeProfiles.cli.engine
+  const native = createIdmlClient({ limits, workerFactory: createNodeIdmlWorkerFactory() })
+  const writer = createNodePandocAstPort(config)
+  t.after(async () => { await writer.dispose(); await native.dispose() })
+
+  const para = (...c) => ({ t: 'Para', c })
+  const str = c => ({ t: 'Str', c })
+  const div = (role, ...blocks) => ({ t: 'Div', c: [['', [role], []], blocks] })
+  const client = {
+    ...native,
+    async toPandoc(...args) {
+      const result = await native.toPandoc(...args)
+      const projection = result.value
+      const image = projection.ast.blocks[0].c.find(inline => inline.t === 'Image')
+      assert.equal(image.c[0][0], 'glyph')
+      image.c[0][0] = ''
+      // Add a figure cross-reference at the AST boundary, using the native media path and receipt.
+      const blocks = [
+        para(),
+        para({ t: 'Space' }, str('\t \n'), { t: 'SoftBreak' }, { t: 'LineBreak' }),
+        div('custom-empty-role', para({ t: 'Emph', c: [str(' ')] })),
+        { t: 'Figure', c: [['plate', [], []], [[str(' ')], [div('figure-caption', para())]], [{ t: 'Plain', c: [image] }]] },
+        div('figure-caption', para(str('Printed caption'))),
+        para({ t: 'Link', c: [['', [], []], [str('See plate')], ['#plate', '']] }),
+        para({ t: 'Span', c: [['only-anchor', [], []], []] }),
+        para({ t: 'Span', c: [['', [], [['data-idml-tag', 'marker']]], []] }),
+        para({ t: 'Note', c: [para(str('Retained note'))] }),
+      ]
+      return { ...result, value: { ...projection, ast: { ...projection.ast, blocks } } }
+    },
+  }
+  const pendingParagraphs = []
+  const port = { ...writer, exportAst(document, ...args) {
+    pendingParagraphs.push(document.blocks.filter(block => block.t === 'Para').map(block => block.c[0]?.t))
+    assert.ok(document.blocks.filter(block => block.t === 'Figure').every(block =>
+      block.c[1][0] === null && block.c[1][1].length === 0))
+    return writer.exportAst(document, ...args)
+  } }
+  const bytes = execFileSync('python3', ['tests/fixtures/synthetic/pandoc/projection.py', 'pandoc-projection-inline-image'])
+  const chapter = name => [{ relativePath: name + '.idml', file: new Blob([bytes]) }]
+  const chapters = [chapter('First'), chapter('Second')]
+  const mapping = { rules: [] }
+  const target = { format: 'markdown', markdownMediaDirectory: 'media' }
+  function assertMarkdown(result, chapters, media) {
+    const markdown = new TextDecoder().decode(result.bytes)
+    const images = [...markdown.matchAll(/^!\[[^\]]*\]\((media\/[^)]+)\)\{#([^\s}]+)[^}]*\}$/gm)]
+    const references = [...markdown.matchAll(/\[See plate\]\(#([^)]+)\)/g)]
+    assert.equal(images.length, chapters, markdown)
+    assert.deepEqual(images.map(image => image[2]), references.map(reference => reference[1]))
+    assert.equal(new Set(images.map(image => image[2])).size, chapters)
+    assert.doesNotMatch(markdown, /custom-empty-role|^::: figure-caption\s*\n:::/m)
+    assert.equal([...markdown.matchAll(/Printed caption/g)].length, chapters)
+    assert.equal([...markdown.matchAll(/Retained note/g)].length, chapters)
+    assert.equal([...markdown.matchAll(/data-idml-tag="marker"/g)].length, chapters)
+    assert.equal([...markdown.matchAll(/\[\]\{#[^}]+\}/g)].length, chapters)
+    assert.deepEqual(Object.keys(result.files).sort(), [...new Set(images.map(image => image[1]))].sort())
+    assert.equal(media.length, chapters)
+    for (const row of media) {
+      assert.equal(row.sha256, hash(result.files[row.filename]))
+      assert.equal(row.byteLength, result.files[row.filename].length)
+    }
+    assert.deepEqual(result.receipt.artifact, { sha256: hash(result.bytes), byteLength: result.bytes.length })
+    assert.deepEqual(pendingParagraphs.shift(), Array.from({ length: chapters }, () => ['Link', 'Span', 'Span', 'Note']).flat())
+  }
+
+  for (const files of chapters) {
+    const assembly = await collectAssembly(files, { limits })
+    let document
+    try {
+      const [member] = assembly.documents
+      const input = await member.openInput()
+      try { document = (await native.open(input)).value }
+      finally { input.release() }
+      const editorial = (await native.buildEditorial(document, {})).value
+      const mapped = (await native.applyMapping(editorial, mapping)).value
+      const output = await projectDocument(client, mapped, { format: 'markdown' }, port, member.resourceHost,
+        { budget, markdownMediaDirectory: 'media' })
+      assertMarkdown(output, 1, output.receipt.media)
+      assert.match(new TextDecoder().decode(output.bytes), /\{#plate(?:\s|\})/)
+    } finally {
+      if (document) await native.release(document)
+      assembly.dispose()
+      await assembly.whenReadsSettled()
+    }
+  }
+
+  const book = await composeDocument(client, {
+    occurrences: chapters.map((files, index) => ({ id: String(index + 1), mapping, source: { files } })),
+    order: { source: 'manual', modifiedByUser: false }, referencePolicy: 'keep-text', target,
+  }, port, { budget })
+  assertMarkdown(book, 2, book.receipt.occurrences.flatMap(chapter => chapter.media))
+})

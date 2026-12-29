@@ -10,6 +10,7 @@ import { failure } from './pandoc/error.js'
 import type { PandocAstBudget, PandocAstFormat, PandocAstPort } from './pandoc/port.js'
 import { snapshotPandocAst, validateOwnedPandocAst } from './pandoc/validate.js'
 import { writerMimeTypes } from './pandoc/types.js'
+import { omitEmptyMarkdownParagraphs } from './pandoc/markdown-paragraphs.js'
 import type { RuntimeAccounting, RuntimeLease } from './runtime-accounting.js'
 import { fixedByteView } from './wasm/bytes.js'
 import { prepareWriterDocument, projectionFiles, rebaseMarkdownSidecars, sha256, verifyPackage, verifyReference } from './projection-files.js'
@@ -299,6 +300,7 @@ export async function withPreparedWriter<T>(target: Pick<ProjectionTarget, 'form
     const policy = capabilities[format]
     const metadata = admitWriterFeatures(source, scope)
     const snapshot = snapshotPandocAst(source.ast, budget, chargeSnapshot(writerInput))
+    if (format === 'markdown') omitEmptyMarkdownParagraphs(snapshot.document)
     let remaining = budget.maxInputBytes - (referenceDoc?.bytes.byteLength ?? 0)
     if (snapshot.bytes > remaining) throw failure('limit_exceeded', 'pandoc.export', 'Final AST and reference exceed input budget')
     const slots = budget.maxFiles - (referenceDoc ? 1 : 0)
